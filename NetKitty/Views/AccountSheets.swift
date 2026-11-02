@@ -94,6 +94,7 @@ struct CommitSteps: View {
                         + "and your old credentials still work."
                 )
                 .fixedSize(horizontal: false, vertical: true)
+                FormError(message: error)
                 HStack {
                     Spacer()
                     Button("Sign In…") {
@@ -244,20 +245,31 @@ struct ServerFields: View {
 private struct LocalVaultDialog: ViewModifier {
     @Binding var isPresented: Bool
     let action: String
+    /// The title of the safe alternative, or nil where it can't help.
+    let detachTitle: String?
+    let detachNote: String
+    let onDetach: () -> Void
     let onConfirm: () -> Void
+    @Environment(AppModel.self) private var app
+
+    /// Detaching needs the vault open.
+    private var canDetach: Bool { detachTitle != nil && app.status?.unlocked == true }
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
             "This Mac already has a vault", isPresented: $isPresented, titleVisibility: .visible
         ) {
+            if canDetach, let detachTitle {
+                Button(detachTitle, action: onDetach)
+            }
             Button("Remove Vault and \(action)", role: .destructive, action: onConfirm)
-            Button("Keep Vault", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "It belongs to another account, or to no account, and vaults can’t be merged. "
-                    + "To continue, NetKitty has to remove it from this Mac. Any changes that "
-                    + "were not synced are lost for good. Anything already synced to its own "
-                    + "account stays there."
+                verbatim: "It belongs to another account, or to no account, and vaults can’t be "
+                    + "merged. Removing it loses any changes that were not synced, for good. "
+                    + "Anything already synced to its own account stays there."
+                    + (canDetach ? " " + detachNote : "")
             )
         }
     }
@@ -265,9 +277,14 @@ private struct LocalVaultDialog: ViewModifier {
 
 extension View {
     func localVaultDialog(
-        isPresented: Binding<Bool>, action: String, onConfirm: @escaping () -> Void
+        isPresented: Binding<Bool>, action: String, detachTitle: String?, detachNote: String,
+        onDetach: @escaping () -> Void, onConfirm: @escaping () -> Void
     ) -> some View {
-        modifier(LocalVaultDialog(isPresented: isPresented, action: action, onConfirm: onConfirm))
+        modifier(
+            LocalVaultDialog(
+                isPresented: isPresented, action: action, detachTitle: detachTitle,
+                detachNote: detachNote, onDetach: onDetach, onConfirm: onConfirm
+            ))
     }
 }
 
@@ -284,6 +301,7 @@ struct SignInSheet: View {
     @State private var error: String?
     @State private var working = false
     @State private var vaultExists = false
+    @State private var kdfChanged = false
 
     private func dismiss() {
         switch app.credentialFlow {
@@ -345,15 +363,52 @@ struct SignInSheet: View {
         .onAppear {
             if startsWithSecretKey { showSecretKey = true }
         }
-        .localVaultDialog(isPresented: $vaultExists, action: "Sign In") {
-            Task {
-                do {
-                    try await app.removeVaultFromDevice()
-                    await signIn()
-                } catch {
-                    self.error = error.displayMessage
+        .localVaultDialog(
+            isPresented: $vaultExists, action: "Sign In",
+            detachTitle: "Keep Items, Leave Old Account",
+            detachNote: "Keeping the items won’t let you sign in here: signing in to an existing "
+                + "account is still refused while a vault is on this Mac. You could then create "
+                + "a new account with them.",
+            onDetach: {
+                Task {
+                    do {
+                        try await app.detachFromServer()
+                        self.error = VaultDetached.message
+                    } catch {
+                        self.error = error.displayMessage
+                    }
+                }
+            },
+            onConfirm: {
+                Task {
+                    do {
+                        try await app.removeVaultFromDevice()
+                        await signIn()
+                    } catch {
+                        self.error = error.displayMessage
+                    }
                 }
             }
+        )
+        .alert("This account’s sign-in settings changed", isPresented: $kdfChanged) {
+            Button("I Changed It") {
+                Task {
+                    do {
+                        try app.acceptKdfChange()
+                        await signIn()
+                    } catch {
+                        self.error = error.displayMessage
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "This is expected if you changed your password or recovered this account on "
+                    + "another device. If you didn’t, it’s suspicious: a server could do this to "
+                    + "make your password easier to guess, so don’t continue. Nothing has been "
+                    + "sent yet."
+            )
         }
     }
 
@@ -378,6 +433,8 @@ struct SignInSheet: View {
             error = "This account uses a secret key. Enter it to continue."
         } catch CoreError.LocalVaultExists {
             vaultExists = true
+        } catch CoreError.KdfChanged {
+            kdfChanged = true
         } catch CoreError.WrongCredentials where confirmingChange {
             error = "That was refused, so nothing changed. Your old credentials still work, "
                 + "and you can start over with them."
@@ -429,11 +486,10 @@ struct RegisterSteps: View {
     private func dismiss() {
         let flow = self.flow
         let leaving = flow.step
+        // Dropping the flow drops its pending object, which undoes everything so far.
         app.credentialFlow = nil
-        switch leaving {
-        case .finished: break
-        case .verifyEmail: Task { await flow.leaveVerification() }
-        default: Task { await flow.abandon() }
+        if leaving == .verifyEmail {
+            Task { await flow.leaveVerification() }
         }
     }
 
@@ -467,9 +523,14 @@ struct RegisterSteps: View {
                 )
             }
         }
-        .localVaultDialog(isPresented: $flow.needsVaultRemoval, action: "Continue") {
-            Task { await flow.removeVaultAndPrepare() }
-        }
+        .localVaultDialog(
+            isPresented: $flow.needsVaultRemoval, action: "Continue",
+            detachTitle: "Keep Items and Create Account",
+            detachNote: "You can keep every item instead, and register them under this new "
+                + "address. They leave the old account behind.",
+            onDetach: { Task { await flow.detachAndPrepare() } },
+            onConfirm: { Task { await flow.removeVaultAndPrepare() } }
+        )
     }
 
     private var details: some View {
@@ -529,11 +590,28 @@ struct RegisterSteps: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+                Section {
+                    HStack {
+                        Button("Resend Email") { Task { await flow.resendVerification() } }
+                            .disabled(flow.isWorking)
+                            .accessibilityIdentifier("resendVerification")
+                        Button("Use a Different Address") {
+                            Task { await flow.useDifferentAddress() }
+                        }
+                        .disabled(flow.isWorking)
+                        .help("Your items stay on this Mac, and the old address is left behind.")
+                    }
+                    if let notice = flow.resendNotice {
+                        Text(verbatim: notice)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if flow.error != nil { FormError(message: flow.error) }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .frame(minHeight: 160)
+            .frame(minHeight: 230)
             SheetButtons(
                 confirm: "Confirm", enabled: !flow.verificationToken.isEmpty,
                 working: flow.isWorking, onCancel: { dismiss() }
@@ -570,9 +648,14 @@ struct RecoverSteps: View {
         }
         .sheetForm(width: 520)
         .interactiveDismissDisabled(flow.commitStep != nil)
-        .localVaultDialog(isPresented: $flow.needsVaultRemoval, action: "Recover") {
-            Task { await flow.removeVaultAndBegin() }
-        }
+        .localVaultDialog(
+            isPresented: $flow.needsVaultRemoval, action: "Recover",
+            detachTitle: "Keep Items, Leave Old Account",
+            detachNote: "Keeping the items won’t let you recover here: recovery is still refused "
+                + "while a vault is on this Mac. You could then create a new account with them.",
+            onDetach: { Task { await flow.detach() } },
+            onConfirm: { Task { await flow.removeVaultAndBegin() } }
+        )
     }
 
     private var code: some View {

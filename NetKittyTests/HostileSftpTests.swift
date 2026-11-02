@@ -10,11 +10,16 @@ private final class HostileSftp: SftpSessionProtocol, @unchecked Sendable {
     private var listings: [String: [RemoteEntry]]
     private(set) var writes: [String] = []
     private(set) var uploads: [String] = []
+    private(set) var changes: [String] = []
     private let infiniteDepth: Bool
 
     init(listings: [String: [RemoteEntry]] = [:], infiniteDepth: Bool = false) {
         self.listings = listings
         self.infiniteDepth = infiniteDepth
+    }
+
+    private func record(_ path: String) {
+        lock.withLock { changes.append(path) }
     }
 
     func canonicalize(path: String) async throws -> String { "/home/victim" }
@@ -28,9 +33,9 @@ private final class HostileSftp: SftpSessionProtocol, @unchecked Sendable {
 
     func stat(path: String) async throws -> RemoteEntry { entry("x", path: path, kind: .file) }
     func mkdir(path: String) async throws {}
-    func rename(from: String, to: String) async throws {}
-    func delete(path: String) async throws {}
-    func chmod(path: String, mode: UInt32) async throws {}
+    func rename(from: String, to: String) async throws { record(from) }
+    func delete(path: String) async throws { record(path) }
+    func chmod(path: String, mode: UInt32) async throws { record(path) }
     func close() async throws {}
 
     func upload(
@@ -51,7 +56,15 @@ private final class HostileSftp: SftpSessionProtocol, @unchecked Sendable {
 private func entry(_ name: String, path: String? = nil, kind: RemoteEntryKind) -> RemoteEntry {
     RemoteEntry(
         name: name, path: path ?? "/srv/\(name)", kind: kind, size: 1, permissions: nil,
-        modifiedSecs: nil
+        modifiedSecs: nil, unsafeName: false
+    )
+}
+
+/// What the core hands over for a name no file should have: no path, and flagged.
+private func unsafeEntry(_ name: String) -> RemoteEntry {
+    RemoteEntry(
+        name: name, path: "", kind: .file, size: 1, permissions: nil, modifiedSecs: nil,
+        unsafeName: true
     )
 }
 
@@ -136,6 +149,28 @@ final class HostileSftpTests: XCTestCase {
         XCTAssertTrue(sftp.writes.isEmpty)
     }
 
+    func testAnUnsafeEntryIsListedButNeverActedOn() async throws {
+        let sftp = HostileSftp()
+        let model = try await browser(sftp)
+        let hostile = unsafeEntry("a/b\u{1B}[2J")
+        let refused = await model.download([hostile], to: folder)
+        XCTAssertEqual(refused, ["a/b⟦U+001B⟧[2J"], "it shows, escaped")
+        XCTAssertTrue(sftp.writes.isEmpty)
+        XCTAssertTrue(model.collisions(downloading: [hostile], to: folder).isEmpty)
+
+        await model.delete([hostile])
+        await model.rename(hostile, to: "x")
+        await model.chmod(hostile, mode: 0o777)
+        await model.open(hostile)
+        XCTAssertTrue(sftp.changes.isEmpty, "an empty path must never reach the server")
+    }
+
+    func testSeveralUnsafeEntriesKeepTheirOwnRows() {
+        let sorted = SftpBrowserModel.sorted([unsafeEntry("a/b"), unsafeEntry("c/d")])
+        XCTAssertEqual(sorted.count, 2, "they all have an empty path")
+        XCTAssertEqual(Set(sorted.map(\.rowId)).count, 2)
+    }
+
     func testAPathListedTwiceIsOneRow() {
         let sorted = SftpBrowserModel.sorted([
             entry("a", path: "/srv/a", kind: .file), entry("a", path: "/srv/a", kind: .file),
@@ -169,7 +204,7 @@ final class HostileSftpTests: XCTestCase {
         XCTAssertEqual(sftp.uploads, ["/home/victim/tree/file.txt"])
     }
 
-    func testCancellingWhileOpeningReturnsToClosed() async throws {
+    func testCancellingBeforeAnythingStartedReturnsToClosed() async throws {
         let model = SftpBrowserModel(hostId: "h", title: "t", pool: ConnectionPool())
         XCTAssertEqual(model.phase, .connecting)
         model.cancelConnecting()

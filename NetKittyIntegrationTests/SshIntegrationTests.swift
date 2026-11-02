@@ -245,6 +245,31 @@ final class SshIntegrationTests: XCTestCase {
         model.close()
     }
 
+    func testAnOpenThatIsCancelledReturnsNothing() async throws {
+        let sshd = try PrivateSshd()
+        let (_, connection, holder) = try await connectToSshd(sshd)
+        let ssh = try XCTUnwrap(connection.ssh)
+        let cancelled = CancelHandle()
+        cancelled.cancel()
+
+        let pump = TerminalOutputPump(feed: { _ in }, closed: { _ in })
+        do {
+            _ = try await ssh.openTerminal(
+                cols: 80, rows: 24, term: nil, delegate: pump, cancel: cancelled
+            )
+            XCTFail("a cancelled shell must not open")
+        } catch CoreError.Cancelled {
+        }
+        do {
+            _ = try await ssh.openSftp(cancel: cancelled)
+            XCTFail("a cancelled subsystem must not open")
+        } catch CoreError.Cancelled {
+        }
+        pump.stop()
+        XCTAssertEqual(connection.state, .connected, "the connection itself stays up")
+        app.pool.release(hostId: connection.hostId, holder: holder)
+    }
+
     func testLockingLeavesSessionsAndForwardsRunning() async throws {
         let sshd = try PrivateSshd()
         let echo = try EchoService()
@@ -337,7 +362,9 @@ final class SshIntegrationTests: XCTestCase {
             },
             closed: { _ in }
         )
-        let session = try await ssh.openTerminal(cols: 80, rows: 24, term: nil, delegate: pump)
+        let session = try await ssh.openTerminal(
+            cols: 80, rows: 24, term: nil, delegate: pump, cancel: CancelHandle()
+        )
         let beat = Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in
             let now = Date()
             MainActor.assumeIsolated {

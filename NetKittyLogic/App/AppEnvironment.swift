@@ -81,4 +81,6 @@ enum DefaultsKey {
     static let terminalScrollback = "terminalScrollback"
     static let integrityReplays = "integrityReplays"
     static let integrityTampered = "integrityTampered"
+    static let integrityUnreadableRows = "integrityUnreadableRows"
+    static let integrityVaultsRefused = "integrityVaultsRefused"
 }

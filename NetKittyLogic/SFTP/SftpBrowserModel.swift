@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+extension RemoteEntry {
+    /// A row's identity. An entry with an unsafe name has an empty `path`, and there can be
+    /// several, so its name stands in.
+    var rowId: String { unsafeName ? "unsafe:\(name)" : path }
+}
+
 /// One upload or download.
 @MainActor
 @Observable
@@ -100,8 +106,10 @@ final class SftpBrowserModel: Identifiable {
 
     @ObservationIgnored private let pool: ConnectionPool
     @ObservationIgnored private var sftp: SftpSessionProtocol?
-    /// Counts attempts to open, so that one the user cancelled closes itself when it returns.
+    /// Counts attempts to open, so that one the user walked away from can't take over.
     @ObservationIgnored private var attempt = 0
+    /// Stops the subsystem being opened. The core closes whatever arrives after that.
+    @ObservationIgnored private var openCancel: CancelHandle?
 
     init(hostId: String, title: String, pool: ConnectionPool) {
         self.hostId = hostId
@@ -133,26 +141,32 @@ final class SftpBrowserModel: Identifiable {
     }
 
     private func attach(_ ssh: SshConnection, attempt current: Int) async {
+        let cancel = CancelHandle()
+        openCancel = cancel
+        defer { if openCancel === cancel { openCancel = nil } }
         do {
-            let opened = try await ssh.openSftp()
-            guard current == attempt else {
-                Task { try? await opened.close() }
-                return
-            }
+            let opened = try await ssh.openSftp(cancel: cancel)
+            guard current == attempt else { return }
             await attach(sftp: opened)
         } catch {
             guard current == attempt else { return }
-            phase = .failed(error.displayMessage)
+            phase = error.isUserChoice ? .closed : .failed(error.displayMessage)
         }
     }
 
-    /// Stops opening, at whatever stage that has reached. A connection up already stays up,
-    /// and the subsystem request has no way to be interrupted, so it is closed on arrival.
+    /// Stops opening, at whatever stage that has reached. The call that is waiting then
+    /// fails with `Cancelled`, and that is what moves the phase on. A connection that is up
+    /// already stays up.
     func cancelConnecting() {
         guard phase == .connecting else { return }
-        attempt += 1
-        connection?.cancel()
-        phase = .closed
+        if let openCancel {
+            openCancel.cancel()
+        } else if connection?.state == .connecting {
+            connection?.cancel()
+        } else {
+            attempt += 1
+            phase = .closed
+        }
     }
 
     func attach(sftp: SftpSessionProtocol) async {
@@ -168,6 +182,7 @@ final class SftpBrowserModel: Identifiable {
 
     func close() {
         attempt += 1
+        openCancel?.cancel()
         let sftp = self.sftp
         self.sftp = nil
         for transfer in transfers where transfer.state == .running {
@@ -204,6 +219,7 @@ final class SftpBrowserModel: Identifiable {
     }
 
     func open(_ entry: RemoteEntry) async {
+        guard !entry.unsafeName else { return }
         switch entry.kind {
         case .directory:
             await navigate(to: entry.path)
@@ -218,10 +234,10 @@ final class SftpBrowserModel: Identifiable {
     }
 
     /// Directories first, then by name, without `.` and `..`. A server can list a path twice,
-    /// and a row is identified by its path.
+    /// and a row has one identity.
     static func sorted(_ entries: [RemoteEntry]) -> [RemoteEntry] {
         var seen = Set<String>()
-        let unique = entries.filter { $0.name != "." && $0.name != ".." && seen.insert($0.path).inserted }
+        let unique = entries.filter { $0.name != "." && $0.name != ".." && seen.insert($0.rowId).inserted }
         return unique.sorted { left, right in
             if (left.kind == .directory) != (right.kind == .directory) {
                 return left.kind == .directory
@@ -248,19 +264,21 @@ final class SftpBrowserModel: Identifiable {
     }
 
     func rename(_ entry: RemoteEntry, to name: String) async {
+        guard !entry.unsafeName else { return }
         let target = RemotePath.join(RemotePath.parent(of: entry.path), name)
         await perform { try await $0.rename(from: entry.path, to: target) }
     }
 
     func delete(_ entries: [RemoteEntry]) async {
         await perform { sftp in
-            for entry in entries {
+            for entry in entries where !entry.unsafeName {
                 try await sftp.delete(path: entry.path)
             }
         }
     }
 
     func chmod(_ entry: RemoteEntry, mode: UInt32) async {
+        guard !entry.unsafeName else { return }
         await perform { try await $0.chmod(path: entry.path, mode: mode) }
     }
 
@@ -276,9 +294,9 @@ final class SftpBrowserModel: Identifiable {
     /// user's call, as uploading over a remote one is.
     func collisions(downloading entries: [RemoteEntry], to folder: URL) -> [String] {
         entries.compactMap { entry in
-            guard let local = RemotePath.localDestination(for: entry.name, in: folder) else {
-                return nil
-            }
+            guard !entry.unsafeName,
+                let local = RemotePath.localDestination(for: entry.name, in: folder)
+            else { return nil }
             return FileManager.default.fileExists(atPath: local.path) ? entry.name : nil
         }
     }
@@ -355,7 +373,7 @@ final class SftpBrowserModel: Identifiable {
         _ entry: RemoteEntry, to folder: URL, depth: Int, sftp: SftpSessionProtocol,
         refused: inout [String]
     ) async {
-        guard depth < Self.maxTreeDepth, entry.kind != .other,
+        guard depth < Self.maxTreeDepth, entry.kind != .other, !entry.unsafeName,
             let local = RemotePath.localDestination(for: entry.name, in: folder)
         else {
             // `.other` is a device or a pipe, and reading one may never end.

@@ -42,6 +42,8 @@ final class TerminalSessionModel: Identifiable {
     @ObservationIgnored private var inputTask: Task<Void, Never>?
     @ObservationIgnored private var resizeTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    /// Stops the shell being opened. The core closes whatever arrives after that.
+    @ObservationIgnored private var openCancel: CancelHandle?
     /// What the view last reported. SwiftTerm does not expose it, and it starts at 80x25.
     @ObservationIgnored private var size: (cols: Int, rows: Int) = (80, 25)
     #if DEBUG
@@ -111,14 +113,16 @@ final class TerminalSessionModel: Identifiable {
             },
             closed: { [weak self] status in self?.shellClosed(status, generation: current) }
         )
+        let cancel = CancelHandle()
+        openCancel = cancel
+        defer { if openCancel === cancel { openCancel = nil } }
         do {
             let session = try await ssh.openTerminal(
                 cols: UInt32(opened.cols), rows: UInt32(opened.rows), term: "xterm-256color",
-                delegate: pump
+                delegate: pump, cancel: cancel
             )
             guard current == generation else {
                 pump.stop()
-                Task { try? await session.close() }
                 return
             }
             self.pump = pump
@@ -132,7 +136,7 @@ final class TerminalSessionModel: Identifiable {
         } catch {
             pump.stop()
             guard current == generation else { return }
-            phase = .failed(error.displayMessage)
+            phase = error.isUserChoice ? .ended(exitStatus: nil) : .failed(error.displayMessage)
         }
     }
 
@@ -174,13 +178,18 @@ final class TerminalSessionModel: Identifiable {
         }
     }
 
-    /// Stops opening, at whatever stage that has reached. A shell that is still being asked
-    /// for has no way to be interrupted, so it is closed when it arrives.
+    /// Stops opening, at whatever stage that has reached. The call that is waiting then
+    /// fails with `Cancelled`, and that is what moves the phase on.
     func cancelConnecting() {
         guard phase == .connecting else { return }
-        generation += 1
-        connection?.cancel()
-        phase = .ended(exitStatus: nil)
+        if let openCancel {
+            openCancel.cancel()
+        } else if connection?.state == .connecting {
+            connection?.cancel()
+        } else {
+            generation += 1
+            phase = .ended(exitStatus: nil)
+        }
     }
 
     func reconnect() {
@@ -192,6 +201,7 @@ final class TerminalSessionModel: Identifiable {
     /// Ends this tab's shell. The connection stays while another tab uses it.
     func disconnect() {
         generation += 1
+        openCancel?.cancel()
         let session = self.session
         self.session = nil
         pump?.stop()

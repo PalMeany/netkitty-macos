@@ -55,10 +55,7 @@ extension AppModel {
         flow.confirmPassword = password
         flow.security = security
         await flow.prepare()
-        if flow.needsVaultRemoval {
-            await flow.abandon()
-            throw CoreError.LocalVaultExists
-        }
+        if flow.needsVaultRemoval { throw CoreError.LocalVaultExists }
         if let error = flow.error { throw CoreError.Internal(reason: error) }
         let issued = try XCTUnwrap(flow.issued)
         flow.savedConfirmed = true

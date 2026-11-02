@@ -232,6 +232,98 @@ final class CredentialRulesTests: XCTestCase {
         XCTAssertEqual(device.phase, .unlocked)
     }
 
+    // MARK: A lock empties the pending object
+
+    func testALockAfterAnUnknownOutcomeLeavesSigningIn() async throws {
+        let proxy = try proxy()
+        let device = try await makeDevice(server: proxy.url)
+        let email = uniqueEmail()
+        try await device.register(email: email, password: strongPassword, security: .password)
+        let flow = try await preparedPasswordChange(on: device)
+        let key = try XCTUnwrap(flow.issued?.secretKey)
+        device.credentialFlow = .changePassword(flow)
+        proxy.arm(.loseTheAnswer, on: changePassword)
+        await flow.commit()
+        XCTAssertEqual(flow.step, .commit(.retryCommit))
+
+        device.lock()
+        XCTAssertEqual(flow.step, .commit(.checkBySigningIn), "it can't be sent again")
+        XCTAssertEqual(flow.error, LockOutcome.signInMessage)
+        await flow.commit()
+        XCTAssertEqual(flow.step, .commit(.checkBySigningIn), "and trying does nothing silently")
+
+        await device.unlock()
+        let other = try await makeDevice(server: proxy.url)
+        try await other.signIn(email: email, password: newPassword, secretKey: key)
+    }
+
+    func testAPendingChangeIsGoneAfterALock() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await device.register(email: email, password: strongPassword, security: .password)
+        let flow = try await preparedPasswordChange(on: device)
+        device.credentialFlow = .changePassword(flow)
+
+        device.lock()
+        XCTAssertEqual(flow.step, .details)
+        XCTAssertEqual(flow.error, LockOutcome.startOverMessage)
+        await device.unlock()
+
+        let other = try await makeDevice(server: server)
+        try await other.signIn(email: email, password: strongPassword, secretKey: nil)
+    }
+
+    func testARecoveryIsNotHeldThroughALock() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        let issued = try await device.register(email: email, password: strongPassword, security: .password)
+        let flow = RecoveryFlow(app: device)
+        device.credentialFlow = .recover(flow)
+        flow.email = email
+        flow.recoveryCode = try XCTUnwrap(issued.recoveryCode)
+        await flow.begin()
+        XCTAssertEqual(flow.step, .newPassword)
+        XCTAssertEqual(device.autoLock.holdsIdleLock?(), true, "an idle lock waits for this")
+
+        device.lock()
+        XCTAssertEqual(flow.step, .code)
+        XCTAssertTrue(flow.error?.contains("start again") == true, flow.error ?? "")
+    }
+
+    // MARK: Email verification
+
+    /// This server has verification off, so the proxy gives the answer one with it on would.
+    func testVerificationCanResendAndCanMoveToAnotherAddress() async throws {
+        let proxy = try proxy()
+        let device = try await makeDevice(server: proxy.url)
+        let flow = try await preparedRegistration(on: device)
+        proxy.arm(.accepted, on: register)
+        await flow.commit()
+        XCTAssertEqual(flow.step, .verifyEmail)
+
+        await flow.resendVerification()
+        XCTAssertNil(flow.error)
+        XCTAssertNotNil(flow.resendNotice)
+        XCTAssertFalse(
+            flow.resendNotice?.contains("sent") == true, "the server doesn't say that it did"
+        )
+
+        proxy.arm(.rateLimit(retryAfter: 30), on: "/v1/auth/resend-verification")
+        await flow.resendVerification()
+        XCTAssertTrue(RateLimit.isMessage(flow.error ?? ""), flow.error ?? "")
+
+        flow.email = uniqueEmail()
+        await flow.useDifferentAddress()
+        XCTAssertEqual(flow.step, .details)
+        await flow.prepare()
+        flow.savedConfirmed = true
+        await flow.commit()
+        XCTAssertEqual(flow.step, .finished)
+        XCTAssertEqual(device.phase, .unlocked)
+    }
+
     // MARK: Rule 5: a local store failure is not a failure of the change
 
     func testAStoreFailureAfterTheCommitIsANoticeNotAFailure() async throws {
@@ -256,7 +348,6 @@ final class CredentialRulesTests: XCTestCase {
         let proxy = try proxy()
         let device = try await makeDevice(server: proxy.url)
         try await device.register(email: uniqueEmail(), password: strongPassword, security: .password)
-        device.pushDelay = .seconds(600)
         // The proxy turns the event socket away, so live sync settles on polling and goes
         // quiet for a minute. Anything it had in flight would take the fault instead.
         await eventually("live sync to go quiet") { device.sync.liveState == .polling }
@@ -267,10 +358,13 @@ final class CredentialRulesTests: XCTestCase {
         await device.syncNow()
         XCTAssertFalse(proxy.isArmed, "the sync has to have met the limit")
         XCTAssertTrue(device.sync.isPostponed)
+        XCTAssertEqual(device.sync.lastSummary?.retryAfterSecs, 1)
         XCTAssertNil(device.sync.lastError, "a rate limit never reads as a failure")
 
-        await eventually("the sync to come back by itself") { device.status?.pendingItems == 0 }
+        try await Task.sleep(for: .seconds(1))
+        await device.syncNow()
         XCTAssertFalse(device.sync.isPostponed)
+        XCTAssertEqual(device.status?.pendingItems, 0)
     }
 
     private func hostRecord(_ label: String) -> HostRecord {
@@ -304,6 +398,8 @@ final class FaultyProxy: @unchecked Sendable {
         case loseTheAnswer
         /// The connection drops before the server sees anything.
         case loseTheRequest
+        /// The 202 of a server with email verification on.
+        case accepted
         case rateLimit(retryAfter: Int)
         case refuse(status: Int, code: String)
     }
@@ -385,6 +481,11 @@ final class FaultyProxy: @unchecked Sendable {
             _ = forward(request)
         case .loseTheRequest:
             break
+        case .accepted:
+            sendAll(
+                client,
+                Array("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+            )
         case nil:
             if let answer = forward(request) {
                 sendAll(client, answer)

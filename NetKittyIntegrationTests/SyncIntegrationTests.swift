@@ -98,8 +98,7 @@ final class SyncIntegrationTests: XCTestCase {
         let second = try await makeDevice(server: server)
         try await second.signIn(email: email, password: strongPassword, secretKey: nil)
 
-        // Live sync would otherwise be free to send the older edit first, and that order
-        // keeps no conflict: see below.
+        // Live sync would otherwise pick the order, and this test is about that order.
         first.core?.stopLive()
         second.core?.stopLive()
         try await Task.sleep(for: .milliseconds(300))
@@ -107,12 +106,13 @@ final class SyncIntegrationTests: XCTestCase {
         var fromFirst = try XCTUnwrap(first.vault.host(hostId))
         fromFirst.label = "first edit"
         try first.vault.save(fromFirst)
+        // Two writes in one millisecond are ordered by device ID, not by which came first.
+        try await Task.sleep(for: .milliseconds(20))
         var fromSecond = try XCTUnwrap(second.vault.host(hostId))
         fromSecond.label = "second edit"
         try second.vault.save(fromSecond)
 
-        // The newer edit has to reach the server first. A conflict is only kept when the
-        // server's version beats an edit still waiting on this device.
+        // The newer edit reaches the server first, so the older one loses on its own device.
         await second.syncNow()
         await first.syncNow()
         await second.syncNow()
@@ -133,6 +133,174 @@ final class SyncIntegrationTests: XCTestCase {
         try loser.vault.restoreConflict(entry.conflictId)
         XCTAssertTrue(loser.vault.conflicts.isEmpty)
         XCTAssertNotEqual(loser.vault.host(hostId)?.label, settled, "the kept version is back")
+    }
+
+    /// The other direction: the older edit reaches the server first, and the device with the
+    /// newer one keeps what it overwrote. The view has to read right for both.
+    func testAVersionThatLostToALocalWriteIsKeptToo() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await first.register(email: email, password: strongPassword, security: .password)
+        let hostId = try first.vault.save(host("shared"))
+        await first.syncNow()
+        let second = try await makeDevice(server: server)
+        try await second.signIn(email: email, password: strongPassword, secretKey: nil)
+        first.core?.stopLive()
+        second.core?.stopLive()
+        try await Task.sleep(for: .milliseconds(300))
+
+        var older = try XCTUnwrap(first.vault.host(hostId))
+        older.label = "older edit"
+        try first.vault.save(older)
+        // Two writes in one millisecond are ordered by device ID, not by which came first.
+        try await Task.sleep(for: .milliseconds(20))
+        var newer = try XCTUnwrap(second.vault.host(hostId))
+        newer.label = "newer edit"
+        try second.vault.save(newer)
+
+        await first.syncNow()
+        await second.syncNow()
+        await eventually("the newer device to keep what it beat") {
+            !second.vault.conflicts.isEmpty
+        }
+        XCTAssertEqual(second.vault.host(hostId)?.label, "newer edit")
+        let entry = try XCTUnwrap(second.vault.conflicts.first)
+        XCTAssertEqual(entry.itemId, hostId)
+
+        try second.vault.restoreConflict(entry.conflictId)
+        XCTAssertEqual(
+            second.vault.host(hostId)?.label, "older edit",
+            "restoring brings back the version that lost, which was not this device's own"
+        )
+    }
+
+    func testTheModePickerStartsOnTheAccountsOwnMode() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let plain = try await makeDevice(server: server)
+        try await plain.register(email: uniqueEmail(), password: strongPassword, security: .password)
+        XCTAssertEqual(ChangePasswordFlow(app: plain).security, .password)
+
+        let keyed = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        let issued = try await keyed.register(
+            email: email, password: strongPassword, security: .passwordAndSecretKey
+        )
+        XCTAssertEqual(ChangePasswordFlow(app: keyed).security, .passwordAndSecretKey)
+        XCTAssertEqual(RecoveryFlow(app: keyed).security, .passwordAndSecretKey)
+
+        let fresh = try await makeDevice(server: server)
+        XCTAssertNil(RecoveryFlow(app: fresh).security, "with nothing known, the user picks")
+        XCTAssertNotNil(issued.secretKey)
+    }
+
+    func testChangedSignInSettingsNeedAnExplicitAnswer() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await first.register(email: email, password: strongPassword, security: .password)
+        let second = try await makeDevice(server: server)
+        try await second.signIn(email: email, password: strongPassword, secretKey: nil)
+        let newPassword = "a different long passphrase 77"
+        try await second.changePassword(current: strongPassword, new: newPassword, security: .password)
+
+        try? await first.signOut()
+        do {
+            try await first.signIn(email: email, password: newPassword, secretKey: nil)
+            XCTFail("a device must not take changed settings by itself")
+        } catch CoreError.KdfChanged {
+        }
+        XCTAssertEqual(first.status?.signedIn, false)
+
+        try first.acceptKdfChange()
+        try await first.signIn(email: email, password: newPassword, secretKey: nil)
+        XCTAssertEqual(first.status?.signedIn, true)
+    }
+
+    func testDetachingKeepsTheItemsAndAllowsRegisteringButNotSigningIn() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await device.register(email: email, password: strongPassword, security: .password)
+        let hostId = try device.vault.save(host("stranded"))
+        await device.syncNow()
+
+        // The safe way out of the same refusal that removing the vault answers.
+        let flow = RegisterFlow(app: device)
+        flow.email = uniqueEmail()
+        flow.newPassword = strongPassword
+        flow.confirmPassword = strongPassword
+        flow.security = .password
+        await flow.prepare()
+        XCTAssertTrue(flow.needsVaultRemoval)
+
+        try await device.detachFromServer()
+        XCTAssertEqual(device.status?.signedIn, false)
+        XCTAssertEqual(device.vault.host(hostId)?.label, "stranded")
+
+        do {
+            try await device.signIn(email: email, password: strongPassword, secretKey: nil)
+            XCTFail("detaching does not let a vault into an existing account")
+        } catch CoreError.LocalVaultExists {
+        }
+
+        await flow.prepare()
+        XCTAssertEqual(flow.step, .commit(.saveCredentials))
+        flow.savedConfirmed = true
+        await flow.commit()
+        XCTAssertEqual(flow.step, .finished)
+        await device.syncNow()
+        let other = try await makeDevice(server: server)
+        try await other.signIn(email: flow.email, password: strongPassword, secretKey: nil)
+        XCTAssertEqual(other.vault.host(hostId)?.label, "stranded")
+    }
+
+    func testAnEndedSessionIsReportedByCode() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        try await device.register(email: uniqueEmail(), password: strongPassword, security: .password)
+        let core = try XCTUnwrap(device.core)
+        let revoked = try await core.devices().first { $0.current }
+        try await core.revokeDevice(deviceId: try XCTUnwrap(revoked).id)
+
+        // Live sync may meet the end first, and it is one failure whichever way it comes.
+        for _ in 0..<100 where !device.sync.sessionEnded {
+            await device.syncNow()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(device.sync.sessionEnded)
+        XCTAssertNotNil(device.sync.lastError)
+
+        // Sync Now again, with the tokens gone. This used to take the way out away.
+        await device.syncNow()
+        XCTAssertTrue(device.sync.sessionEnded, "signing in or keeping the vault stays on offer")
+
+        try await device.detachFromServer()
+        XCTAssertFalse(device.sync.sessionEnded)
+    }
+
+    func testForgettingAHeldSecretKeyIsExplicit() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        let issued = try await device.register(
+            email: email, password: strongPassword, security: .passwordAndSecretKey
+        )
+        try await device.signOut()
+        try await device.signIn(email: email, password: strongPassword, secretKey: nil)
+        XCTAssertEqual(device.status?.signedIn, true, "the held key is used by itself")
+
+        try device.clearSecretKey()
+        try await device.signOut()
+        do {
+            try await device.signIn(email: email, password: strongPassword, secretKey: nil)
+            XCTFail("the key is gone from this device")
+        } catch CoreError.SecretKeyRequired {
+        } catch CoreError.WrongCredentials {
+        }
+        try await device.signIn(
+            email: email, password: strongPassword, secretKey: try XCTUnwrap(issued.secretKey)
+        )
     }
 
     func testLiveSyncDeliversAChangeWithoutAskingForIt() async throws {
@@ -398,14 +566,13 @@ final class SyncIntegrationTests: XCTestCase {
     func testAnEditGoesToTheServerWithoutAskingForIt() async throws {
         let server = try TestEnvironment.serverUrl()
         let first = try await makeDevice(server: server)
-        first.pushDelay = .milliseconds(100)
         let email = uniqueEmail()
         try await first.register(email: email, password: strongPassword, security: .password)
         let second = try await makeDevice(server: server)
         try await second.signIn(email: email, password: strongPassword, secretKey: nil)
         await eventually("second device goes live") { second.sync.liveState != nil }
 
-        // Nothing here calls syncNow, which is what the user's edit looks like.
+        // Nothing here calls syncNow: live sync sends a local write when writes stop.
         let hostId = try first.vault.save(host("edited"))
         await eventually("the edit to upload") { first.status?.pendingItems == 0 }
         await eventually(timeout: 70, "the edit to arrive") { second.vault.host(hostId) != nil }

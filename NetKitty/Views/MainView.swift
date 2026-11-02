@@ -50,8 +50,15 @@ struct IntegrityBanner: View {
         if warning.tampered > 0 {
             parts.append("sent \(warning.tampered) items that failed their integrity check")
         }
-        return "The sync server " + parts.joined(separator: " and ") + ". NetKitty refused them, "
-            + "so your vault is intact, but the server may be compromised."
+        if warning.unreadableRows > 0 {
+            parts.append("sent \(warning.unreadableRows) rows too damaged to read")
+        }
+        if warning.vaultsRefused > 0 {
+            parts.append("listed \(warning.vaultsRefused) vaults that could not be read")
+        }
+        return "The sync server " + ListFormatter.localizedString(byJoining: parts)
+            + ". NetKitty refused them, so your vault is intact, but the server may be "
+            + "compromised."
     }
 
     var body: some View {
@@ -193,6 +200,8 @@ struct GroupEdit: Identifiable {
 /// Sync state at the foot of the sidebar.
 struct SyncFooter: View {
     @Environment(AppModel.self) private var app
+    @State private var confirmDetach = false
+    @State private var detachError: String?
 
     private var line: (text: String, symbol: String) {
         guard app.status?.signedIn == true else {
@@ -234,6 +243,15 @@ struct SyncFooter: View {
                 Text(verbatim: error).lineLimit(3)
                     .help(error)
             }
+            if app.sync.sessionEnded {
+                HStack {
+                    Button("Sign In…") { app.credentialFlow = .signIn }
+                    Button("Keep Vault…") { confirmDetach = true }
+                        .help("For an account that no longer exists, or that you can’t sign in to.")
+                }
+                .accessibilityIdentifier("sessionEnded")
+            }
+            FormError(message: detachError)
             ForEach(app.sync.problems, id: \.self) { problem in
                 Text(verbatim: problem).lineLimit(3)
             }
@@ -249,7 +267,32 @@ struct SyncFooter: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
+        .confirmationDialog(
+            "Keep the vault and leave this account?", isPresented: $confirmDetach,
+            titleVisibility: .visible
+        ) {
+            Button("Keep Vault and Leave Account") {
+                Task {
+                    do {
+                        try await app.detachFromServer()
+                        detachError = nil
+                    } catch {
+                        detachError = error.displayMessage
+                    }
+                }
+            }
+        } message: {
+            Text(verbatim: LeaveAccount.explanation)
+        }
     }
+}
+
+/// What leaving an account does, in the words every place that offers it uses.
+enum LeaveAccount {
+    static let explanation =
+        "Everything stays on this Mac, and it stops syncing. You can register it under a new "
+        + "address. Signing in to an existing account stays refused while this vault is here, "
+        + "because vaults can’t merge."
 }
 
 struct ConflictsView: View {
@@ -271,7 +314,7 @@ struct ConflictsView: View {
                 VStack(alignment: .leading) {
                     Text(verbatim: title(entry))
                     Text(verbatim:
-                        "\(entry.kind), overwritten "
+                        "\(entry.kind), kept "
                         + Date(timeIntervalSince1970: Double(entry.recordedAtMs) / 1000)
                         .formatted(date: .abbreviated, time: .shortened)
                     )
@@ -279,8 +322,10 @@ struct ConflictsView: View {
                     .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Restore My Version") { run { try app.vault.restoreConflict(entry.conflictId) } }
+                Button("Restore Kept Version") { run { try app.vault.restoreConflict(entry.conflictId) } }
+                    .help("Replace the current version with the one that lost.")
                 Button("Keep Current") { run { try app.vault.dismissConflict(entry.conflictId) } }
+                    .help("Forget the version that lost.")
             }
             .padding(.vertical, 2)
         }
@@ -291,7 +336,7 @@ struct ConflictsView: View {
         }
         .safeAreaInset(edge: .bottom) { FormError(message: error).padding(8) }
         .navigationTitle("Conflicts")
-        .navigationSubtitle("Another device changed these at the same time")
+        .navigationSubtitle("Two edits met. The later one is current, and the other was kept here.")
     }
 
     private func run(_ action: () throws -> Void) {

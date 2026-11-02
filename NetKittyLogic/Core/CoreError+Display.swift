@@ -117,6 +117,9 @@ extension Error {
         case .ReadOnly: return "This item is read-only until NetKitty is updated."
         case .NotFound: return "That item no longer exists."
         case .InvalidInput(let reason): return "That is not valid: \(reason)."
+        case .KdfChanged:
+            return "The sign-in settings for this account changed. Sign out, then sign in again "
+                + "to review that."
         case .LocalVaultExists:
             return "This Mac already has a vault that belongs to another account."
         case .HostKeyChanged(let host, _, _, _): return "The host key for \(host) changed."

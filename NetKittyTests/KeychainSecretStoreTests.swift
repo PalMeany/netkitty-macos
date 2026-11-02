@@ -44,7 +44,20 @@ private final class FakeKeychain: KeychainBackend, @unchecked Sendable {
     }
 }
 
+private final class PromptLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Bool] = []
+
+    func record(_ mayPrompt: Bool) {
+        lock.withLock { values.append(mayPrompt) }
+    }
+
+    var last: Bool? { lock.withLock { values.last } }
+}
+
 final class KeychainSecretStoreTests: XCTestCase {
+    private let prompts = PromptLog()
+
     private func store(
         _ backend: FakeKeychain, allowsLoginKeychain: Bool = false
     ) -> KeychainSecretStore {
@@ -52,7 +65,10 @@ final class KeychainSecretStoreTests: XCTestCase {
             service: "test.service", backend: backend, allowsLoginKeychain: allowsLoginKeychain,
             makeAccessControl: { KeychainSecretStore.userPresenceControl() },
             // A stand-in, so that no test goes near LocalAuthentication.
-            makeAuthenticationContext: { NSObject() }
+            makeAuthenticationContext: { [prompts] mayPrompt in
+                prompts.record(mayPrompt)
+                return NSObject()
+            }
         )
     }
 
@@ -119,6 +135,26 @@ final class KeychainSecretStoreTests: XCTestCase {
         XCTAssertNotNil(backend.reads.last?[kSecUseAuthenticationContext as String])
         _ = try store.get(key: "access_token")
         XCTAssertNil(backend.reads.last?[kSecUseAuthenticationContext as String])
+    }
+
+    /// `status()` reads the held secret key on the caller's thread, which is the main thread
+    /// here. Touch ID there would block the UI on every refresh.
+    func testAGatedReadOnTheMainThreadCanNeverPrompt() throws {
+        let backend = FakeKeychain()
+        let store = store(backend)
+        try store.set(key: "secret_key.a@example.com", value: Data([1]))
+        XCTAssertTrue(Thread.isMainThread)
+
+        _ = try store.get(key: "secret_key.a@example.com")
+        XCTAssertEqual(prompts.last, false)
+
+        let done = expectation(description: "read on a core thread")
+        DispatchQueue.global().async {
+            _ = try? store.get(key: "secret_key.a@example.com")
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(prompts.last, true, "unlocking does prompt, away from the main thread")
     }
 
     func testAdHocDevBuildFallsBackToTheLoginKeychain() throws {

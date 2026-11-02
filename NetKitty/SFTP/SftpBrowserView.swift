@@ -16,7 +16,7 @@ struct SftpBrowserView: View {
     @Environment(AppModel.self) private var app
 
     private var selected: [RemoteEntry] {
-        model.entries.filter { model.selection.contains($0.path) }
+        model.entries.filter { model.selection.contains($0.rowId) && !$0.unsafeName }
     }
 
     var body: some View {
@@ -190,10 +190,23 @@ struct SftpBrowserView: View {
         Table(of: RemoteEntry.self, selection: $model.selection) {
             TableColumn("Name") { (entry: RemoteEntry) in
                 Label {
-                    Text(verbatim: UntrustedText.visible(entry.name))
+                    HStack(spacing: 6) {
+                        Text(verbatim: UntrustedText.visible(entry.name))
+                        if entry.unsafeName {
+                            Text("Unsafe name")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.red)
+                        }
+                    }
                 } icon: {
                     Image(systemName: icon(for: entry))
                 }
+                .help(
+                    entry.unsafeName
+                        ? "The server sent a name no file should have, so NetKitty won’t open, "
+                            + "download or change this."
+                        : ""
+                )
             }
             TableColumn("Size") { (entry: RemoteEntry) in
                 Text(verbatim: size(of: entry)).foregroundStyle(.secondary)
@@ -210,7 +223,7 @@ struct SftpBrowserView: View {
             }
             .width(min: 100, ideal: 150)
         } rows: {
-            ForEach(model.entries, id: \.path) { entry in
+            ForEach(model.entries, id: \.rowId) { entry in
                 TableRow(entry)
                     .itemProvider { dragProvider(for: entry) }
             }
@@ -218,7 +231,7 @@ struct SftpBrowserView: View {
         .contextMenu(forSelectionType: String.self) { paths in
             menu(for: paths)
         } primaryAction: { paths in
-            if let path = paths.first, let entry = model.entries.first(where: { $0.path == path }) {
+            if let row = paths.first, let entry = model.entries.first(where: { $0.rowId == row }) {
                 Task { await model.open(entry) }
             }
         }
@@ -272,7 +285,7 @@ struct SftpBrowserView: View {
 
     @ViewBuilder
     private func menu(for paths: Set<String>) -> some View {
-        let entries = model.entries.filter { paths.contains($0.path) }
+        let entries = model.entries.filter { paths.contains($0.rowId) && !$0.unsafeName }
         if !entries.isEmpty {
             Button("Download…") { chooseDownload(entries) }
         }
@@ -287,11 +300,12 @@ struct SftpBrowserView: View {
     }
 
     private func icon(for entry: RemoteEntry) -> String {
+        if entry.unsafeName { return "exclamationmark.triangle.fill" }
         switch entry.kind {
-        case .directory: "folder.fill"
-        case .symlink: "arrow.up.right.square"
-        case .file: "doc"
-        case .other: "questionmark.square"
+        case .directory: return "folder.fill"
+        case .symlink: return "arrow.up.right.square"
+        case .file: return "doc"
+        case .other: return "questionmark.square"
         }
     }
 
@@ -347,7 +361,9 @@ struct SftpBrowserView: View {
     /// over. A hostile name refuses here, and again in `download`, which goes through
     /// `RemotePath.localDestination` like every other save.
     private func dragProvider(for entry: RemoteEntry) -> NSItemProvider {
-        guard entry.kind == .file, let name = RemotePath.safeLocalName(entry.name) else {
+        guard entry.kind == .file, !entry.unsafeName,
+            let name = RemotePath.safeLocalName(entry.name)
+        else {
             return NSItemProvider()
         }
         let provider = NSItemProvider()
@@ -379,7 +395,7 @@ struct SftpBrowserView: View {
 }
 
 extension RemoteEntry: Identifiable {
-    public var id: String { path }
+    public var id: String { rowId }
 }
 
 /// A download waiting for the user's word, because it would replace something.

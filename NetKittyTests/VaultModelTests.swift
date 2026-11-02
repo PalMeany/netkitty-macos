@@ -290,16 +290,96 @@ final class AccountRulesTests: XCTestCase {
         XCTAssertFalse(RateLimit.isMessage(CoreError.WrongCredentials.displayMessage))
     }
 
-    func testSyncTreatsARateLimitAsAWaitNotAFailure() {
+    func testSyncFailuresKeepTheirMessage() {
         let sync = SyncCenter(defaults: MemoryPreferences())
-        sync.fail("server error 429: RateLimited")
+        sync.postpone()
         XCTAssertTrue(sync.isPostponed)
         XCTAssertNil(sync.lastError)
 
-        sync.fail("network error: refused")
+        sync.fail(code: "network", message: "network error: refused")
         XCTAssertEqual(sync.lastError, "network error: refused")
-        sync.reset()
         XCTAssertFalse(sync.isPostponed)
+        sync.reset()
+        XCTAssertNil(sync.lastError)
+    }
+
+    func testACredentialChangeHoldsOffAnIdleLockButNotForever() throws {
+        let lock = AutoLock(defaults: MemoryPreferences())
+        var locks = 0
+        lock.onLock = { locks += 1 }
+        lock.holdsIdleLock = { true }
+        lock.minutes = 5
+        lock.markActive()
+
+        lock.tick(at: Date().addingTimeInterval(6 * 60))
+        XCTAssertEqual(locks, 0, "the pending object survives an idle lock")
+        lock.tick(at: Date().addingTimeInterval(5 * 60 + AutoLock.maxHold + 60))
+        XCTAssertEqual(locks, 1, "what is on screen may be a secret")
+
+        lock.machineWentAway()
+        XCTAssertEqual(locks, 2, "sleep and the screen lock are never held off")
+    }
+
+    func testTheLockHoldFollowsTheFlowOnScreen() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        XCTAssertEqual(app.autoLock.holdsIdleLock?(), false)
+        let flow = RegisterFlow(app: app)
+        flow.email = "someone@example.com"
+        flow.newPassword = "correct horse battery staple 42"
+        flow.confirmPassword = flow.newPassword
+        flow.security = .password
+        app.credentialFlow = .register(flow)
+        XCTAssertEqual(app.autoLock.holdsIdleLock?(), false, "nothing to lose on the form")
+        await flow.prepare()
+        XCTAssertEqual(app.autoLock.holdsIdleLock?(), true)
+    }
+
+    /// The core empties pending objects on lock. Coming back must say so, not fail silently.
+    func testLockingDuringASaveStepStartsOverAndSaysSo() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        let flow = RegisterFlow(app: app)
+        flow.email = "someone@example.com"
+        flow.newPassword = "correct horse battery staple 42"
+        flow.confirmPassword = flow.newPassword
+        flow.security = .password
+        app.credentialFlow = .register(flow)
+        await flow.prepare()
+        XCTAssertEqual(flow.step, .commit(.saveCredentials))
+
+        app.lock()
+        XCTAssertEqual(flow.step, .details)
+        XCTAssertNil(flow.issued, "what was shown can never work now")
+        XCTAssertFalse(flow.savedConfirmed)
+        XCTAssertEqual(flow.error, LockOutcome.startOverMessage)
+        XCTAssertFalse(CredentialFlow.register(flow).holdsPendingChange)
+    }
+
+    func testALockSortsEveryStep() {
+        XCTAssertEqual(LockOutcome(nil), .untouched)
+        XCTAssertEqual(LockOutcome(.checkBySigningIn), .untouched)
+        XCTAssertEqual(LockOutcome(.saveCredentials), .startOver)
+        XCTAssertEqual(LockOutcome(.retryCommit), .signInToCheck)
+        XCTAssertEqual(LockOutcome(.waitAndRetry(retryAfter: 5)), .signInToCheck)
+    }
+
+    func testARefusalAfterAnUnknownOutcomeProvesNothing() {
+        var tracker = CommitTracker()
+        XCTAssertEqual(tracker.judge(CoreError.CredentialChangeUnknown(mayRetry: true)), .retry)
+        XCTAssertEqual(
+            tracker.judge(CoreError.InvalidInput(reason: "this has already been used")),
+            .signInToCheck
+        )
+    }
+
+    func testALockMidCommitEndsRetrying() {
+        var tracker = CommitTracker()
+        tracker.noteLock()
+        XCTAssertEqual(
+            tracker.judge(CoreError.CredentialChangeUnknown(mayRetry: true)), .signInToCheck,
+            "the object it would send again has been emptied"
+        )
     }
 
     func testAutoLockFollowsTheSettings() throws {
@@ -361,7 +441,7 @@ final class AccountRulesTests: XCTestCase {
         change.currentPassword = "old"
         change.newPassword = strong
         change.confirmPassword = strong
-        XCTAssertFalse(change.canSubmit, "a secret key account must not be downgraded by default")
+        XCTAssertFalse(change.canSubmit, "with nothing known, the user has to say")
         change.security = .password
         XCTAssertTrue(change.canSubmit)
 
@@ -382,10 +462,7 @@ final class AccountRulesTests: XCTestCase {
         flow.security = .password
         await flow.prepare()
         XCTAssertEqual(flow.step, .commit(.saveCredentials), "preparing needs no server")
-        XCTAssertEqual(try app.core?.status().hasVault, true, "the core made a vault for it")
-
-        await flow.abandon()
-        XCTAssertEqual(try app.core?.status().hasVault, false)
+        XCTAssertEqual(try app.core?.status().hasVault, false, "dropping the object is enough")
         XCTAssertEqual(app.phase, .welcome)
     }
 
@@ -403,7 +480,6 @@ final class AccountRulesTests: XCTestCase {
         flow.confirmPassword = flow.newPassword
         flow.security = .password
         await flow.prepare()
-        await flow.abandon()
         XCTAssertEqual(app.vault.hosts.first?.label, "keep me")
         XCTAssertEqual(app.phase, .unlocked)
     }

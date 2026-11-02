@@ -107,6 +107,8 @@ private struct AccountSettings: View {
     @State private var revoking: DeviceRecord?
     @State private var confirmSignOut = false
     @State private var confirmRemove = false
+    @State private var confirmDetach = false
+    @State private var confirmClearKey = false
     @State private var error: String?
     @State private var form: ServerForm?
 
@@ -127,7 +129,18 @@ private struct AccountSettings: View {
                         present(.changePassword(ChangePasswordFlow(app: app)))
                     }
                     Button("Sign Out…") { confirmSignOut = true }
+                    Button("Leave Account, Keep Vault…") { confirmDetach = true }
                     Button("Delete Account…", role: .destructive) { deletingAccount = true }
+                }
+                Section {
+                    Button("Forget Secret Key on This Mac…") { confirmClearKey = true }
+                } footer: {
+                    Text(
+                        "Only for an account that stopped using a secret key on another device. "
+                            + "A key held here is always used when signing in."
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
             } else {
                 Section("Account") {
@@ -171,6 +184,29 @@ private struct AccountSettings: View {
             }
         } message: {
             Text("The vault stays on this Mac and keeps working offline. Sync stops.")
+        }
+        .confirmationDialog(
+            "Keep the vault and leave this account?", isPresented: $confirmDetach,
+            titleVisibility: .visible
+        ) {
+            Button("Keep Vault and Leave Account") {
+                run { try await app.detachFromServer() }
+            }
+        } message: {
+            Text(verbatim: LeaveAccount.explanation)
+        }
+        .confirmationDialog(
+            "Forget the secret key on this Mac?", isPresented: $confirmClearKey,
+            titleVisibility: .visible
+        ) {
+            Button("Forget Secret Key", role: .destructive) {
+                run { try app.clearSecretKey() }
+            }
+        } message: {
+            Text(
+                "Do this only if your account no longer uses a secret key. If it still does, "
+                    + "you’ll need the key you saved to sign in again on this Mac."
+            )
         }
         .confirmationDialog(
             "Remove the vault from this Mac?", isPresented: $confirmRemove,
@@ -353,8 +389,11 @@ struct ChangePasswordSteps: View {
                     Text("How your vault is protected")
                 } footer: {
                     Text(
-                        "Choose the one you want from now on. If you use a secret key today, "
-                            + "choosing Password only stops using it."
+                        flow.security == nil
+                            ? "NetKitty doesn’t know which one this account uses, so choose. "
+                                + "If you use a secret key today, Password only stops using it."
+                            : "This starts on what your account uses now. Password only stops "
+                                + "using a secret key."
                     )
                     .font(.callout)
                     .foregroundStyle(.secondary)

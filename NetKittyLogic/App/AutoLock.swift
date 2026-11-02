@@ -11,6 +11,9 @@ final class AutoLock {
         (60, "1 hour"), (0, "Never"),
     ]
 
+    /// How long past the idle limit a credential change on screen can hold off the lock.
+    static let maxHold: TimeInterval = 15 * 60
+
     var minutes: Int {
         didSet { defaults.set(minutes, forKey: DefaultsKey.autoLockMinutes) }
     }
@@ -19,6 +22,9 @@ final class AutoLock {
     }
 
     @ObservationIgnored var onLock: (() -> Void)?
+    /// True while locking would throw away work the user can't get back. An idle lock waits
+    /// for that, but only for `maxHold`: what is on screen may be a secret.
+    @ObservationIgnored var holdsIdleLock: (() -> Bool)?
     @ObservationIgnored private var lastActivity = Date()
     @ObservationIgnored private let defaults: PreferenceStore
 
@@ -39,7 +45,10 @@ final class AutoLock {
 
     /// The idle timer's tick.
     func tick(at now: Date = Date()) {
-        if isIdle(at: now) { onLock?() }
+        guard isIdle(at: now) else { return }
+        let held = now.timeIntervalSince(lastActivity) - TimeInterval(minutes * 60)
+        if held < Self.maxHold, holdsIdleLock?() == true { return }
+        onLock?()
     }
 
     /// The Mac went to sleep, or its screen locked.

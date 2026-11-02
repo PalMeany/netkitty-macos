@@ -43,10 +43,6 @@ final class AppModel {
     /// What the bottom of Settings says about where secrets are kept.
     private(set) var keychainMode: KeychainSecretStore.Mode?
 
-    /// How long edits settle before they go to the server. Live sync only brings changes in,
-    /// so nothing else would send them until the next unlock.
-    @ObservationIgnored var pushDelay: Duration = .seconds(2)
-    @ObservationIgnored private var pushTask: Task<Void, Never>?
     /// Sessions have to end when their vault leaves this Mac. The windows live in the app.
     @ObservationIgnored var onVaultRemoved: (() -> Void)?
     #if DEBUG
@@ -65,6 +61,9 @@ final class AppModel {
         forwards.pool = pool
         pool.vault = vault
         autoLock.onLock = { [weak self] in self?.lock() }
+        autoLock.holdsIdleLock = { [weak self] in
+            self?.credentialFlow?.wouldLoseWorkOnLock == true
+        }
         vault.onLocalChange = { [weak self] in self?.localChangeMade() }
     }
 
@@ -195,33 +194,16 @@ final class AppModel {
         } catch {
             if error.isRateLimited {
                 sync.postpone()
-                scheduleSync(after: .seconds(error.retryAfterSeconds ?? 30))
             } else {
-                sync.fail(error.displayMessage)
+                sync.fail(code: SyncFailure.code(of: error), message: error.displayMessage)
             }
         }
     }
 
-    /// An edit on this device. Its status changes at once, and it syncs when it settles.
+    /// An edit on this device. Live sync sends it, so all that changes here is the count.
     private func localChangeMade() {
         if let status = try? core?.status() {
             self.status = status
-        }
-        scheduleSync(after: pushDelay)
-    }
-
-    private func scheduleSync(after delay: Duration) {
-        guard status?.signedIn == true else { return }
-        pushTask?.cancel()
-        pushTask = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard let self, !Task.isCancelled, self.phase == .unlocked else { return }
-            // One already running may have read the vault before this edit.
-            while self.sync.isSyncing, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(200))
-            }
-            guard !Task.isCancelled else { return }
-            await self.syncNow()
         }
     }
 
@@ -240,8 +222,9 @@ final class AppModel {
     /// Drops decrypted data from memory. Open sessions stay connected, behind a cover.
     func lock() {
         guard let core, phase == .unlocked else { return }
-        pushTask?.cancel()
         core.lock()
+        // The core has just emptied any pending change, so its flow has to move on.
+        credentialFlow?.vaultLocked()
         vault.clear()
         sync.reset()
         refresh()
@@ -259,7 +242,6 @@ final class AppModel {
 
     func signOut() async throws {
         guard let core else { return }
-        pushTask?.cancel()
         defer {
             refresh()
             sync.reset()
@@ -270,7 +252,6 @@ final class AppModel {
     /// Erases this device's vault, keys and session. Unsynced changes are gone for good.
     func removeVaultFromDevice() async throws {
         guard let core else { return }
-        pushTask?.cancel()
         try await core.removeVaultFromDevice()
         forwards.stopAll()
         onVaultRemoved?()
@@ -283,9 +264,30 @@ final class AppModel {
 
     func deleteAccount(password: String) async throws {
         guard let core else { return }
-        pushTask?.cancel()
         try await core.deleteAccount(password: password)
         sync.reset()
+        refresh()
+    }
+
+    /// Leaves the account behind and keeps every item. Registering works after this, with
+    /// any address. Signing in to an existing account does not: vaults don't merge.
+    func detachFromServer() async throws {
+        guard let core else { return }
+        try await core.detachFromServer()
+        sync.reset()
+        try? vault.reload()
+        refresh()
+    }
+
+    /// Only for the user's own answer to `CoreError.KdfChanged`: never call this on anything
+    /// a server said.
+    func acceptKdfChange() throws {
+        try core?.acceptKdfChange()
+    }
+
+    /// Only for the user's own choice, on a device still holding a key the account dropped.
+    func clearSecretKey() throws {
+        try core?.clearSecretKey()
         refresh()
     }
 

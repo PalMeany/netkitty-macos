@@ -72,7 +72,7 @@ final class RemotePathTests: XCTestCase {
         func entry(_ name: String, _ kind: RemoteEntryKind) -> RemoteEntry {
             RemoteEntry(
                 name: name, path: "/\(name)", kind: kind, size: nil, permissions: nil,
-                modifiedSecs: nil
+                modifiedSecs: nil, unsafeName: false
             )
         }
         let sorted = SftpBrowserModel.sorted([
@@ -148,12 +148,67 @@ final class ErrorDisplayTests: XCTestCase {
 final class SyncCenterTests: XCTestCase {
     private func defaults() -> MemoryPreferences { MemoryPreferences() }
 
-    private func summary(replays: UInt64 = 0, tampered: UInt64 = 0) -> SyncSummary {
+    private func summary(
+        replays: UInt64 = 0, tampered: UInt64 = 0, unreadableRows: UInt64 = 0,
+        vaultsRefused: UInt64 = 0, rateLimited: Bool = false
+    ) -> SyncSummary {
         SyncSummary(
             pulled: 0, pushed: 0, conflictsLocalWon: 0, conflictsRemoteWon: 0,
             replaysRefused: replays, tamperedRefused: tampered, oversized: 0, rejected: 0,
-            quotaExceeded: false, resynced: false, reuploaded: 0
+            quotaExceeded: false, resynced: false, reuploaded: 0, reconciled: false,
+            unreadableRows: unreadableRows, vaultsRefused: vaultsRefused,
+            rateLimited: rateLimited, retryAfterSecs: rateLimited ? 5 : nil
         )
+    }
+
+    func testDamagedRowsAndRefusedVaultsRaiseTheWarningWithoutAddingUp() {
+        let defaults = defaults()
+        let center = SyncCenter(defaults: defaults)
+        center.record(summary(unreadableRows: 3))
+        center.record(summary(unreadableRows: 3, vaultsRefused: 1))
+        XCTAssertEqual(
+            center.integrityWarning,
+            SyncCenter.IntegrityWarning(
+                replays: 0, tampered: 0, unreadableRows: 3, vaultsRefused: 1
+            ),
+            "these come back on every sync"
+        )
+        XCTAssertEqual(SyncCenter(defaults: defaults).integrityWarning, center.integrityWarning)
+        center.dismissIntegrityWarning()
+        XCTAssertNil(SyncCenter(defaults: defaults).integrityWarning)
+    }
+
+    func testARateLimitedReportIsAWaitAndAFullOneClearsIt() {
+        let center = SyncCenter(defaults: defaults())
+        center.record(summary(rateLimited: true))
+        XCTAssertTrue(center.isPostponed)
+        XCTAssertNil(center.lastError)
+        XCTAssertNil(center.integrityWarning)
+        center.record(summary())
+        XCTAssertFalse(center.isPostponed)
+    }
+
+    func testAnEndedSessionOffersAWayOutUntilSyncWorksAgain() {
+        let center = SyncCenter(defaults: defaults())
+        center.fail(code: "network", message: "offline")
+        XCTAssertFalse(center.sessionEnded)
+        center.fail(code: SyncFailure.sessionExpired, message: "ended")
+        XCTAssertTrue(center.sessionEnded)
+
+        // Once the tokens are gone, the next attempt fails differently.
+        center.fail(code: SyncFailure.notSignedIn, message: "not signed in")
+        XCTAssertTrue(center.sessionEnded)
+        center.fail(code: "network", message: "offline")
+        XCTAssertTrue(center.sessionEnded, "the way out must not disappear")
+
+        center.record(summary())
+        XCTAssertFalse(center.sessionEnded)
+    }
+
+    func testThrownErrorsMapToTheSameCodes() {
+        XCTAssertEqual(SyncFailure.code(of: CoreError.SessionExpired), SyncFailure.sessionExpired)
+        XCTAssertEqual(SyncFailure.code(of: CoreError.NotSignedIn), SyncFailure.notSignedIn)
+        XCTAssertEqual(SyncFailure.code(of: CoreError.Locked), "")
     }
 
     func testCleanReportRaisesNoWarning() {
