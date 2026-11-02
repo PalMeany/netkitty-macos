@@ -40,6 +40,10 @@ final class TerminalSessionModel: Identifiable {
     @ObservationIgnored private var generation = 0
     /// What the view last reported. SwiftTerm does not expose it, and it starts at 80x25.
     @ObservationIgnored private var size: (cols: Int, rows: Int) = (80, 25)
+    #if DEBUG
+        /// Lets a test see what reached the terminal view. Not in a Release build.
+        @ObservationIgnored var outputTap: (([UInt8]) -> Void)?
+    #endif
 
     init(hostId: String, hostLabel: String, pool: ConnectionPool, settings: TerminalSettings) {
         self.hostId = hostId
@@ -95,7 +99,14 @@ final class TerminalSessionModel: Identifiable {
         let opened = size
         let feedTarget = terminalView
         let pump = TerminalOutputPump(
-            feed: { bytes in feedTarget.feed(byteArray: bytes[...]) },
+            feed: { [weak self] bytes in
+                feedTarget.feed(byteArray: bytes[...])
+                #if DEBUG
+                    self?.outputTap?(bytes)
+                #else
+                    _ = self
+                #endif
+            },
             closed: { [weak self] status in self?.shellClosed(status, generation: current) }
         )
         do {
