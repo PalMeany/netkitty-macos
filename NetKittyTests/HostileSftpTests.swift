@@ -73,8 +73,7 @@ final class HostileSftpTests: XCTestCase {
     private var folder: URL!
 
     override func setUpWithError() throws {
-        folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nk-hostile-\(UUID().uuidString)", isDirectory: true)
+        folder = testFolder("nk-hostile-")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 

@@ -17,13 +17,23 @@ enum TestEnvironment {
     }
 }
 
+/// A folder for one test. `FileManager.temporaryDirectory` ignores `TMPDIR`, so the scripts
+/// name a folder of their own here and remove it when they finish. Run any other way, this
+/// falls back to the system's temporary folder, and what a test leaves stays there.
+func testFolder(_ prefix: String) -> URL {
+    let base = ProcessInfo.processInfo.environment["NETKITTY_TEST_TMP"].map {
+        URL(fileURLWithPath: $0, isDirectory: true)
+    }
+    return (base ?? FileManager.default.temporaryDirectory)
+        .appendingPathComponent("\(prefix)\(UUID().uuidString)", isDirectory: true)
+}
+
 /// A device: its own database and secrets, pointed at the test server. Nothing is faked.
 @MainActor
 func makeDevice(
     server: String? = nil, secrets: SecretStore = MemorySecretStore()
 ) async throws -> AppModel {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("nk-\(UUID().uuidString)", isDirectory: true)
+    let directory = testFolder("nk-")
     let app = AppModel(
         environment: AppEnvironment(
             dataDirectory: directory, secretStore: secrets, defaults: MemoryPreferences(),
@@ -159,8 +169,7 @@ final class PrivateSshd {
     init(hostKey: String = "host_a", extra: String = "", port requested: UInt16? = nil) throws {
         let binary = try TestEnvironment.value("NETKITTY_TEST_SSHD")
         let fixtures = try TestEnvironment.fixtures()
-        directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nksshd-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        directory = testFolder("nksshd-")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         port = try requested ?? freeLoopbackPort()
 

@@ -30,8 +30,7 @@ final class RemotePathTests: XCTestCase {
     }
 
     func testLocalDestinationStaysInsideTheFolder() throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nk-dest-\(UUID().uuidString)", isDirectory: true)
+        let folder = testFolder("nk-dest-")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
 
@@ -50,8 +49,7 @@ final class RemotePathTests: XCTestCase {
     }
 
     func testALinkAlreadyInTheFolderCannotRedirectAWrite() throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nk-link-\(UUID().uuidString)", isDirectory: true)
+        let folder = testFolder("nk-link-")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createSymbolicLink(

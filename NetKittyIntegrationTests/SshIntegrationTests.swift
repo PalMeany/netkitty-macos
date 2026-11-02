@@ -448,8 +448,7 @@ final class SshIntegrationTests: XCTestCase {
         XCTAssertEqual(model.entries.map(\.name), ["folder"])
         XCTAssertEqual(model.entries.first?.kind, .directory)
 
-        let localDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nk-local-\(UUID().uuidString)", isDirectory: true)
+        let localDirectory = testFolder("nk-local-")
         try FileManager.default.createDirectory(at: localDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: localDirectory) }
         let payload = Data((0..<3_000_000).map { UInt8($0 % 251) })
@@ -510,10 +509,13 @@ final class SshIntegrationTests: XCTestCase {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         await model.navigate(to: work.path)
 
-        let local = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nk-big-\(UUID().uuidString).bin")
+        let local = testFolder("nk-big-").appendingPathExtension("bin")
         defer { try? FileManager.default.removeItem(at: local) }
-        try Data(count: 400 * 1024 * 1024).write(to: local)
+        // Sparse, so that this reads like a big file and takes no room on the disk.
+        FileManager.default.createFile(atPath: local.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: local)
+        try handle.truncate(atOffset: 400 * 1024 * 1024)
+        try handle.close()
 
         let upload = Task { await model.upload([local]) }
         await eventually("the transfer to start") { (model.transfers.first?.done ?? 0) > 0 }

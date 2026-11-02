@@ -3,11 +3,21 @@ import XCTest
 
 @testable import NetKittyLogic
 
+/// A folder for one test. `FileManager.temporaryDirectory` ignores `TMPDIR`, so the scripts
+/// name a folder of their own here and remove it when they finish. Run any other way, this
+/// falls back to the system's temporary folder, and what a test leaves stays there.
+func testFolder(_ prefix: String) -> URL {
+    let base = ProcessInfo.processInfo.environment["NETKITTY_TEST_TMP"].map {
+        URL(fileURLWithPath: $0, isDirectory: true)
+    }
+    return (base ?? FileManager.default.temporaryDirectory)
+        .appendingPathComponent("\(prefix)\(UUID().uuidString)", isDirectory: true)
+}
+
 /// An app on a throwaway database with in-memory secrets. The real core, nothing faked.
 @MainActor
 func makeTestApp(secrets: SecretStore = MemorySecretStore()) throws -> AppModel {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("netkitty-test-\(UUID().uuidString)", isDirectory: true)
+    let directory = testFolder("netkitty-test-")
     let app = AppModel(
         environment: AppEnvironment(
             dataDirectory: directory, secretStore: secrets, defaults: MemoryPreferences(),

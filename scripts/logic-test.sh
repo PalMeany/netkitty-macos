@@ -22,5 +22,5 @@ if grep -rnE '^[[:space:]]*(@testable )?import (SwiftUI|AppKit|SwiftTerm)$' "$RO
 fi
 
 # Whatever the tests write lands here and goes away with this script.
-TMPDIR="$WORK/" swift test --package-path "$ROOT" --scratch-path "$BUILD" \
+NETKITTY_TEST_TMP="$WORK" swift test --package-path "$ROOT" --scratch-path "$BUILD" \
   --disable-swift-testing --filter 'NetKittyTests\.' "$@"

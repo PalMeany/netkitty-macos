@@ -91,7 +91,7 @@ cp -R "$CORE/crates/netkitty-ssh/tests/fixtures" "$WORK/fixtures"
 read -r auth_port silent_port <"$WORK/port"
 
 # Whatever the tests write lands in $WORK and goes away with this script.
-TMPDIR="$WORK/" \
+NETKITTY_TEST_TMP="$WORK" \
 NETKITTY_TEST_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
 NETKITTY_TEST_AUTH_FIXTURE_PORT="$auth_port" \
 NETKITTY_TEST_SILENT_PORT="${silent_port:-}" \

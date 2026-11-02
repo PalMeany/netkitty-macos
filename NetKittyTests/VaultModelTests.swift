@@ -59,8 +59,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testAnUnusableDataDirectoryIsAFailureScreenNotACrash() throws {
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("netkitty-test-\(UUID().uuidString)")
+        let file = testFolder("netkitty-test-")
         try Data().write(to: file)
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
         let app = AppModel(
@@ -495,8 +494,7 @@ final class AccountRulesTests: XCTestCase {
     }
 
     func testTheSeedFillsAVaultWithNothingTyped() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("netkitty-seed-\(UUID().uuidString)", isDirectory: true)
+        let directory = testFolder("netkitty-seed-")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
 
