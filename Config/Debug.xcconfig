@@ -1,0 +1,12 @@
+#include "Base.xcconfig"
+
+ONLY_ACTIVE_ARCH = YES
+ENABLE_TESTABILITY = YES
+DEBUG_INFORMATION_FORMAT = dwarf
+GCC_OPTIMIZATION_LEVEL = 0
+SWIFT_OPTIMIZATION_LEVEL = -Onone
+GCC_PREPROCESSOR_DEFINITIONS = DEBUG=1 $(inherited)
+
+// NETKITTY_DEV_KEYCHAIN allows the login-keychain fallback for builds that have no team
+// signature. It must never be set in Release: see KeychainSecretStore.swift.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG NETKITTY_DEV_KEYCHAIN $(inherited)

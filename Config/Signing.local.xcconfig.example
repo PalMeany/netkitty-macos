@@ -1,0 +1,8 @@
+// Copy to Config/Signing.local.xcconfig and set your team. The entitlements must only be
+// applied with a real team signature: AMFI kills an ad-hoc binary that claims
+// keychain-access-groups.
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM = YOURTEAMID
+CODE_SIGN_ENTITLEMENTS = Config/NetKitty.entitlements

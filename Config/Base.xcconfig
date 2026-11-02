@@ -1,0 +1,24 @@
+// Settings shared by every target. Keep real configuration here rather than in
+// project.pbxproj, so that a change is a readable one-line diff.
+
+MACOSX_DEPLOYMENT_TARGET = 14.0
+SDKROOT = macosx
+ARCHS = arm64
+EXCLUDED_ARCHS = x86_64
+
+// The generated netkitty_ffi.swift does not compile in Swift 6 mode (two RegionIsolation
+// errors), and it is part of this target. Complete checking still reports every data race
+// in our own code, as warnings: scripts/check-warnings.sh fails on any of those.
+SWIFT_VERSION = 5.0
+SWIFT_STRICT_CONCURRENCY = complete
+CLANG_ENABLE_MODULES = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+ENABLE_STRICT_OBJC_MSGSEND = YES
+GENERATE_INFOPLIST_FILE = YES
+CURRENT_PROJECT_VERSION = 1
+MARKETING_VERSION = 0.1.0
+
+// There is no App Sandbox in M1: see the README.
+ENABLE_APP_SANDBOX = NO
+
+#include "Signing.xcconfig"

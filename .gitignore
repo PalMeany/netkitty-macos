@@ -1,0 +1,15 @@
+# Core artifacts, produced by scripts/build-core.sh. The binary framework is never committed.
+/Vendor/
+
+# Personal signing settings.
+/Config/Signing.local.xcconfig
+
+# Xcode
+/build/
+/DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult
+
+# macOS
+.DS_Store

@@ -1,0 +1,13 @@
+// The default needs no Apple Developer account, so that a clean checkout builds. An ad-hoc
+// signature cannot use the data protection keychain, so a Debug build falls back to the
+// login keychain and a Release build refuses to store secrets.
+//
+// To build with real signing, create Config/Signing.local.xcconfig (ignored by git). Start
+// from Config/Signing.local.xcconfig.example.
+
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+CODE_SIGN_ENTITLEMENTS =
+
+#include? "Signing.local.xcconfig"
