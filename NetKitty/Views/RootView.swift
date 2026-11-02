@@ -1,0 +1,87 @@
+import SwiftUI
+
+struct RootView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var app = app
+        Group {
+            switch app.phase {
+            case .launching:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .unavailable(let reason):
+                ContentUnavailableView {
+                    Label("NetKitty can’t start", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(verbatim: reason)
+                }
+            case .welcome:
+                WelcomeView()
+            case .locked:
+                UnlockView()
+            case .unlocked:
+                MainView()
+            }
+        }
+        .frame(minWidth: 720, minHeight: 460)
+        .sheet(item: $app.issuedSecrets) { issued in
+            IssuedSecretsSheet(issued: issued) { app.issuedSecrets = nil }
+        }
+    }
+}
+
+/// A list of problems or a single error line at the bottom of a form.
+struct FormError: View {
+    let message: String?
+
+    var body: some View {
+        if let message {
+            Label {
+                Text(verbatim: message)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .foregroundStyle(.red)
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("formError")
+        }
+    }
+}
+
+/// The Cancel and confirm buttons at the bottom of a sheet.
+struct SheetButtons: View {
+    let confirm: String
+    var enabled = true
+    var working = false
+    var destructive = false
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        HStack {
+            if working {
+                ProgressView().controlSize(.small)
+            }
+            Spacer()
+            Button("Cancel", role: .cancel, action: onCancel)
+                .keyboardShortcut(.cancelAction)
+            Button(confirm, role: destructive ? .destructive : nil, action: onConfirm)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!enabled || working)
+                .accessibilityIdentifier("sheetConfirm")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+}
+
+extension View {
+    /// A form as a macOS sheet: grouped rows with the buttons underneath.
+    func sheetForm(width: CGFloat = 480) -> some View {
+        self.formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(width: width)
+    }
+}

@@ -1,0 +1,465 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SftpBrowserView: View {
+    @Bindable var model: SftpBrowserModel
+    @State private var isDropTarget = false
+    @State private var newFolderName: String?
+    @State private var renaming: RemoteEntry?
+    @State private var renameTo = ""
+    @State private var deleting: [RemoteEntry] = []
+    @State private var chmodEntry: RemoteEntry?
+    @State private var pendingUpload: [URL] = []
+
+    private var selected: [RemoteEntry] {
+        model.entries.filter { model.selection.contains($0.path) }
+    }
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                pathBar
+                Divider()
+                table
+                if !model.transfers.isEmpty {
+                    Divider()
+                    TransfersPanel(model: model)
+                }
+            }
+            switch model.phase {
+            case .connecting:
+                ConnectingCard(title: model.title) { model.connection?.cancel() }
+            case .failed(let message):
+                ContentUnavailableView {
+                    Label("Can’t open files", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(verbatim: message)
+                } actions: {
+                    Button("Try Again") { Task { await model.start() } }
+                }
+                .background(Color(nsColor: .windowBackgroundColor))
+            case .closed:
+                ContentUnavailableView {
+                    Label("Disconnected", systemImage: "bolt.horizontal.circle")
+                } actions: {
+                    Button("Connect") { Task { await model.start() } }
+                }
+                .background(Color(nsColor: .windowBackgroundColor))
+            case .ready:
+                EmptyView()
+            }
+        }
+        .connectionPrompts(model.connection, holder: model.id)
+        .toolbar { toolbar }
+        .alert(
+            "Something went wrong",
+            isPresented: Binding(
+                get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } }
+            )
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(verbatim: model.errorMessage ?? "")
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { newFolderName != nil }, set: { if !$0 { newFolderName = nil } }
+            )
+        ) {
+            NameSheet(title: "New Folder", confirm: "Create", initial: "") { name in
+                Task { await model.makeDirectory(named: name) }
+            }
+        }
+        .sheet(item: $renaming) { entry in
+            NameSheet(title: "Rename", confirm: "Rename", initial: entry.name) { name in
+                Task { await model.rename(entry, to: name) }
+            }
+        }
+        .sheet(item: $chmodEntry) { entry in
+            PermissionsSheet(entry: entry) { mode in
+                Task { await model.chmod(entry, mode: mode) }
+            }
+        }
+        .alert(
+            deleting.count == 1 ? "Delete “\(deleting[0].name)”?" : "Delete \(deleting.count) items?",
+            isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } })
+        ) {
+            Button("Delete", role: .destructive) {
+                let items = deleting
+                Task { await model.delete(items) }
+            }
+        } message: {
+            Text("This can’t be undone. A folder has to be empty first.")
+        }
+        .alert(
+            "Replace existing files?",
+            isPresented: Binding(
+                get: { !pendingUpload.isEmpty }, set: { if !$0 { pendingUpload = [] } }
+            )
+        ) {
+            Button("Replace", role: .destructive) {
+                let urls = pendingUpload
+                Task { await model.upload(urls) }
+            }
+        } message: {
+            Text(verbatim: model.collisions(uploading: pendingUpload).joined(separator: ", "))
+        }
+    }
+
+    private var pathBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                ForEach(Array(RemotePath.crumbs(of: model.path).enumerated()), id: \.offset) {
+                    index, crumb in
+                    if index > 1 {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Button(crumb.name) {
+                        let path = crumb.path
+                        Task { await model.navigate(to: path) }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private var table: some View {
+        Table(of: RemoteEntry.self, selection: $model.selection) {
+            TableColumn("Name") { (entry: RemoteEntry) in
+                Label {
+                    Text(verbatim: UntrustedText.singleLine(entry.name, limit: 255))
+                } icon: {
+                    Image(systemName: icon(for: entry))
+                }
+            }
+            TableColumn("Size") { (entry: RemoteEntry) in
+                Text(verbatim: size(of: entry)).foregroundStyle(.secondary)
+            }
+            .width(min: 60, ideal: 80, max: 110)
+            TableColumn("Permissions") { (entry: RemoteEntry) in
+                Text(verbatim: entry.permissions.map(RemotePath.modeString) ?? "")
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            .width(min: 90, ideal: 105, max: 120)
+            TableColumn("Modified") { (entry: RemoteEntry) in
+                Text(verbatim: modified(entry)).foregroundStyle(.secondary)
+            }
+            .width(min: 100, ideal: 150)
+        } rows: {
+            ForEach(model.entries, id: \.path) { entry in
+                TableRow(entry)
+                    .itemProvider { dragProvider(for: entry) }
+            }
+        }
+        .contextMenu(forSelectionType: String.self) { paths in
+            menu(for: paths)
+        } primaryAction: { paths in
+            if let path = paths.first, let entry = model.entries.first(where: { $0.path == path }) {
+                Task { await model.open(entry) }
+            }
+        }
+        .accessibilityIdentifier("sftpTable")
+        .dropDestination(for: URL.self) { urls, _ in
+            receive(urls)
+            return true
+        } isTargeted: {
+            isDropTarget = $0
+        }
+        .overlay {
+            if isDropTarget {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(.tint, lineWidth: 2)
+                    .padding(2)
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItemGroup {
+            Button {
+                Task { await model.goUp() }
+            } label: {
+                Label("Enclosing Folder", systemImage: "chevron.up")
+            }
+            .disabled(model.path == "/")
+            Button {
+                Task { await model.refresh() }
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+            .keyboardShortcut("r")
+            Button {
+                newFolderName = ""
+            } label: {
+                Label("New Folder", systemImage: "folder.badge.plus")
+            }
+            Button(action: chooseUpload) {
+                Label("Upload", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                chooseDownload(selected)
+            } label: {
+                Label("Download", systemImage: "square.and.arrow.down")
+            }
+            .disabled(selected.isEmpty)
+        }
+    }
+
+    @ViewBuilder
+    private func menu(for paths: Set<String>) -> some View {
+        let entries = model.entries.filter { paths.contains($0.path) }
+        if !entries.isEmpty {
+            Button("Download…") { chooseDownload(entries) }
+        }
+        if let entry = entries.first, entries.count == 1 {
+            Button("Rename…") { renaming = entry }
+            Button("Permissions…") { chmodEntry = entry }
+        }
+        if !entries.isEmpty {
+            Divider()
+            Button("Delete…", role: .destructive) { deleting = entries }
+        }
+    }
+
+    private func icon(for entry: RemoteEntry) -> String {
+        switch entry.kind {
+        case .directory: "folder.fill"
+        case .symlink: "arrow.up.right.square"
+        case .file: "doc"
+        case .other: "questionmark.square"
+        }
+    }
+
+    private func size(of entry: RemoteEntry) -> String {
+        guard entry.kind != .directory, let size = entry.size else { return "" }
+        return ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file)
+    }
+
+    private func modified(_ entry: RemoteEntry) -> String {
+        guard let seconds = entry.modifiedSecs else { return "" }
+        return Date(timeIntervalSince1970: TimeInterval(seconds))
+            .formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func receive(_ urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        if model.collisions(uploading: files).isEmpty {
+            Task { await model.upload(files) }
+        } else {
+            pendingUpload = files
+        }
+    }
+
+    private func chooseUpload() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Upload"
+        if panel.runModal() == .OK {
+            receive(panel.urls)
+        }
+    }
+
+    private func chooseDownload(_ entries: [RemoteEntry]) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Download Here"
+        if panel.runModal() == .OK, let folder = panel.url {
+            Task { await model.download(entries, to: folder) }
+        }
+    }
+
+    /// Dragging to Finder downloads into a temporary folder, on demand, and hands the file
+    /// over. A hostile name never gets as far as a path.
+    private func dragProvider(for entry: RemoteEntry) -> NSItemProvider {
+        guard entry.kind == .file, let name = RemotePath.safeLocalName(entry.name) else {
+            return NSItemProvider()
+        }
+        let provider = NSItemProvider()
+        provider.suggestedName = name
+        let model = self.model
+        provider.registerFileRepresentation(
+            forTypeIdentifier: UTType.data.identifier, fileOptions: [], visibility: .all
+        ) { completion in
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            Task { @MainActor in
+                do {
+                    try FileManager.default.createDirectory(
+                        at: folder, withIntermediateDirectories: true
+                    )
+                    await model.download([entry], to: folder)
+                    completion(folder.appendingPathComponent(name), false, nil)
+                } catch {
+                    completion(nil, false, error)
+                }
+            }
+            return nil
+        }
+        return provider
+    }
+}
+
+extension RemoteEntry: Identifiable {
+    public var id: String { path }
+}
+
+private struct TransfersPanel: View {
+    let model: SftpBrowserModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Transfers").font(.callout.weight(.semibold))
+                Spacer()
+                Button("Clear") { model.clearFinishedTransfers() }
+                    .buttonStyle(.link)
+                    .font(.callout)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(model.transfers) { TransferRow(item: $0) }
+                }
+                .padding(12)
+            }
+            .frame(maxHeight: 120)
+        }
+        .background(.bar)
+    }
+}
+
+private struct TransferRow: View {
+    let item: TransferItem
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: item.direction == .upload ? "arrow.up" : "arrow.down")
+                .foregroundStyle(.secondary)
+            Text(verbatim: UntrustedText.singleLine(item.name, limit: 255))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 220, alignment: .leading)
+            switch item.state {
+            case .running:
+                ProgressView(value: item.fraction ?? 0)
+                Button {
+                    item.cancel()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.borderless)
+                .help("Cancel")
+            case .finished:
+                Spacer()
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .cancelled:
+                Spacer()
+                Text("Cancelled").foregroundStyle(.secondary)
+            case .failed(let message):
+                Spacer()
+                Text(verbatim: message).foregroundStyle(.red).lineLimit(1).help(message)
+            }
+        }
+        .font(.callout)
+    }
+}
+
+private struct NameSheet: View {
+    let title: String
+    let confirm: String
+    let initial: String
+    let onConfirm: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+
+    /// One path component: a name that holds a slash would land somewhere else.
+    private var valid: Bool {
+        !name.isEmpty && !name.contains("/") && name != "." && name != ".."
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                TextField(title, text: $name)
+                    .accessibilityIdentifier("sftpName")
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(minHeight: 80)
+            SheetButtons(confirm: confirm, enabled: valid, onCancel: { dismiss() }) {
+                onConfirm(name)
+                dismiss()
+            }
+        }
+        .sheetForm(width: 380)
+        .onAppear { name = initial }
+    }
+}
+
+struct PermissionsSheet: View {
+    let entry: RemoteEntry
+    let onConfirm: (UInt32) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode: UInt32 = 0
+
+    private func bit(_ value: UInt32) -> Binding<Bool> {
+        Binding(
+            get: { mode & value != 0 },
+            set: { mode = $0 ? mode | value : mode & ~value }
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(verbatim: UntrustedText.singleLine(entry.name, limit: 255))
+                    .font(.headline)
+                Grid(alignment: .leading, verticalSpacing: 8) {
+                    GridRow {
+                        Text("")
+                        Text("Read")
+                        Text("Write")
+                        Text("Execute")
+                    }
+                    .foregroundStyle(.secondary)
+                    row("Owner", shift: 6)
+                    row("Group", shift: 3)
+                    row("Others", shift: 0)
+                }
+                Text(verbatim: String(format: "%03o  %@", mode, RemotePath.modeString(mode)))
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(20)
+            SheetButtons(confirm: "Apply", onCancel: { dismiss() }) {
+                onConfirm(mode)
+                dismiss()
+            }
+        }
+        .frame(width: 340)
+        .onAppear { mode = (entry.permissions ?? 0o644) & 0o777 }
+    }
+
+    private func row(_ title: String, shift: UInt32) -> some View {
+        GridRow {
+            Text(title)
+            Toggle("", isOn: bit(0o4 << shift)).labelsHidden()
+            Toggle("", isOn: bit(0o2 << shift)).labelsHidden()
+            Toggle("", isOn: bit(0o1 << shift)).labelsHidden()
+        }
+    }
+}
