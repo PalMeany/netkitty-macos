@@ -24,8 +24,8 @@ code, and it keeps the tests away from anything that could reach the screen.
 
 ## Building
 
-You need Xcode, a Rust toolchain, and `netkitty-core` checked out next to this repository at
-the commit in `CORE_COMMIT`.
+You need Xcode, rustup with the toolchain core pins in `rust-toolchain.toml`, and
+`netkitty-core` checked out next to this repository at the commit in `CORE_COMMIT`.
 
 ```sh
 scripts/build-core.sh
@@ -38,6 +38,9 @@ open build/Build/Products/Debug/NetKitty.app
 `scripts/build-core.sh --update` moves to whatever the core checkout has at `HEAD`, and records
 it in `CORE_COMMIT`.
 
+A vault or account made with a core older than 0ff791a does not open with this build, because
+derived keys changed. Use fresh ones.
+
 ### Signing and the Keychain
 
 Secrets live in the Keychain, and never fall back to a file or to UserDefaults.
@@ -45,7 +48,8 @@ Secrets live in the Keychain, and never fall back to a file or to UserDefaults.
 - **With a team signature**, the app uses the data protection keychain. The account key and
   secret keys sit behind user presence: Touch ID where available, the login password
   otherwise. Session tokens are not gated, because live sync rotates them while nobody is at
-  the keyboard.
+  the keyboard. A read on the main thread can never prompt: the core reads a held secret key
+  for `status()` on the caller's thread, so such a read fails quietly instead of blocking the UI.
 - **A Debug build with no team** is ad-hoc signed and can't use that keychain, so it falls
   back to the login keychain, with no Touch ID. The sidebar and Settings say so. The login
   keychain ties each item to the binary, so a rebuilt app may ask for your password to read
