@@ -28,31 +28,39 @@ struct SecretRow: View {
     }
 }
 
-/// The two things only the user can keep, shown once.
-struct IssuedSecretsSheet: View {
-    let issued: IssuedSecrets
-    let onDone: () -> Void
-    @State private var saved = false
+/// The credentials step every flow shares: nothing commits until the user says they saved
+/// what is on screen.
+struct SaveCredentialsStep: View {
+    let issued: IssuedSecrets?
+    @Binding var saved: Bool
+    let note: String?
+    let confirm: String
+    let working: Bool
+    let error: String?
+    let onConfirm: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Save these now").font(.title2.weight(.semibold))
-            IssuedSecretsBody(issued: issued, saved: $saved)
-            if issued.verificationPending {
-                Text("Check your email to confirm the address, then sign in on this Mac.")
+            if let issued {
+                IssuedSecretsBody(issued: issued, saved: $saved)
+            }
+            if let note {
+                Text(verbatim: note)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            FormError(message: error)
             HStack {
+                if working { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Done", action: onDone)
+                Button(confirm, action: onConfirm)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!saved)
+                    .disabled(!saved || working)
                     .accessibilityIdentifier("secretsDone")
             }
         }
         .padding(24)
-        .frame(width: 520)
-        .interactiveDismissDisabled()
     }
 }
 
@@ -311,70 +319,44 @@ struct SecurityModePicker: View {
 struct RegisterSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var email = ""
-    @State private var password = ""
-    @State private var confirm = ""
-    @State private var security: AccountSecurity = .password
-    @State private var inviteCode = ""
+    @State private var flow: RegisterFlow?
+
+    var body: some View {
+        Group {
+            if let flow {
+                RegisterSteps(flow: flow, dismiss: { dismiss() })
+            }
+        }
+        .onAppear { flow = RegisterFlow(app: app) }
+    }
+}
+
+private struct RegisterSteps: View {
+    @Bindable var flow: RegisterFlow
+    let dismiss: () -> Void
+    @Environment(AppModel.self) private var app
     @State private var server: ServerInfo?
-    @State private var error: String?
-    @State private var working = false
-    @State private var vaultExists = false
-
-    private var passwordProblem: String? {
-        if let problem = PasswordRules.problem(with: password) { return problem }
-        if !confirm.isEmpty, confirm != password { return "The passwords do not match." }
-        return nil
-    }
-
-    private var canSubmit: Bool {
-        !email.isEmpty && !password.isEmpty && password == confirm && passwordProblem == nil
-    }
 
     private var closed: Bool { server?.registration == "closed" }
     private var needsInvite: Bool { server?.registration == "invite" }
 
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                Section {
-                    TextField("Email", text: $email)
-                        .textContentType(.username)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("email")
-                    SecureField("Password", text: $password)
-                        .textContentType(.newPassword)
-                        .accessibilityIdentifier("password")
-                    SecureField("Confirm password", text: $confirm)
-                        .textContentType(.newPassword)
-                        .accessibilityIdentifier("confirmPassword")
-                    if needsInvite {
-                        TextField("Invite code", text: $inviteCode)
-                    }
-                } header: {
-                    Text("Create an account on \(app.status?.serverUrl ?? "")")
-                } footer: {
-                    if let passwordProblem {
-                        Text(verbatim: passwordProblem).foregroundStyle(.red)
-                    }
+            switch flow.step {
+            case .details: details
+            case .saveCredentials:
+                SaveCredentialsStep(
+                    issued: flow.issued, saved: $flow.savedConfirmed, note: nil,
+                    confirm: "Finish", working: flow.isWorking, error: flow.error
+                ) {
+                    Task { await flow.commit() }
                 }
-                Section("How your vault is protected") {
-                    SecurityModePicker(security: $security)
-                }
-                if closed {
-                    FormError(message: "This server is not accepting new accounts.")
-                }
-                if error != nil { FormError(message: error) }
+            case .verifyEmail: verifyEmail
+            case .finished: Color.clear.frame(height: 1).onAppear(perform: dismiss)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .frame(minHeight: 400)
-            SheetButtons(
-                confirm: "Create Account", enabled: canSubmit && !closed, working: working,
-                onCancel: { dismiss() }, onConfirm: submit
-            )
         }
         .sheetForm(width: 520)
+        .interactiveDismissDisabled(flow.step == .saveCredentials)
         .task {
             if let url = app.status?.serverUrl {
                 server = try? await validateServer(
@@ -385,38 +367,79 @@ struct RegisterSheet: View {
                 )
             }
         }
-        .localVaultDialog(isPresented: $vaultExists, action: "Continue") {
-            Task {
-                do {
-                    try await app.removeVaultFromDevice()
-                    await register()
-                } catch {
-                    self.error = error.displayMessage
+        .localVaultDialog(isPresented: $flow.needsVaultRemoval, action: "Continue") {
+            Task { await flow.removeVaultAndPrepare() }
+        }
+    }
+
+    private var details: some View {
+        Group {
+            Form {
+                Section {
+                    TextField("Email", text: $flow.email)
+                        .textContentType(.username)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("email")
+                    SecureField("Password", text: $flow.newPassword)
+                        .textContentType(.newPassword)
+                        .accessibilityIdentifier("password")
+                    SecureField("Confirm password", text: $flow.confirmPassword)
+                        .textContentType(.newPassword)
+                        .accessibilityIdentifier("confirmPassword")
+                    if needsInvite {
+                        TextField("Invite code", text: $flow.inviteCode)
+                    }
+                } header: {
+                    Text("Create an account on \(app.status?.serverUrl ?? "")")
+                } footer: {
+                    if let problem = flow.passwordProblem {
+                        Text(verbatim: problem).foregroundStyle(.red)
+                    }
                 }
+                Section("How your vault is protected") {
+                    SecurityModePicker(security: $flow.security)
+                }
+                if closed {
+                    FormError(message: "This server is not accepting new accounts.")
+                }
+                if flow.error != nil { FormError(message: flow.error) }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(minHeight: 400)
+            SheetButtons(
+                confirm: "Create Account", enabled: flow.canSubmit && !closed,
+                working: flow.isWorking, onCancel: dismiss
+            ) {
+                Task { await flow.prepare() }
             }
         }
     }
 
-    private func submit() {
-        Task { await register() }
-    }
-
-    private func register() async {
-        working = true
-        defer { working = false }
-        error = nil
-        do {
-            try await app.register(
-                email: email, password: password, security: security,
-                inviteCode: inviteCode.isEmpty ? nil : inviteCode
-            )
-            password = ""
-            confirm = ""
-            dismiss()
-        } catch CoreError.LocalVaultExists {
-            vaultExists = true
-        } catch {
-            self.error = error.displayMessage
+    private var verifyEmail: some View {
+        Group {
+            Form {
+                Section {
+                    TextField("Token", text: $flow.verificationToken)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Confirm your email")
+                } footer: {
+                    Text("Enter the token from the email this server sent you.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                if flow.error != nil { FormError(message: flow.error) }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(minHeight: 160)
+            SheetButtons(
+                confirm: "Confirm", enabled: !flow.verificationToken.isEmpty,
+                working: flow.isWorking, onCancel: dismiss
+            ) {
+                Task { await flow.verify() }
+            }
         }
     }
 }
@@ -515,26 +538,13 @@ private struct RecoverSteps: View {
     }
 
     private var saveCredentials: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Save these now").font(.title2.weight(.semibold))
-            if let issued = flow.issued {
-                IssuedSecretsBody(issued: issued, saved: $flow.savedConfirmed)
-            }
-            Text("Your old recovery code stops working once you finish.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            FormError(message: flow.error)
-            HStack {
-                if flow.isWorking { ProgressView().controlSize(.small) }
-                Spacer()
-                Button("Finish Recovery") {
-                    Task { await flow.commit() }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!flow.savedConfirmed || flow.isWorking)
-            }
+        SaveCredentialsStep(
+            issued: flow.issued, saved: $flow.savedConfirmed,
+            note: "Your old recovery code stops working once you finish.",
+            confirm: "Finish Recovery", working: flow.isWorking, error: flow.error
+        ) {
+            Task { await flow.commit() }
         }
-        .padding(24)
     }
 
     private var finished: some View {

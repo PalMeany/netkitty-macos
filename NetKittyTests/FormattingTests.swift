@@ -29,6 +29,38 @@ final class RemotePathTests: XCTestCase {
         XCTAssertEqual(RemotePath.safeLocalName(".bashrc"), ".bashrc")
     }
 
+    func testLocalDestinationStaysInsideTheFolder() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nk-dest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+
+        for name in [
+            "../../../.ssh/authorized_keys", "sub/dir/x", "..\\..\\evil.exe", "..", ".",
+            "/etc/passwd", "evil\u{1B}[2J", "\u{202E}exe.txt", "",
+        ] {
+            XCTAssertNil(RemotePath.localDestination(for: name, in: folder), name.debugDescription)
+        }
+        let plain = try XCTUnwrap(RemotePath.localDestination(for: "report.txt", in: folder))
+        XCTAssertEqual(plain.lastPathComponent, "report.txt")
+        XCTAssertEqual(
+            plain.deletingLastPathComponent().path,
+            folder.standardizedFileURL.resolvingSymlinksInPath().path
+        )
+    }
+
+    func testALinkAlreadyInTheFolderCannotRedirectAWrite() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nk-link-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createSymbolicLink(
+            at: folder.appendingPathComponent("innocent.txt"),
+            withDestinationURL: URL(fileURLWithPath: "/tmp/elsewhere")
+        )
+        XCTAssertNil(RemotePath.localDestination(for: "innocent.txt", in: folder))
+    }
+
     func testModeString() {
         XCTAssertEqual(RemotePath.modeString(0o755), "rwxr-xr-x")
         XCTAssertEqual(RemotePath.modeString(0o640), "rw-r-----")
@@ -56,6 +88,14 @@ final class UntrustedTextTests: XCTestCase {
     func testStripsEscapesAndBidiOverrides() {
         let text = "\u{1B}[31mred\u{07} \u{202E}desrever\u{202C}\tkept\nlines"
         XCTAssertEqual(UntrustedText.cleaned(text), "[31mred desrever\tkept\nlines")
+    }
+
+    func testVisibleShowsWhatCleaningWouldHide() {
+        XCTAssertEqual(
+            UntrustedText.visible("a\u{202E}b\u{1B}[0m"), "a⟦U+202E⟧b⟦U+001B⟧[0m"
+        )
+        XCTAssertEqual(UntrustedText.visible("plain name.txt"), "plain name.txt")
+        XCTAssertEqual(UntrustedText.visible("имя файла 日本語"), "имя файла 日本語")
     }
 
     func testCapsLength() {

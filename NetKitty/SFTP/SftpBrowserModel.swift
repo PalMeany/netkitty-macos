@@ -31,7 +31,9 @@ final class TransferItem: Identifiable {
         return min(1, Double(done) / Double(total))
     }
 
+    /// Throttled progress can arrive after the end, and must not move a finished bar.
     func update(done: UInt64, total: UInt64?) {
+        guard state == .running else { return }
         self.done = done
         self.total = total
     }
@@ -97,7 +99,7 @@ final class SftpBrowserModel: Identifiable {
     private(set) var connection: ManagedConnection?
 
     @ObservationIgnored private let pool: ConnectionPool
-    @ObservationIgnored private var sftp: SftpSession?
+    @ObservationIgnored private var sftp: SftpSessionProtocol?
 
     init(hostId: String, title: String, pool: ConnectionPool) {
         self.hostId = hostId
@@ -125,7 +127,14 @@ final class SftpBrowserModel: Identifiable {
 
     func attach(_ ssh: SshConnection) async {
         do {
-            let sftp = try await ssh.openSftp()
+            await attach(sftp: try await ssh.openSftp())
+        } catch {
+            phase = .failed(error.displayMessage)
+        }
+    }
+
+    func attach(sftp: SftpSessionProtocol) async {
+        do {
             self.sftp = sftp
             let home = try await sftp.canonicalize(path: ".")
             phase = .ready
@@ -197,7 +206,7 @@ final class SftpBrowserModel: Identifiable {
 
     // MARK: Changes
 
-    private func perform(_ action: (SftpSession) async throws -> Void) async {
+    private func perform(_ action: (SftpSessionProtocol) async throws -> Void) async {
         guard let sftp else { return }
         do {
             try await action(sftp)
@@ -246,7 +255,7 @@ final class SftpBrowserModel: Identifiable {
         await refresh()
     }
 
-    private func upload(_ url: URL, into directory: String, sftp: SftpSession) async {
+    private func upload(_ url: URL, into directory: String, sftp: SftpSessionProtocol) async {
         let target = RemotePath.join(directory, url.lastPathComponent)
         var isDirectory: ObjCBool = false
         FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
@@ -269,44 +278,73 @@ final class SftpBrowserModel: Identifiable {
         let item = TransferItem(name: url.lastPathComponent, direction: .upload)
         transfers.insert(item, at: 0)
         await run(item) { delegate in
-            _ = try await sftp.upload(
+            try await sftp.upload(
                 localPath: url.path, remotePath: target, delegate: delegate,
                 cancel: item.cancelHandle
             )
         }
     }
 
-    func download(_ entries: [RemoteEntry], to folder: URL) async {
-        guard let sftp else { return }
+    /// A folder deeper than this is a server trying to run the Mac out of disk or stack.
+    static let maxDownloadDepth = 64
+
+    /// Returns what was refused, as text safe to show. Names come from the server, so each
+    /// one goes through `RemotePath.localDestination` and none is ever joined directly.
+    @discardableResult
+    func download(_ entries: [RemoteEntry], to folder: URL) async -> [String] {
+        guard let sftp else { return [] }
+        var refused: [String] = []
         for entry in entries {
-            await download(entry, to: folder, sftp: sftp)
+            await download(entry, to: folder, depth: 0, sftp: sftp, refused: &refused)
         }
+        if !refused.isEmpty {
+            errorMessage = "Skipped names that aren’t safe to save: "
+                + refused.joined(separator: ", ")
+        }
+        return refused
     }
 
-    private func download(_ entry: RemoteEntry, to folder: URL, sftp: SftpSession) async {
-        guard let name = RemotePath.safeLocalName(entry.name) else {
-            errorMessage = "Skipped a file with an unsafe name."
+    private func download(
+        _ entry: RemoteEntry, to folder: URL, depth: Int, sftp: SftpSessionProtocol,
+        refused: inout [String]
+    ) async {
+        guard depth < Self.maxDownloadDepth,
+            let local = RemotePath.localDestination(for: entry.name, in: folder)
+        else {
+            refused.append(UntrustedText.visible(entry.name))
             return
         }
-        let local = folder.appendingPathComponent(name)
         if entry.kind == .directory {
             do {
                 try FileManager.default.createDirectory(
-                    at: local, withIntermediateDirectories: true
+                    at: local, withIntermediateDirectories: false
                 )
+            } catch CocoaError.fileWriteFileExists {
+                // Merging into a folder that is already there is fine. A file is not.
+                var isDirectory: ObjCBool = false
+                FileManager.default.fileExists(atPath: local.path, isDirectory: &isDirectory)
+                guard isDirectory.boolValue else {
+                    refused.append(UntrustedText.visible(entry.name))
+                    return
+                }
+            } catch {
+                errorMessage = error.displayMessage
+                return
+            }
+            do {
                 let children = try await sftp.list(path: entry.path)
                 for child in Self.sorted(children) {
-                    await download(child, to: local, sftp: sftp)
+                    await download(child, to: local, depth: depth + 1, sftp: sftp, refused: &refused)
                 }
             } catch {
                 errorMessage = error.displayMessage
             }
             return
         }
-        let item = TransferItem(name: name, direction: .download)
+        let item = TransferItem(name: local.lastPathComponent, direction: .download)
         transfers.insert(item, at: 0)
         await run(item) { delegate in
-            _ = try await sftp.download(
+            try await sftp.download(
                 remotePath: entry.path, localPath: local.path, delegate: delegate,
                 cancel: item.cancelHandle
             )
@@ -314,10 +352,11 @@ final class SftpBrowserModel: Identifiable {
     }
 
     private func run(
-        _ item: TransferItem, _ body: (TransferDelegate) async throws -> Void
+        _ item: TransferItem, _ body: (TransferDelegate) async throws -> UInt64
     ) async {
         do {
-            try await body(ProgressBridge(item: item))
+            let bytes = try await body(ProgressBridge(item: item))
+            item.update(done: bytes, total: bytes)
             item.finish(.finished)
         } catch {
             item.finish(error.isUserChoice ? .cancelled : .failed(error.displayMessage))

@@ -308,62 +308,68 @@ private struct ServerRow: View {
 private struct ChangePasswordSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var current = ""
-    @State private var new = ""
-    @State private var confirm = ""
-    @State private var security: AccountSecurity = .password
-    @State private var error: String?
-    @State private var working = false
+    @State private var flow: ChangePasswordFlow?
 
-    private var problem: String? {
-        if let problem = PasswordRules.problem(with: new) { return problem }
-        if !confirm.isEmpty, confirm != new { return "The passwords do not match." }
-        return nil
+    var body: some View {
+        Group {
+            if let flow {
+                ChangePasswordSteps(flow: flow, dismiss: { dismiss() })
+            }
+        }
+        .onAppear { flow = ChangePasswordFlow(app: app) }
     }
+}
+
+private struct ChangePasswordSteps: View {
+    @Bindable var flow: ChangePasswordFlow
+    let dismiss: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
+            switch flow.step {
+            case .details: details
+            case .saveCredentials:
+                SaveCredentialsStep(
+                    issued: flow.issued, saved: $flow.savedConfirmed,
+                    note: "Bring this key to every new device.", confirm: "Finish",
+                    working: flow.isWorking, error: flow.error
+                ) {
+                    Task { await flow.commit() }
+                }
+            case .finished: Color.clear.frame(height: 1).onAppear(perform: dismiss)
+            }
+        }
+        .sheetForm()
+        .interactiveDismissDisabled(flow.step == .saveCredentials)
+    }
+
+    private var details: some View {
+        Group {
             Form {
                 Section {
-                    SecureField("Current password", text: $current)
+                    SecureField("Current password", text: $flow.currentPassword)
                         .textContentType(.password)
-                    SecureField("New password", text: $new)
+                    SecureField("New password", text: $flow.newPassword)
                         .textContentType(.newPassword)
-                    SecureField("Confirm password", text: $confirm)
+                    SecureField("Confirm password", text: $flow.confirmPassword)
                         .textContentType(.newPassword)
-                    if let problem {
+                    if let problem = flow.passwordProblem {
                         Text(verbatim: problem).foregroundStyle(.red)
                     }
                 }
                 Section("How your vault is protected") {
-                    SecurityModePicker(security: $security)
+                    SecurityModePicker(security: $flow.security)
                 }
-                if error != nil { FormError(message: error) }
+                if flow.error != nil { FormError(message: flow.error) }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .frame(minHeight: 360)
             SheetButtons(
-                confirm: "Change Password",
-                enabled: !current.isEmpty && !new.isEmpty && new == confirm && problem == nil,
-                working: working, onCancel: { dismiss() }, onConfirm: submit
-            )
-        }
-        .sheetForm()
-    }
-
-    private func submit() {
-        Task {
-            working = true
-            defer { working = false }
-            do {
-                try await app.changePassword(current: current, new: new, security: security)
-                current = ""
-                new = ""
-                confirm = ""
-                dismiss()
-            } catch {
-                self.error = error.displayMessage
+                confirm: "Change Password", enabled: flow.canSubmit, working: flow.isWorking,
+                onCancel: dismiss
+            ) {
+                Task { await flow.prepare() }
             }
         }
     }

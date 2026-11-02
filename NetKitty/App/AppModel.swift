@@ -2,11 +2,9 @@ import Foundation
 import Observation
 
 /// The recovery code and optional secret key, shown once.
-struct IssuedSecrets: Identifiable {
-    let id = UUID()
+struct IssuedSecrets {
     var recoveryCode: String?
     var secretKey: String?
-    var verificationPending = false
 }
 
 /// The root of the app's state.
@@ -30,9 +28,6 @@ final class AppModel {
     var unlockError: String?
     /// True while the vault's key is missing from the Keychain.
     private(set) var keyIsMissing = false
-    /// Shown above everything until the user confirms they were saved.
-    var issuedSecrets: IssuedSecrets?
-
     let environment: AppEnvironment
     let vault: VaultModel
     let sync: SyncCenter
@@ -95,12 +90,14 @@ final class AppModel {
         do {
             let status = try core.status()
             self.status = status
-            if !status.hasVault {
-                phase = .welcome
-            } else if status.unlocked {
+            // Unlocked comes first: right after signing in on a new device there is no
+            // vault yet, until the first sync pulls it.
+            if status.unlocked {
                 phase = .unlocked
-            } else {
+            } else if status.hasVault {
                 phase = .locked
+            } else {
+                phase = .welcome
             }
         } catch {
             phase = .unavailable(error.displayMessage)
@@ -137,13 +134,11 @@ final class AppModel {
     /// Everything that follows a successful unlock. Sync is not automatic in the core.
     func didUnlock() async {
         refresh()
-        do {
-            try vault.reload()
-        } catch {
-            unlockError = error.displayMessage
-        }
+        // This can fail on a new device, which has no vault until the sync below.
+        try? vault.reload()
         autoLock.markActive()
         await syncAfterAuthentication()
+        refresh()
     }
 
     /// Syncs once and goes live, if this device has an account.
@@ -186,31 +181,10 @@ final class AppModel {
         core.lock()
         vault.clear()
         sync.reset()
-        issuedSecrets = nil
         refresh()
     }
 
     // MARK: Account
-
-    func register(
-        email: String, password: String, security: AccountSecurity, inviteCode: String?
-    ) async throws {
-        guard let core else { return }
-        let issued = try await core.register(
-            email: email, password: password, security: security, inviteCode: inviteCode
-        )
-        issuedSecrets = IssuedSecrets(
-            recoveryCode: issued.recoveryCode, secretKey: issued.secretKey,
-            verificationPending: issued.verificationPending
-        )
-        refresh()
-        if issued.verificationPending {
-            // Nothing can sync until the address is confirmed and the user signs in.
-            try? vault.reload()
-        } else {
-            await didUnlock()
-        }
-    }
 
     func signIn(email: String, password: String, secretKey: String?) async throws {
         guard let core else { return }
@@ -243,17 +217,6 @@ final class AppModel {
         try await core.deleteAccount(password: password)
         sync.reset()
         refresh()
-    }
-
-    func changePassword(
-        current: String, new: String, security: AccountSecurity
-    ) async throws {
-        guard let core else { return }
-        if let secretKey = try await core.changePassword(
-            currentPassword: current, newPassword: new, security: security
-        ) {
-            issuedSecrets = IssuedSecrets(recoveryCode: nil, secretKey: secretKey)
-        }
     }
 
     func setServer(url: String, allowInsecure: Bool) async throws -> ServerInfo {

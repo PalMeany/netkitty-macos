@@ -31,9 +31,25 @@ enum RemotePath {
     static func safeLocalName(_ name: String) -> String? {
         guard !name.isEmpty, name != ".", name != "..", name.utf8.count <= 255 else { return nil }
         guard !name.contains("/"), !name.contains("\\") else { return nil }
-        guard !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
-        else { return nil }
+        guard !name.unicodeScalars.contains(where: UntrustedText.isHidden) else { return nil }
         return name
+    }
+
+    /// Where a listed name may be written inside `folder`, or nil when it must be refused.
+    /// The name is checked first, then the resolved path, so that this still holds if
+    /// `safeLocalName` ever misses something, and a link already sitting in the folder
+    /// can't redirect the write somewhere else.
+    static func localDestination(for name: String, in folder: URL) -> URL? {
+        guard let safe = safeLocalName(name) else { return nil }
+        let root = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let target = root.appendingPathComponent(safe, isDirectory: false)
+        var info = stat()
+        if lstat(target.path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK {
+            return nil
+        }
+        let resolved = target.standardizedFileURL.resolvingSymlinksInPath()
+        guard resolved.deletingLastPathComponent().path == root.path else { return nil }
+        return resolved
     }
 
     /// `rwxr-xr-x` for the low nine bits.

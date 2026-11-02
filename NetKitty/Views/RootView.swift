@@ -4,7 +4,6 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        @Bindable var app = app
         Group {
             switch app.phase {
             case .launching:
@@ -25,9 +24,6 @@ struct RootView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 460)
-        .sheet(item: $app.issuedSecrets) { issued in
-            IssuedSecretsSheet(issued: issued) { app.issuedSecrets = nil }
-        }
     }
 }
 

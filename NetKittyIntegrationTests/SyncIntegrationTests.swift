@@ -1,0 +1,339 @@
+import XCTest
+
+@testable import NetKitty
+
+/// Accounts and sync, through the real FFI against a real netkitty-server.
+@MainActor
+final class SyncIntegrationTests: XCTestCase {
+    private func host(_ label: String) -> HostRecord {
+        var record = HostRecord.draft()
+        record.label = label
+        record.address = "\(label).example.com"
+        return record
+    }
+
+    func testValidatesARealServer() async throws {
+        let info = try await validateServer(url: try TestEnvironment.serverUrl(), allowInsecure: false)
+        XCTAssertEqual(info.registration, "open")
+        XCTAssertFalse(info.emailVerification)
+    }
+
+    func testRegisterInPasswordModeThenASecondDevicePulls() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        let email = uniqueEmail()
+
+        let issued = try await first.register(
+            email: email, password: strongPassword, security: .password
+        )
+        XCTAssertEqual(first.phase, .unlocked)
+        XCTAssertTrue(isValidRecoveryCode(text: try XCTUnwrap(issued.recoveryCode)))
+        XCTAssertNil(issued.secretKey)
+        XCTAssertNil(first.sync.lastError)
+
+        let hostId = try first.vault.save(host("web"))
+        await first.syncNow()
+        XCTAssertNil(first.sync.lastError)
+        XCTAssertEqual(first.status?.pendingItems, 0)
+
+        let second = try await makeDevice(server: server)
+        try await second.signIn(email: email, password: strongPassword, secretKey: nil)
+        XCTAssertEqual(second.phase, .unlocked)
+        XCTAssertEqual(second.vault.host(hostId)?.label, "web")
+    }
+
+    func testRegisterWithSecretKeyRequiresItOnANewDevice() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        let email = uniqueEmail()
+
+        let issued = try await first.register(
+            email: email, password: strongPassword, security: .passwordAndSecretKey
+        )
+        let secretKey = try XCTUnwrap(issued.secretKey)
+        XCTAssertTrue(secretKey.hasPrefix("NK1-"))
+        XCTAssertTrue(isValidSecretKey(text: secretKey))
+
+        let hostId = try first.vault.save(host("secret"))
+        await first.syncNow()
+
+        let second = try await makeDevice(server: server)
+        do {
+            try await second.signIn(email: email, password: strongPassword, secretKey: nil)
+            XCTFail("a new device must need the secret key")
+        } catch CoreError.SecretKeyRequired {
+            // Expected: this is the prompt to ask for it.
+        } catch CoreError.WrongCredentials {
+            // The server's flag is only a hint, so this is acceptable too.
+        }
+        try await second.signIn(email: email, password: strongPassword, secretKey: secretKey)
+        XCTAssertEqual(second.vault.host(hostId)?.label, "secret")
+    }
+
+    func testALocalVaultUploadsWhenRegistering() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        try await device.createLocalVault()
+        let hostId = try device.vault.save(host("offline-first"))
+
+        let email = uniqueEmail()
+        try await device.register(
+            email: email, password: strongPassword, security: .password
+        )
+        let other = try await makeDevice(server: server)
+        try await other.signIn(email: email, password: strongPassword, secretKey: nil)
+        XCTAssertEqual(other.vault.host(hostId)?.label, "offline-first")
+    }
+
+    func testConcurrentEditsProduceAConflictThatRestores() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await first.register(
+            email: email, password: strongPassword, security: .password
+        )
+        let hostId = try first.vault.save(host("shared"))
+        await first.syncNow()
+
+        let second = try await makeDevice(server: server)
+        try await second.signIn(email: email, password: strongPassword, secretKey: nil)
+
+        var fromFirst = try XCTUnwrap(first.vault.host(hostId))
+        fromFirst.label = "first edit"
+        try first.vault.save(fromFirst)
+        var fromSecond = try XCTUnwrap(second.vault.host(hostId))
+        fromSecond.label = "second edit"
+        try second.vault.save(fromSecond)
+
+        await first.syncNow()
+        await second.syncNow()
+        await first.syncNow()
+        XCTAssertNil(first.sync.lastError)
+        XCTAssertNil(second.sync.lastError)
+
+        let losers = [first, second].filter { !$0.vault.conflicts.isEmpty }
+        let loser = try XCTUnwrap(losers.first, "one device must keep the losing version")
+        let entry = try XCTUnwrap(loser.vault.conflicts.first)
+        XCTAssertEqual(entry.itemId, hostId)
+        XCTAssertEqual(entry.kind, "host")
+        XCTAssertEqual(
+            first.vault.host(hostId)?.label, second.vault.host(hostId)?.label,
+            "both devices settle on one version"
+        )
+        let settled = try XCTUnwrap(loser.vault.host(hostId)?.label)
+
+        try loser.vault.restoreConflict(entry.conflictId)
+        XCTAssertTrue(loser.vault.conflicts.isEmpty)
+        XCTAssertNotEqual(loser.vault.host(hostId)?.label, settled, "the kept version is back")
+    }
+
+    func testLiveSyncDeliversAChangeWithoutAskingForIt() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await first.register(
+            email: email, password: strongPassword, security: .password
+        )
+        let second = try await makeDevice(server: server)
+        try await second.signIn(email: email, password: strongPassword, secretKey: nil)
+        await eventually("second device goes live") { second.sync.liveState != nil }
+
+        let hostId = try first.vault.save(host("pushed"))
+        await first.syncNow()
+        await eventually(timeout: 70, "the change to arrive") {
+            second.vault.host(hostId) != nil
+        }
+    }
+
+    func testWrongPasswordIsTyped() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await first.register(
+            email: email, password: strongPassword, security: .password
+        )
+        let second = try await makeDevice(server: server)
+        do {
+            try await second.signIn(email: email, password: "wrong password entirely 99", secretKey: nil)
+            XCTFail("a wrong password must fail")
+        } catch CoreError.WrongCredentials {
+        }
+    }
+
+    func testAnotherAccountsVaultIsTheLocalVaultExistsPath() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        let firstEmail = uniqueEmail()
+        try await device.register(
+            email: firstEmail, password: strongPassword, security: .password
+        )
+
+        let other = try await makeDevice(server: server)
+        let otherEmail = uniqueEmail()
+        try await other.register(
+            email: otherEmail, password: strongPassword, security: .password
+        )
+        let otherHost = try other.vault.save(host("other account"))
+        await other.syncNow()
+
+        do {
+            try await device.signIn(email: otherEmail, password: strongPassword, secretKey: nil)
+            XCTFail("vaults do not merge")
+        } catch CoreError.LocalVaultExists {
+        }
+        do {
+            try await device.register(
+                email: uniqueEmail(), password: strongPassword, security: .password
+            )
+            XCTFail("this vault already belongs to an account")
+        } catch CoreError.LocalVaultExists {
+        }
+
+        try await device.removeVaultFromDevice()
+        XCTAssertEqual(device.phase, .welcome)
+        try await device.signIn(email: otherEmail, password: strongPassword, secretKey: nil)
+        XCTAssertEqual(device.vault.host(otherHost)?.label, "other account")
+    }
+
+    func testChangePasswordAndSignInAgain() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await device.register(
+            email: email, password: strongPassword, security: .password
+        )
+        let newPassword = "a different long passphrase 77"
+        try await device.changePassword(current: strongPassword, new: newPassword, security: .password)
+
+        let other = try await makeDevice(server: server)
+        do {
+            try await other.signIn(email: email, password: strongPassword, secretKey: nil)
+            XCTFail("the old password must stop working")
+        } catch CoreError.WrongCredentials {
+        }
+        try await other.signIn(email: email, password: newPassword, secretKey: nil)
+    }
+
+    func testSwitchingToSecretKeyModeIssuesAKeyToSave() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        try await device.register(
+            email: uniqueEmail(), password: strongPassword, security: .password
+        )
+        let issued = try await device.changePassword(
+            current: strongPassword, new: strongPassword + "!", security: .passwordAndSecretKey
+        )
+        XCTAssertTrue(try XCTUnwrap(issued?.secretKey).hasPrefix("NK1-"))
+    }
+
+    func testRegisterWalksTheScreensInOrder() async throws {
+        let device = try await makeDevice(server: try TestEnvironment.serverUrl())
+        let flow = RegisterFlow(app: device)
+        flow.email = uniqueEmail()
+        flow.newPassword = "short"
+        flow.confirmPassword = "short"
+        XCTAssertFalse(flow.canSubmit, "a weak password stops at the form")
+        flow.newPassword = strongPassword
+        flow.confirmPassword = strongPassword
+        XCTAssertTrue(flow.canSubmit)
+
+        await flow.prepare()
+        XCTAssertEqual(flow.step, .saveCredentials)
+        XCTAssertNotNil(flow.issued?.recoveryCode)
+        XCTAssertEqual(device.phase, .welcome, "the app does not move on behind the sheet")
+
+        await flow.commit()
+        XCTAssertEqual(flow.step, .saveCredentials, "it must not finish before the user confirms")
+        flow.savedConfirmed = true
+        await flow.commit()
+        XCTAssertEqual(flow.step, .finished)
+        XCTAssertNil(flow.issued, "the credentials are not kept")
+        XCTAssertEqual(flow.newPassword, "", "the password is not kept")
+        XCTAssertEqual(device.phase, .unlocked)
+        XCTAssertNil(device.sync.lastError, "registering is followed by a sync")
+    }
+
+    func testRecoveryWalksTheScreensInOrder() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let original = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        let issued = try await original.register(
+            email: email, password: strongPassword, security: .password
+        )
+        let code = try XCTUnwrap(issued.recoveryCode)
+        let hostId = try original.vault.save(host("recovered"))
+        await original.syncNow()
+
+        let device = try await makeDevice(server: server)
+        let flow = RecoveryFlow(app: device)
+        flow.email = email
+        flow.recoveryCode = code
+        XCTAssertTrue(flow.codeIsValid)
+        await flow.begin()
+        XCTAssertEqual(flow.step, .newPassword)
+
+        flow.newPassword = "a brand new passphrase 123"
+        flow.confirmPassword = flow.newPassword
+        await flow.prepare()
+        XCTAssertEqual(flow.step, .saveCredentials)
+        XCTAssertTrue(isValidRecoveryCode(text: try XCTUnwrap(flow.issued?.recoveryCode)))
+
+        await flow.commit()
+        XCTAssertEqual(flow.step, .saveCredentials, "it must not finish before the user confirms")
+        flow.savedConfirmed = true
+        await flow.commit()
+        XCTAssertEqual(flow.step, .finished)
+        XCTAssertNil(flow.issued, "the credentials are not kept")
+        XCTAssertEqual(device.phase, .unlocked)
+        await eventually("the vault to arrive") { device.vault.host(hostId) != nil }
+    }
+
+    func testDevicesSignOutAndDeleteAccount() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await first.register(
+            email: email, password: strongPassword, security: .password
+        )
+        let second = try await makeDevice(server: server)
+        try await second.signIn(email: email, password: strongPassword, secretKey: nil)
+
+        let core = try XCTUnwrap(first.core)
+        let devices = try await core.devices()
+        XCTAssertEqual(devices.count, 2)
+        let other = try XCTUnwrap(devices.first { !$0.current })
+        try await core.revokeDevice(deviceId: other.id)
+        let remaining = try await core.devices()
+        XCTAssertEqual(remaining.count, 1)
+
+        let hostId = try second.vault.save(host("kept locally"))
+        try? await second.signOut()
+        XCTAssertEqual(second.status?.signedIn, false)
+        XCTAssertNotNil(second.vault.host(hostId), "signing out keeps the local vault")
+
+        try await first.deleteAccount(password: strongPassword)
+        XCTAssertEqual(first.status?.signedIn, false)
+        XCTAssertEqual(first.phase, .unlocked, "the vault stays on this Mac")
+        let third = try await makeDevice(server: server)
+        do {
+            try await third.signIn(email: email, password: strongPassword, secretKey: nil)
+            XCTFail("the account is gone")
+        } catch CoreError.WrongCredentials {
+        }
+    }
+
+    func testLockAndUnlockKeepsTheSessionAndSyncs() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        try await device.register(
+            email: uniqueEmail(), password: strongPassword, security: .password
+        )
+        _ = try device.vault.save(host("a"))
+        device.lock()
+        XCTAssertEqual(device.phase, .locked)
+        await device.unlock()
+        XCTAssertEqual(device.phase, .unlocked)
+        XCTAssertNil(device.sync.lastError)
+        XCTAssertEqual(device.status?.pendingItems, 0, "unlock must sync")
+    }
+}

@@ -82,7 +82,9 @@ struct SftpBrowserView: View {
             }
         }
         .alert(
-            deleting.count == 1 ? "Delete “\(deleting[0].name)”?" : "Delete \(deleting.count) items?",
+            deleting.count == 1
+                ? "Delete “\(UntrustedText.visible(deleting[0].name))”?"
+                : "Delete \(deleting.count) items?",
             isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } })
         ) {
             Button("Delete", role: .destructive) {
@@ -103,7 +105,10 @@ struct SftpBrowserView: View {
                 Task { await model.upload(urls) }
             }
         } message: {
-            Text(verbatim: model.collisions(uploading: pendingUpload).joined(separator: ", "))
+            Text(
+                verbatim: model.collisions(uploading: pendingUpload)
+                    .map { UntrustedText.visible($0) }.joined(separator: ", ")
+            )
         }
     }
 
@@ -134,7 +139,7 @@ struct SftpBrowserView: View {
         Table(of: RemoteEntry.self, selection: $model.selection) {
             TableColumn("Name") { (entry: RemoteEntry) in
                 Label {
-                    Text(verbatim: UntrustedText.singleLine(entry.name, limit: 255))
+                    Text(verbatim: UntrustedText.visible(entry.name))
                 } icon: {
                     Image(systemName: icon(for: entry))
                 }
@@ -282,7 +287,8 @@ struct SftpBrowserView: View {
     }
 
     /// Dragging to Finder downloads into a temporary folder, on demand, and hands the file
-    /// over. A hostile name never gets as far as a path.
+    /// over. A hostile name refuses here, and again in `download`, which goes through
+    /// `RemotePath.localDestination` like every other save.
     private func dragProvider(for entry: RemoteEntry) -> NSItemProvider {
         guard entry.kind == .file, let name = RemotePath.safeLocalName(entry.name) else {
             return NSItemProvider()
@@ -300,8 +306,11 @@ struct SftpBrowserView: View {
                     try FileManager.default.createDirectory(
                         at: folder, withIntermediateDirectories: true
                     )
-                    await model.download([entry], to: folder)
-                    completion(folder.appendingPathComponent(name), false, nil)
+                    let refused = await model.download([entry], to: folder)
+                    guard refused.isEmpty,
+                        let local = RemotePath.localDestination(for: name, in: folder)
+                    else { throw CocoaError(.fileWriteInvalidFileName) }
+                    completion(local, false, nil)
                 } catch {
                     completion(nil, false, error)
                 }
@@ -349,7 +358,7 @@ private struct TransferRow: View {
         HStack(spacing: 8) {
             Image(systemName: item.direction == .upload ? "arrow.up" : "arrow.down")
                 .foregroundStyle(.secondary)
-            Text(verbatim: UntrustedText.singleLine(item.name, limit: 255))
+            Text(verbatim: UntrustedText.visible(item.name))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: 220, alignment: .leading)
@@ -426,7 +435,7 @@ struct PermissionsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(verbatim: UntrustedText.singleLine(entry.name, limit: 255))
+                Text(verbatim: UntrustedText.visible(entry.name))
                     .font(.headline)
                 Grid(alignment: .leading, verticalSpacing: 8) {
                     GridRow {
