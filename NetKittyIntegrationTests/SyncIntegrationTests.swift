@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import NetKitty
+@testable import NetKittyLogic
 
 /// Accounts and sync, through the real FFI against a real netkitty-server.
 @MainActor
@@ -98,6 +98,12 @@ final class SyncIntegrationTests: XCTestCase {
         let second = try await makeDevice(server: server)
         try await second.signIn(email: email, password: strongPassword, secretKey: nil)
 
+        // Live sync would otherwise be free to send the older edit first, and that order
+        // keeps no conflict: see below.
+        first.core?.stopLive()
+        second.core?.stopLive()
+        try await Task.sleep(for: .milliseconds(300))
+
         var fromFirst = try XCTUnwrap(first.vault.host(hostId))
         fromFirst.label = "first edit"
         try first.vault.save(fromFirst)
@@ -105,21 +111,20 @@ final class SyncIntegrationTests: XCTestCase {
         fromSecond.label = "second edit"
         try second.vault.save(fromSecond)
 
-        await first.syncNow()
+        // The newer edit has to reach the server first. A conflict is only kept when the
+        // server's version beats an edit still waiting on this device.
         await second.syncNow()
         await first.syncNow()
+        await second.syncNow()
         XCTAssertNil(first.sync.lastError)
         XCTAssertNil(second.sync.lastError)
 
         // Live sync may be the one that meets the conflict, and it reloads a moment later.
-        await eventually("one device to keep the losing version") {
-            !first.vault.conflicts.isEmpty || !second.vault.conflicts.isEmpty
-        }
+        await eventually("the older edit to be kept") { !first.vault.conflicts.isEmpty }
         await eventually("both devices to settle on one version") {
             first.vault.host(hostId)?.label == second.vault.host(hostId)?.label
         }
-        let losers = [first, second].filter { !$0.vault.conflicts.isEmpty }
-        let loser = try XCTUnwrap(losers.first)
+        let loser = first
         let entry = try XCTUnwrap(loser.vault.conflicts.first)
         XCTAssertEqual(entry.itemId, hostId)
         XCTAssertEqual(entry.kind, "host")
@@ -238,6 +243,8 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertFalse(flow.canSubmit, "a weak password stops at the form")
         flow.newPassword = strongPassword
         flow.confirmPassword = strongPassword
+        XCTAssertFalse(flow.canSubmit, "the security mode is a choice")
+        flow.security = .password
         XCTAssertTrue(flow.canSubmit)
 
         await flow.prepare()
@@ -336,6 +343,7 @@ final class SyncIntegrationTests: XCTestCase {
 
         flow.newPassword = "a brand new passphrase 123"
         flow.confirmPassword = flow.newPassword
+        flow.security = .password
         await flow.prepare()
         XCTAssertEqual(flow.step, .commit(.saveCredentials))
         XCTAssertTrue(isValidRecoveryCode(text: try XCTUnwrap(flow.issued?.recoveryCode)))
@@ -381,7 +389,26 @@ final class SyncIntegrationTests: XCTestCase {
             try await third.signIn(email: email, password: strongPassword, secretKey: nil)
             XCTFail("the account is gone")
         } catch CoreError.WrongCredentials {
+        } catch CoreError.SecretKeyRequired {
+            // Also fine. An unknown email gets a stable made-up hint, so that accounts
+            // can't be enumerated, and that hint may say a secret key is needed.
         }
+    }
+
+    func testAnEditGoesToTheServerWithoutAskingForIt() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let first = try await makeDevice(server: server)
+        first.pushDelay = .milliseconds(100)
+        let email = uniqueEmail()
+        try await first.register(email: email, password: strongPassword, security: .password)
+        let second = try await makeDevice(server: server)
+        try await second.signIn(email: email, password: strongPassword, secretKey: nil)
+        await eventually("second device goes live") { second.sync.liveState != nil }
+
+        // Nothing here calls syncNow, which is what the user's edit looks like.
+        let hostId = try first.vault.save(host("edited"))
+        await eventually("the edit to upload") { first.status?.pendingItems == 0 }
+        await eventually(timeout: 70, "the edit to arrive") { second.vault.host(hostId) != nil }
     }
 
     func testLockAndUnlockKeepsTheSessionAndSyncs() async throws {

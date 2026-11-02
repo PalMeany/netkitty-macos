@@ -144,7 +144,10 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SyncFooter()
+            VStack(spacing: 0) {
+                FormError(message: error).padding(.horizontal, 12)
+                SyncFooter()
+            }
         }
         .sheet(item: Binding(
             get: { editingGroup.map(GroupEdit.init) },
@@ -174,6 +177,7 @@ struct SidebarView: View {
     private func delete(_ group: GroupRecord) {
         do {
             try app.vault.delete(group.itemId)
+            error = nil
             if selection == .hosts(group: group.itemId) { selection = .hosts(group: nil) }
         } catch {
             self.error = error.displayMessage
@@ -195,6 +199,7 @@ struct SyncFooter: View {
             return ("Local vault", "internaldrive")
         }
         if app.sync.isSyncing { return ("Syncing…", "arrow.triangle.2.circlepath") }
+        if app.sync.isPostponed { return ("Server busy, trying again shortly", "clock") }
         if app.sync.lastError != nil { return ("Sync failed", "exclamationmark.icloud") }
         switch app.sync.liveState {
         case .connected: return ("Up to date", "checkmark.icloud")

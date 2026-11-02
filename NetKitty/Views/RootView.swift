@@ -34,6 +34,8 @@ struct RootView: View {
         ) { flow in
             switch flow {
             case .signIn: SignInSheet()
+            case .confirmChange(let needsSecretKey):
+                SignInSheet(confirmingChange: true, startsWithSecretKey: needsSecretKey)
             case .register(let flow): RegisterSteps(flow: flow)
             case .recover(let flow): RecoverSteps(flow: flow)
             case .changePassword(let flow): ChangePasswordSteps(flow: flow)
@@ -42,18 +44,20 @@ struct RootView: View {
     }
 }
 
-/// A list of problems or a single error line at the bottom of a form.
+/// A list of problems or a single error line at the bottom of a form. A rate limit comes
+/// through here too, and it means "not yet", so it doesn't get the look of a failure.
 struct FormError: View {
     let message: String?
 
     var body: some View {
         if let message {
+            let waiting = RateLimit.isMessage(message)
             Label {
                 Text(verbatim: message)
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(systemName: waiting ? "clock" : "exclamationmark.triangle.fill")
             }
-            .foregroundStyle(.red)
+            .foregroundStyle(waiting ? Color.secondary : Color.red)
             .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("formError")
