@@ -11,6 +11,9 @@ struct SftpBrowserView: View {
     @State private var deleting: [RemoteEntry] = []
     @State private var chmodEntry: RemoteEntry?
     @State private var pendingUpload: [URL] = []
+    @State private var pendingDownload: PendingDownload?
+    @State private var keyError: String?
+    @Environment(AppModel.self) private var app
 
     private var selected: [RemoteEntry] {
         model.entries.filter { model.selection.contains($0.path) }
@@ -29,7 +32,17 @@ struct SftpBrowserView: View {
             }
             switch model.phase {
             case .connecting:
-                ConnectingCard(title: model.title) { model.connection?.cancel() }
+                if case .failed(.hostKeyChanged(let host, let port, let trusted, let presented))? =
+                    model.connection?.state
+                {
+                    ChangedHostKeyView(
+                        host: host, port: port, trusted: trusted, presented: presented,
+                        error: keyError, onReplace: replaceKey,
+                        onClose: { NSApp.keyWindow?.performClose(nil) }
+                    )
+                } else {
+                    ConnectingCard(title: model.title) { model.cancelConnecting() }
+                }
             case .failed(let message):
                 ContentUnavailableView {
                     Label("Can’t open files", systemImage: "exclamationmark.triangle")
@@ -47,7 +60,14 @@ struct SftpBrowserView: View {
                 }
                 .background(Color(nsColor: .windowBackgroundColor))
             case .ready:
-                EmptyView()
+                if model.connection?.state == .lost {
+                    ContentUnavailableView {
+                        Label("The connection dropped", systemImage: "bolt.horizontal.circle")
+                    } actions: {
+                        Button("Reconnect") { Task { await model.start() } }
+                    }
+                    .background(Color(nsColor: .windowBackgroundColor))
+                }
             }
         }
         .connectionPrompts(model.connection, holder: model.id)
@@ -72,7 +92,10 @@ struct SftpBrowserView: View {
             }
         }
         .sheet(item: $renaming) { entry in
-            NameSheet(title: "Rename", confirm: "Rename", initial: entry.name) { name in
+            NameSheet(
+                title: "Rename", confirm: "Rename", initial: entry.name,
+                current: UntrustedText.visible(entry.name)
+            ) { name in
                 Task { await model.rename(entry, to: name) }
             }
         }
@@ -110,6 +133,32 @@ struct SftpBrowserView: View {
                     .map { UntrustedText.visible($0) }.joined(separator: ", ")
             )
         }
+        .alert(
+            "Replace files on this Mac?",
+            isPresented: Binding(
+                get: { pendingDownload != nil }, set: { if !$0 { pendingDownload = nil } }
+            ),
+            presenting: pendingDownload
+        ) { pending in
+            Button("Replace", role: .destructive) {
+                Task { await model.download(pending.entries, to: pending.folder) }
+            }
+        } message: { pending in
+            Text(
+                verbatim: pending.collisions.map { UntrustedText.visible($0) }
+                    .joined(separator: ", ")
+            )
+        }
+    }
+
+    private func replaceKey() {
+        do {
+            try model.connection?.replaceKeyAndReconnect(vault: app.vault)
+            keyError = nil
+            Task { await model.start() }
+        } catch {
+            keyError = error.displayMessage
+        }
     }
 
     private var pathBar: some View {
@@ -122,9 +171,11 @@ struct SftpBrowserView: View {
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
-                    Button(crumb.name) {
+                    Button {
                         let path = crumb.path
                         Task { await model.navigate(to: path) }
+                    } label: {
+                        Text(verbatim: UntrustedText.visible(crumb.name))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
@@ -281,8 +332,14 @@ struct SftpBrowserView: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Download Here"
-        if panel.runModal() == .OK, let folder = panel.url {
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        let collisions = model.collisions(downloading: entries, to: folder)
+        if collisions.isEmpty {
             Task { await model.download(entries, to: folder) }
+        } else {
+            pendingDownload = PendingDownload(
+                entries: entries, folder: folder, collisions: collisions
+            )
         }
     }
 
@@ -323,6 +380,13 @@ struct SftpBrowserView: View {
 
 extension RemoteEntry: Identifiable {
     public var id: String { path }
+}
+
+/// A download waiting for the user's word, because it would replace something.
+private struct PendingDownload {
+    let entries: [RemoteEntry]
+    let folder: URL
+    let collisions: [String]
 }
 
 private struct TransfersPanel: View {
@@ -391,6 +455,8 @@ private struct NameSheet: View {
     let title: String
     let confirm: String
     let initial: String
+    /// The current name as it really reads, when a hidden character could disguise it.
+    var current: String?
     let onConfirm: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -403,6 +469,9 @@ private struct NameSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
+                if let current, current != initial {
+                    LabeledContent("Current name") { Text(verbatim: current) }
+                }
                 TextField(title, text: $name)
                     .accessibilityIdentifier("sftpName")
             }

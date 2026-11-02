@@ -64,6 +64,11 @@ struct AuthPromptSheet: View {
                 Text(verbatim: target).foregroundStyle(.secondary)
             }
             ServerTextBox(name: request.name, instructions: request.instructions)
+            if request.kind == .keyboardInteractive, !request.fields.isEmpty {
+                Label("The questions below come from the server", systemImage: "server.rack")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
             ForEach(Array(request.fields.enumerated()), id: \.offset) { index, field in
                 VStack(alignment: .leading, spacing: 4) {
                     let label = UntrustedText.singleLine(field.text, limit: 200)
@@ -168,6 +173,7 @@ struct ChangedHostKeyView: View {
     let port: UInt16
     let trusted: [String]
     let presented: PresentedHostKey
+    var error: String?
     let onReplace: () -> Void
     let onClose: () -> Void
     @State private var confirming = false
@@ -195,6 +201,7 @@ struct ChangedHostKeyView: View {
                 Text("Only replace the key if the server’s administrator confirms this one.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                FormError(message: error)
                 HStack {
                     Button("Replace Trusted Key…", role: .destructive) { confirming = true }
                         .accessibilityIdentifier("replaceHostKey")
