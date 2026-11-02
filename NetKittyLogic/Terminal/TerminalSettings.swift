@@ -1,6 +1,5 @@
-import AppKit
+import Foundation
 import Observation
-import SwiftTerm
 
 struct TerminalTheme: Identifiable, Equatable {
     let id: String
@@ -49,15 +48,6 @@ struct TerminalTheme: Identifiable, Equatable {
     static let named = [light, dark, solarizedLight, solarizedDark, nord]
 }
 
-extension NSColor {
-    convenience init(rgb: UInt32) {
-        self.init(
-            srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
-            blue: CGFloat(rgb & 0xFF) / 255, alpha: 1
-        )
-    }
-}
-
 /// Font and color settings, shared by every terminal.
 @MainActor
 @Observable
@@ -75,9 +65,9 @@ final class TerminalSettings {
     }
     var scrollback: Int { didSet { defaults.set(scrollback, forKey: DefaultsKey.terminalScrollback) } }
 
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: PreferenceStore
 
-    init(defaults: UserDefaults) {
+    init(defaults: PreferenceStore) {
         self.defaults = defaults
         fontName = defaults.string(forKey: DefaultsKey.terminalFontName) ?? ""
         let size = defaults.double(forKey: DefaultsKey.terminalFontSize)
@@ -86,14 +76,6 @@ final class TerminalSettings {
         optionAsMeta = defaults.object(forKey: DefaultsKey.terminalOptionAsMeta) as? Bool ?? true
         let lines = defaults.integer(forKey: DefaultsKey.terminalScrollback)
         scrollback = lines > 0 ? lines : 10_000
-    }
-
-    var font: NSFont {
-        let size = CGFloat(fontSize)
-        if !fontName.isEmpty, let font = NSFont(name: fontName, size: size) {
-            return font
-        }
-        return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
     /// The theme to draw with under this appearance.
@@ -114,46 +96,5 @@ final class TerminalSettings {
 
     func resetFont() {
         fontSize = Self.defaultFontSize
-    }
-
-    static var monospacedFamilies: [String] {
-        NSFontManager.shared.availableFontFamilies.filter { family in
-            guard let font = NSFont(name: family, size: 12) else { return false }
-            return font.isFixedPitch
-        }
-    }
-}
-
-/// SwiftTerm's view, with our theme and a hook for appearance changes.
-final class NetKittyTerminalView: TerminalView {
-    var settings: TerminalSettings?
-
-    func apply(_ settings: TerminalSettings) {
-        self.settings = settings
-        font = settings.font
-        optionAsMetaKey = settings.optionAsMeta
-        changeScrollback(settings.scrollback)
-        applyTheme()
-    }
-
-    private func applyTheme() {
-        guard let settings else { return }
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let theme = settings.theme(darkAppearance: dark)
-        nativeForegroundColor = NSColor(rgb: theme.foreground)
-        nativeBackgroundColor = NSColor(rgb: theme.background)
-        caretColor = NSColor(rgb: theme.cursor)
-        installColors(
-            theme.ansi.map {
-                SwiftTerm.Color(
-                    red8: UInt16(($0 >> 16) & 0xFF), green8: UInt16(($0 >> 8) & 0xFF),
-                    blue8: UInt16($0 & 0xFF)
-                )
-            })
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        applyTheme()
     }
 }

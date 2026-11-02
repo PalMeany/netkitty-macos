@@ -71,7 +71,10 @@ struct NetKittyCommands: Commands {
         CommandMenu("Session") {
             Button("Reconnect") { sessions.activeTerminal?.reconnect() }
                 .keyboardShortcut("r")
-                .disabled(sessions.activeTerminal == nil || sessions.activeTerminal?.isLive == true)
+                .disabled(
+                    app.isLocked || sessions.activeTerminal == nil
+                        || sessions.activeTerminal?.isLive == true
+                )
             Button("Disconnect") { sessions.activeTerminal?.disconnect() }
                 .disabled(sessions.activeTerminal?.isLive != true)
             Divider()

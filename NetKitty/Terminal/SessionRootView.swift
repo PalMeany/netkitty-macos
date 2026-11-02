@@ -9,9 +9,9 @@ struct SessionRootView: View {
     var body: some View {
         ZStack {
             switch content {
-            case .terminal(let model):
+            case .terminal(let tab):
                 if !app.isLocked {
-                    TerminalSessionView(model: model)
+                    TerminalSessionView(tab: tab)
                 }
             case .files(let model):
                 if !app.isLocked {
@@ -28,7 +28,7 @@ struct SessionRootView: View {
     private var windowTitle: String {
         guard !app.isLocked else { return "NetKitty" }
         switch content {
-        case .terminal(let model): return model.title
+        case .terminal(let tab): return tab.model.title
         case .files(let model): return "\(model.title) — Files"
         }
     }
@@ -49,31 +49,33 @@ private struct WindowTitleSetter: NSViewRepresentable {
 }
 
 private struct TerminalRepresentable: NSViewRepresentable {
-    let model: TerminalSessionModel
+    let tab: TerminalTab
 
-    func makeNSView(context: Context) -> NetKittyTerminalView { model.terminalView }
+    func makeNSView(context: Context) -> NetKittyTerminalView { tab.view }
     func updateNSView(_ view: NetKittyTerminalView, context: Context) {}
 }
 
 struct TerminalSessionView: View {
-    let model: TerminalSessionModel
+    let tab: TerminalTab
     @Environment(AppModel.self) private var app
+    @State private var keyError: String?
 
+    private var model: TerminalSessionModel { tab.model }
     private var connection: ManagedConnection? { model.connection }
 
     var body: some View {
         ZStack {
-            TerminalRepresentable(model: model)
+            TerminalRepresentable(tab: tab)
                 .accessibilityIdentifier("terminal")
-                .onChange(of: fontSignature) { model.terminalView.apply(app.terminalSettings) }
+                .onChange(of: fontSignature) { tab.view.apply(app.terminalSettings) }
 
             if case .failed(.hostKeyChanged(let host, let port, let trusted, let presented))? =
                 connection?.state
             {
                 ChangedHostKeyView(
                     host: host, port: port, trusted: trusted, presented: presented,
-                    onReplace: replaceKey,
-                    onClose: { model.terminalView.window?.performClose(nil) }
+                    error: keyError, onReplace: replaceKey,
+                    onClose: { tab.view.window?.performClose(nil) }
                 )
             } else if connection?.state == .connecting || isOpening {
                 ConnectingCard(title: model.hostLabel) { model.cancelConnecting() }
@@ -115,9 +117,10 @@ struct TerminalSessionView: View {
     private func replaceKey() {
         do {
             try connection?.replaceKeyAndReconnect(vault: app.vault)
+            keyError = nil
             Task { await model.start() }
         } catch {
-            app.unlockError = error.displayMessage
+            keyError = error.displayMessage
         }
     }
 }

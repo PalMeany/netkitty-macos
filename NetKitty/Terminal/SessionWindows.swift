@@ -5,19 +5,19 @@ import SwiftUI
 /// What one window or tab shows.
 @MainActor
 enum SessionContent {
-    case terminal(TerminalSessionModel)
+    case terminal(TerminalTab)
     case files(SftpBrowserModel)
 
     var hostId: String {
         switch self {
-        case .terminal(let model): model.hostId
+        case .terminal(let tab): tab.model.hostId
         case .files(let model): model.hostId
         }
     }
 
     var isLive: Bool {
         switch self {
-        case .terminal(let model): model.isLive
+        case .terminal(let tab): tab.model.isLive
         case .files(let model): model.transfers.contains { $0.state == .running }
         }
     }
@@ -38,23 +38,30 @@ final class SessionManager {
 
     init(app: AppModel) {
         self.app = app
+        app.onVaultRemoved = { [weak self] in self?.closeAll() }
     }
 
     var activeTerminal: TerminalSessionModel? {
-        guard case .terminal(let model) = activeController?.content else { return nil }
-        return model
+        guard case .terminal(let tab) = activeController?.content else { return nil }
+        return tab.model
+    }
+
+    /// The vault these sessions came from has left this Mac.
+    private func closeAll() {
+        controllers.forEach { $0.closeWithoutAsking() }
     }
 
     func openTerminal(hostId: String, newWindow: Bool = false) {
         guard let host = app.vault.host(hostId) else { return }
-        let model = TerminalSessionModel(
+        let tab = TerminalTab(
             hostId: hostId, hostLabel: host.label, pool: app.pool, settings: app.terminalSettings
         )
         #if DEBUG
-            attachOutputLog(to: model)
+            attachOutputLog(to: tab.model)
+            tab.model.firstCommand = app.firstCommand
         #endif
-        open(.terminal(model), newWindow: newWindow)
-        Task { await model.start() }
+        open(.terminal(tab), newWindow: newWindow)
+        Task { await tab.model.start() }
     }
 
     func openFiles(hostId: String, newWindow: Bool = false) {
@@ -73,7 +80,7 @@ final class SessionManager {
             FileManager.default.createFile(atPath: path, contents: nil)
             guard let handle = FileHandle(forWritingAtPath: path) else { return }
             model.outputTap = { bytes in
-                try? handle.seekToEnd()
+                _ = try? handle.seekToEnd()
                 try? handle.write(contentsOf: Data(bytes))
             }
         }
@@ -155,9 +162,14 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func focusContent() {
-        if case .terminal(let model) = content {
-            window?.makeFirstResponder(model.terminalView)
+        if case .terminal(let tab) = content {
+            window?.makeFirstResponder(tab.view)
         }
+    }
+
+    func closeWithoutAsking() {
+        closeConfirmed = true
+        window?.performClose(nil)
     }
 
     /// The `+` button in the tab bar.
@@ -193,7 +205,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         switch content {
-        case .terminal(let model): model.close()
+        case .terminal(let tab): tab.close()
         case .files(let model): model.close()
         }
         manager?.didClose(self)

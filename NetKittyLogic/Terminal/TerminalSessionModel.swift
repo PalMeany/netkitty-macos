@@ -1,9 +1,14 @@
-import AppKit
 import Foundation
 import Observation
-import SwiftTerm
 
-/// One terminal tab: a shell on a shared connection, and the view that draws it.
+/// What a terminal session draws on. SwiftTerm's view in the app, and a recorder in tests.
+@MainActor
+protocol TerminalScreen: AnyObject {
+    func show(bytes: [UInt8])
+    func show(text: String)
+}
+
+/// One terminal tab: a shell on a shared connection.
 @MainActor
 @Observable
 final class TerminalSessionModel: Identifiable {
@@ -29,31 +34,28 @@ final class TerminalSessionModel: Identifiable {
     private(set) var remoteTitle = ""
     private(set) var connection: ManagedConnection?
 
-    @ObservationIgnored let terminalView: NetKittyTerminalView
+    @ObservationIgnored private let screen: TerminalScreen
     @ObservationIgnored private let pool: ConnectionPool
     @ObservationIgnored private var session: TerminalSession?
     @ObservationIgnored private var pump: TerminalOutputPump?
     @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
     @ObservationIgnored private var inputTask: Task<Void, Never>?
     @ObservationIgnored private var resizeTask: Task<Void, Never>?
-    @ObservationIgnored private var bridge: TerminalViewBridge?
     @ObservationIgnored private var generation = 0
     /// What the view last reported. SwiftTerm does not expose it, and it starts at 80x25.
     @ObservationIgnored private var size: (cols: Int, rows: Int) = (80, 25)
     #if DEBUG
         /// Lets a test see what reached the terminal view. Not in a Release build.
         @ObservationIgnored var outputTap: (([UInt8]) -> Void)?
+        /// Goes to the first shell, for a scripted run, so that nothing has to be typed.
+        @ObservationIgnored var firstCommand: String?
     #endif
 
-    init(hostId: String, hostLabel: String, pool: ConnectionPool, settings: TerminalSettings) {
+    init(hostId: String, hostLabel: String, pool: ConnectionPool, screen: TerminalScreen) {
         self.hostId = hostId
         self.hostLabel = hostLabel
         self.pool = pool
-        terminalView = NetKittyTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
-        terminalView.apply(settings)
-        let bridge = TerminalViewBridge(model: self)
-        self.bridge = bridge
-        terminalView.terminalDelegate = bridge
+        self.screen = screen
     }
 
     var title: String {
@@ -97,10 +99,10 @@ final class TerminalSessionModel: Identifiable {
 
     private func openShell(on ssh: SshConnection, generation current: Int) async {
         let opened = size
-        let feedTarget = terminalView
+        let feedTarget = screen
         let pump = TerminalOutputPump(
             feed: { [weak self] bytes in
-                feedTarget.feed(byteArray: bytes[...])
+                feedTarget.show(bytes: bytes)
                 #if DEBUG
                     self?.outputTap?(bytes)
                 #else
@@ -129,6 +131,7 @@ final class TerminalSessionModel: Identifiable {
             }
         } catch {
             pump.stop()
+            guard current == generation else { return }
             phase = .failed(error.displayMessage)
         }
     }
@@ -140,6 +143,12 @@ final class TerminalSessionModel: Identifiable {
         inputTask?.cancel()
         let (stream, continuation) = AsyncStream<Input>.makeStream()
         input = continuation
+        #if DEBUG
+            if let firstCommand {
+                self.firstCommand = nil
+                continuation.yield(.bytes(Array(firstCommand.utf8)))
+            }
+        #endif
         inputTask = Task.detached {
             for await item in stream {
                 switch item {
@@ -165,8 +174,13 @@ final class TerminalSessionModel: Identifiable {
         }
     }
 
+    /// Stops opening, at whatever stage that has reached. A shell that is still being asked
+    /// for has no way to be interrupted, so it is closed when it arrives.
     func cancelConnecting() {
+        guard phase == .connecting else { return }
+        generation += 1
         connection?.cancel()
+        phase = .ended(exitStatus: nil)
     }
 
     func reconnect() {
@@ -190,24 +204,22 @@ final class TerminalSessionModel: Identifiable {
 
     func close() {
         disconnect()
-        terminalView.terminalDelegate = nil
-        bridge = nil
         pool.release(hostId: hostId, holder: id)
         connection = nil
     }
 
     private func feedLocal(_ text: String) {
-        terminalView.feed(text: text)
+        screen.show(text: text)
     }
 
     // MARK: From the terminal view
 
-    fileprivate func send(_ bytes: [UInt8]) {
+    func send(_ bytes: [UInt8]) {
         input?.yield(.bytes(bytes))
     }
 
     /// A live resize reports every step. Only where it stops matters to the server.
-    fileprivate func sizeChanged(cols: Int, rows: Int) {
+    func sizeChanged(cols: Int, rows: Int) {
         size = (cols, rows)
         resizeTask?.cancel()
         resizeTask = Task { [weak self] in
@@ -217,51 +229,7 @@ final class TerminalSessionModel: Identifiable {
         }
     }
 
-    fileprivate func titleChanged(_ title: String) {
+    func titleChanged(_ title: String) {
         remoteTitle = title
     }
-}
-
-/// `TerminalViewDelegate`. SwiftTerm calls this on the main thread.
-private final class TerminalViewBridge: TerminalViewDelegate {
-    private weak var model: TerminalSessionModel?
-
-    @MainActor
-    init(model: TerminalSessionModel) {
-        self.model = model
-    }
-
-    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-        MainActor.assumeIsolated { model?.sizeChanged(cols: newCols, rows: newRows) }
-    }
-
-    func setTerminalTitle(source: TerminalView, title: String) {
-        MainActor.assumeIsolated { model?.titleChanged(title) }
-    }
-
-    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-
-    func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        let bytes = Array(data)
-        MainActor.assumeIsolated { model?.send(bytes) }
-    }
-
-    func scrolled(source: TerminalView, position: Double) {}
-
-    /// Remote output can name any link, so only plain web links open.
-    func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-        guard let url = URL(string: link), let scheme = url.scheme?.lowercased(),
-            scheme == "http" || scheme == "https"
-        else { return }
-        MainActor.assumeIsolated { _ = NSWorkspace.shared.open(url) }
-    }
-
-    func bell(source: TerminalView) {
-        MainActor.assumeIsolated { NSSound.beep() }
-    }
-
-    /// OSC 52 would let any server overwrite the Mac's clipboard, so it does nothing.
-    func clipboardCopy(source: TerminalView, content: Data) {}
-
-    func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }
