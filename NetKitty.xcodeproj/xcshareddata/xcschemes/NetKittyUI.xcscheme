@@ -7,7 +7,7 @@
          </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
-   <TestAction buildConfiguration="Debug" systemAttachmentLifetime="keepNever" preferredScreenCaptureFormat="screenshots" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
+   <TestAction buildConfiguration="Debug" systemAttachmentLifetime="keepNever" userAttachmentLifetime="keepNever" preferredScreenCaptureFormat="screenshots" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
       <Testables>
          <TestableReference skipped="NO" parallelizable="NO">
             <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A1B2C3000000000000000030" BuildableName="NetKittyUITests.xctest" BlueprintName="NetKittyUITests" ReferencedContainer="container:NetKitty.xcodeproj"/>

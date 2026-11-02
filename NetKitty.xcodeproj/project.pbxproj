@@ -15,20 +15,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		A1B2C300000000000000000B /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = A1B2C300000000000000000C /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = A1B2C300000000000000000D;
-			remoteInfo = NetKitty;
-		};
-		A1B2C300000000000000000E /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = A1B2C300000000000000000C /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = A1B2C300000000000000000D;
-			remoteInfo = NetKitty;
-		};
 		A1B2C300000000000000000F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = A1B2C300000000000000000C /* Project object */;
@@ -40,8 +26,6 @@
 
 /* Begin PBXFileReference section */
 		A1B2C3000000000000000010 /* NetKitty.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NetKitty.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A1B2C3000000000000000011 /* NetKittyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NetKittyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		A1B2C3000000000000000012 /* NetKittyIntegrationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NetKittyIntegrationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3000000000000000013 /* NetKittyUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NetKittyUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3000000000000000002 /* netkitty_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = netkitty_ffi.swift; path = Vendor/swift/netkitty_ffi.swift; sourceTree = SOURCE_ROOT; };
 		A1B2C3000000000000000004 /* NetKittyCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = NetKittyCore.xcframework; path = Vendor/NetKittyCore.xcframework; sourceTree = SOURCE_ROOT; };
@@ -57,14 +41,9 @@
 			path = NetKitty;
 			sourceTree = "<group>";
 		};
-		A1B2C3000000000000000017 /* NetKittyTests */ = {
+		A1B2C3000000000000000041 /* NetKittyLogic */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = NetKittyTests;
-			sourceTree = "<group>";
-		};
-		A1B2C3000000000000000018 /* NetKittyIntegrationTests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = NetKittyIntegrationTests;
+			path = NetKittyLogic;
 			sourceTree = "<group>";
 		};
 		A1B2C3000000000000000019 /* NetKittyUITests */ = {
@@ -86,20 +65,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A1B2C300000000000000001B /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A1B2C300000000000000001C /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A1B2C300000000000000001D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -114,8 +79,7 @@
 			isa = PBXGroup;
 			children = (
 				A1B2C3000000000000000016 /* NetKitty */,
-				A1B2C3000000000000000017 /* NetKittyTests */,
-				A1B2C3000000000000000018 /* NetKittyIntegrationTests */,
+				A1B2C3000000000000000041 /* NetKittyLogic */,
 				A1B2C3000000000000000019 /* NetKittyUITests */,
 				A1B2C300000000000000001F /* Vendor */,
 				A1B2C3000000000000000020 /* Config */,
@@ -128,8 +92,6 @@
 			isa = PBXGroup;
 			children = (
 				A1B2C3000000000000000010 /* NetKitty.app */,
-				A1B2C3000000000000000011 /* NetKittyTests.xctest */,
-				A1B2C3000000000000000012 /* NetKittyIntegrationTests.xctest */,
 				A1B2C3000000000000000013 /* NetKittyUITests.xctest */,
 			);
 			name = Products;
@@ -179,6 +141,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A1B2C3000000000000000016 /* NetKitty */,
+				A1B2C3000000000000000041 /* NetKittyLogic */,
 			);
 			name = NetKitty;
 			packageProductDependencies = (
@@ -187,48 +150,6 @@
 			productName = NetKitty;
 			productReference = A1B2C3000000000000000010 /* NetKitty.app */;
 			productType = "com.apple.product-type.application";
-		};
-		A1B2C3000000000000000026 /* NetKittyTests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = A1B2C3000000000000000027 /* Build configuration list for PBXNativeTarget "NetKittyTests" */;
-			buildPhases = (
-				A1B2C3000000000000000028 /* Sources */,
-				A1B2C300000000000000001B /* Frameworks */,
-				A1B2C3000000000000000029 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				A1B2C300000000000000002A /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				A1B2C3000000000000000017 /* NetKittyTests */,
-			);
-			name = NetKittyTests;
-			productName = NetKittyTests;
-			productReference = A1B2C3000000000000000011 /* NetKittyTests.xctest */;
-			productType = "com.apple.product-type.bundle.unit-test";
-		};
-		A1B2C300000000000000002B /* NetKittyIntegrationTests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = A1B2C300000000000000002C /* Build configuration list for PBXNativeTarget "NetKittyIntegrationTests" */;
-			buildPhases = (
-				A1B2C300000000000000002D /* Sources */,
-				A1B2C300000000000000001C /* Frameworks */,
-				A1B2C300000000000000002E /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				A1B2C300000000000000002F /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				A1B2C3000000000000000018 /* NetKittyIntegrationTests */,
-			);
-			name = NetKittyIntegrationTests;
-			productName = NetKittyIntegrationTests;
-			productReference = A1B2C3000000000000000012 /* NetKittyIntegrationTests.xctest */;
-			productType = "com.apple.product-type.bundle.unit-test";
 		};
 		A1B2C3000000000000000030 /* NetKittyUITests */ = {
 			isa = PBXNativeTarget;
@@ -280,8 +201,6 @@
 			projectRoot = "";
 			targets = (
 				A1B2C300000000000000000D /* NetKitty */,
-				A1B2C3000000000000000026 /* NetKittyTests */,
-				A1B2C300000000000000002B /* NetKittyIntegrationTests */,
 				A1B2C3000000000000000030 /* NetKittyUITests */,
 			);
 		};
@@ -289,20 +208,6 @@
 
 /* Begin PBXResourcesBuildPhase section */
 		A1B2C3000000000000000025 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A1B2C3000000000000000029 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A1B2C300000000000000002E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -327,20 +232,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A1B2C3000000000000000028 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A1B2C300000000000000002D /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A1B2C3000000000000000032 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -351,16 +242,6 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		A1B2C300000000000000002A /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = A1B2C300000000000000000D /* NetKitty */;
-			targetProxy = A1B2C300000000000000000B /* PBXContainerItemProxy */;
-		};
-		A1B2C300000000000000002F /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = A1B2C300000000000000000D /* NetKitty */;
-			targetProxy = A1B2C300000000000000000E /* PBXContainerItemProxy */;
-		};
 		A1B2C3000000000000000034 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = A1B2C300000000000000000D /* NetKitty */;
@@ -413,50 +294,6 @@
 			};
 			name = Release;
 		};
-		A1B2C300000000000000003B /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NetKitty.app/Contents/MacOS/NetKitty";
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @loader_path/../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = dev.netkitty.NetKittyTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-			};
-			name = Debug;
-		};
-		A1B2C300000000000000003C /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NetKitty.app/Contents/MacOS/NetKitty";
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @loader_path/../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = dev.netkitty.NetKittyTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-			};
-			name = Release;
-		};
-		A1B2C300000000000000003D /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NetKitty.app/Contents/MacOS/NetKitty";
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @loader_path/../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = dev.netkitty.NetKittyIntegrationTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-			};
-			name = Debug;
-		};
-		A1B2C300000000000000003E /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NetKitty.app/Contents/MacOS/NetKitty";
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @loader_path/../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = dev.netkitty.NetKittyIntegrationTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-			};
-			name = Release;
-		};
 		A1B2C300000000000000003F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -494,24 +331,6 @@
 			buildConfigurations = (
 				A1B2C3000000000000000039 /* Debug */,
 				A1B2C300000000000000003A /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		A1B2C3000000000000000027 /* Build configuration list for PBXNativeTarget "NetKittyTests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				A1B2C300000000000000003B /* Debug */,
-				A1B2C300000000000000003C /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		A1B2C300000000000000002C /* Build configuration list for PBXNativeTarget "NetKittyIntegrationTests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				A1B2C300000000000000003D /* Debug */,
-				A1B2C300000000000000003E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
