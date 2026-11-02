@@ -114,7 +114,12 @@ private struct AccountSettings: View {
 
     var body: some View {
         Form {
-            if signedIn {
+            if signedIn, app.isLocked {
+                Section("Account") {
+                    Text("Unlock NetKitty to manage your account.")
+                        .foregroundStyle(.secondary)
+                }
+            } else if signedIn {
                 accountSection
                 devicesSection
                 Section {
@@ -148,7 +153,7 @@ private struct AccountSettings: View {
         }
         .formStyle(.grouped)
         .frame(height: 460)
-        .task(id: signedIn) { await load() }
+        .task(id: "\(signedIn) \(app.isLocked)") { await load() }
         .onAppear {
             form = ServerForm(
                 url: app.status?.serverUrl ?? defaultServerUrl(),
@@ -318,7 +323,8 @@ struct ChangePasswordSteps: View {
                     step: step, issued: flow.issued, saved: $flow.savedConfirmed,
                     note: "Bring this key to every new device.", confirm: "Finish",
                     working: flow.isWorking, error: flow.error,
-                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss
+                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss,
+                    onStopTrying: { flow.stopTrying() }
                 )
             case .finished: FinishedStep(notice: flow.notice, onDone: dismiss)
             }
@@ -341,8 +347,17 @@ struct ChangePasswordSteps: View {
                         Text(verbatim: problem).foregroundStyle(.red)
                     }
                 }
-                Section("How your vault is protected") {
+                Section {
                     SecurityModePicker(security: $flow.security)
+                } header: {
+                    Text("How your vault is protected")
+                } footer: {
+                    Text(
+                        "Choose the one you want from now on. If you use a secret key today, "
+                            + "choosing Password only stops using it."
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
                 if flow.error != nil { FormError(message: flow.error) }
             }

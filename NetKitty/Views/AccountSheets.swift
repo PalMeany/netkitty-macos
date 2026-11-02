@@ -40,6 +40,7 @@ struct CommitSteps: View {
     let error: String?
     let onCommit: () -> Void
     let onDiscard: () -> Void
+    let onStopTrying: () -> Void
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -74,14 +75,17 @@ struct CommitSteps: View {
                         + "sends exactly the same change. Keep what you saved."
                 )
                 .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    if working { ProgressView().controlSize(.small) }
-                    Spacer()
-                    Button("Try Again", action: onCommit)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(working)
-                        .accessibilityIdentifier("retryCommit")
-                }
+                retryButtons
+            case .waitAndRetry(let retryAfter):
+                Text("Try again shortly").font(.title2.weight(.semibold))
+                Text(verbatim: RateLimit.message(retryAfter: retryAfter))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    "Nothing went wrong. Trying again sends exactly the same change, so keep "
+                        + "what you saved."
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                retryButtons
             case .checkBySigningIn:
                 Text("Try signing in").font(.title2.weight(.semibold))
                 Text(
@@ -92,13 +96,31 @@ struct CommitSteps: View {
                 .fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Spacer()
-                    Button("Sign In…") { app.credentialFlow = .signIn }
-                        .keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("checkSignIn")
+                    Button("Sign In…") {
+                        app.credentialFlow = .confirmChange(
+                            needsSecretKey: issued?.secretKey != nil
+                        )
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("checkSignIn")
                 }
             }
         }
         .padding(24)
+    }
+
+    private var retryButtons: some View {
+        HStack {
+            if working { ProgressView().controlSize(.small) }
+            Button("Stop Trying", action: onStopTrying)
+                .disabled(working)
+                .help("Find out later by signing in with what you saved.")
+            Spacer()
+            Button("Try Again", action: onCommit)
+                .keyboardShortcut(.defaultAction)
+                .disabled(working)
+                .accessibilityIdentifier("retryCommit")
+        }
     }
 }
 
@@ -250,6 +272,9 @@ extension View {
 }
 
 struct SignInSheet: View {
+    /// Finding out whether a change landed. A refusal then means it did not.
+    var confirmingChange = false
+    var startsWithSecretKey = false
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismissSheet
     @State private var email = ""
@@ -261,7 +286,10 @@ struct SignInSheet: View {
     @State private var vaultExists = false
 
     private func dismiss() {
-        if case .signIn? = app.credentialFlow { app.credentialFlow = nil }
+        switch app.credentialFlow {
+        case .signIn?, .confirmChange?: app.credentialFlow = nil
+        default: break
+        }
         dismissSheet()
     }
 
@@ -289,7 +317,11 @@ struct SignInSheet: View {
                             .accessibilityIdentifier("secretKey")
                     }
                 } header: {
-                    Text("Sign in to \(app.status?.serverUrl ?? "")")
+                    Text(
+                        confirmingChange
+                            ? "Sign in with what you saved"
+                            : "Sign in to \(app.status?.serverUrl ?? "")"
+                    )
                 } footer: {
                     if !showSecretKey {
                         Button("I have a secret key") { showSecretKey = true }
@@ -310,6 +342,9 @@ struct SignInSheet: View {
             )
         }
         .sheetForm()
+        .onAppear {
+            if startsWithSecretKey { showSecretKey = true }
+        }
         .localVaultDialog(isPresented: $vaultExists, action: "Sign In") {
             Task {
                 do {
@@ -343,6 +378,9 @@ struct SignInSheet: View {
             error = "This account uses a secret key. Enter it to continue."
         } catch CoreError.LocalVaultExists {
             vaultExists = true
+        } catch CoreError.WrongCredentials where confirmingChange {
+            error = "That was refused, so nothing changed. Your old credentials still work, "
+                + "and you can start over with them."
         } catch {
             self.error = error.displayMessage
         }
@@ -350,7 +388,7 @@ struct SignInSheet: View {
 }
 
 struct SecurityModePicker: View {
-    @Binding var security: AccountSecurity
+    @Binding var security: AccountSecurity?
 
     var body: some View {
         Picker("Security", selection: $security) {
@@ -364,7 +402,7 @@ struct SecurityModePicker: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .tag(AccountSecurity.password)
+            .tag(AccountSecurity?.some(.password))
             VStack(alignment: .leading, spacing: 2) {
                 Text("Password and secret key")
                 Text(
@@ -375,7 +413,7 @@ struct SecurityModePicker: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .tag(AccountSecurity.passwordAndSecretKey)
+            .tag(AccountSecurity?.some(.passwordAndSecretKey))
         }
         .pickerStyle(.radioGroup)
         .labelsHidden()
@@ -389,7 +427,14 @@ struct RegisterSteps: View {
     @State private var server: ServerInfo?
 
     private func dismiss() {
+        let flow = self.flow
+        let leaving = flow.step
         app.credentialFlow = nil
+        switch leaving {
+        case .finished: break
+        case .verifyEmail: Task { await flow.leaveVerification() }
+        default: Task { await flow.abandon() }
+        }
     }
 
     private var closed: Bool { server?.registration == "closed" }
@@ -403,7 +448,8 @@ struct RegisterSteps: View {
                 CommitSteps(
                     step: step, issued: flow.issued, saved: $flow.savedConfirmed, note: nil,
                     confirm: "Finish", working: flow.isWorking, error: flow.error,
-                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss
+                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss,
+                    onStopTrying: { flow.stopTrying() }
                 )
             case .verifyEmail: verifyEmail
             case .finished: FinishedStep(notice: flow.notice, onDone: dismiss)
@@ -446,7 +492,7 @@ struct RegisterSteps: View {
                 } header: {
                     Text("Create an account on \(app.status?.serverUrl ?? "")")
                 } footer: {
-                    if let problem = flow.passwordProblem {
+                    if let problem = AccountEmail.problem(with: flow.email) ?? flow.passwordProblem {
                         Text(verbatim: problem).foregroundStyle(.red)
                     }
                 }
@@ -516,7 +562,8 @@ struct RecoverSteps: View {
                     step: step, issued: flow.issued, saved: $flow.savedConfirmed,
                     note: "Your old recovery code stops working once you finish.",
                     confirm: "Finish Recovery", working: flow.isWorking, error: flow.error,
-                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss
+                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss,
+                    onStopTrying: { flow.stopTrying() }
                 )
             case .finished: finished
             }
@@ -578,7 +625,7 @@ struct RecoverSteps: View {
             .scrollContentBackground(.hidden)
             .frame(minHeight: 370)
             SheetButtons(
-                confirm: "Continue", enabled: flow.canSetPassword, working: flow.isWorking,
+                confirm: "Continue", enabled: flow.canChoosePassword, working: flow.isWorking,
                 onCancel: { dismiss() }
             ) {
                 Task { await flow.prepare() }
