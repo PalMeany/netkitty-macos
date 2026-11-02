@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-@testable import NetKitty
+@testable import NetKittyLogic
 
 /// A server that lists whatever a test tells it to. It records every local path the app
 /// asks to write, which is the thing that must never leave the chosen folder.
@@ -9,6 +9,7 @@ private final class HostileSftp: SftpSessionProtocol, @unchecked Sendable {
     private let lock = NSLock()
     private var listings: [String: [RemoteEntry]]
     private(set) var writes: [String] = []
+    private(set) var uploads: [String] = []
     private let infiniteDepth: Bool
 
     init(listings: [String: [RemoteEntry]] = [:], infiniteDepth: Bool = false) {
@@ -34,7 +35,10 @@ private final class HostileSftp: SftpSessionProtocol, @unchecked Sendable {
 
     func upload(
         localPath: String, remotePath: String, delegate: TransferDelegate?, cancel: CancelHandle?
-    ) async throws -> UInt64 { 0 }
+    ) async throws -> UInt64 {
+        lock.withLock { uploads.append(remotePath) }
+        return 0
+    }
 
     func download(
         remotePath: String, localPath: String, delegate: TransferDelegate?, cancel: CancelHandle?
@@ -122,6 +126,54 @@ final class HostileSftpTests: XCTestCase {
         let model = try await browser(sftp)
         let refused = await model.download([entry("deeper", kind: .directory)], to: folder)
         XCTAssertEqual(refused.count, 1, "it stops instead of recursing forever")
+    }
+
+    func testADeviceOrPipeIsNeverRead() async throws {
+        let sftp = HostileSftp()
+        let model = try await browser(sftp)
+        let refused = await model.download([entry("fifo", kind: .other)], to: folder)
+        XCTAssertEqual(refused, ["fifo"])
+        XCTAssertTrue(sftp.writes.isEmpty)
+    }
+
+    func testAPathListedTwiceIsOneRow() {
+        let sorted = SftpBrowserModel.sorted([
+            entry("a", path: "/srv/a", kind: .file), entry("a", path: "/srv/a", kind: .file),
+            entry("..", path: "/srv/..", kind: .directory),
+        ])
+        XCTAssertEqual(sorted.map(\.path), ["/srv/a"])
+    }
+
+    func testReplacingALocalFileIsTheUsersCall() async throws {
+        try Data().write(to: folder.appendingPathComponent("taken.txt"))
+        let model = try await browser(HostileSftp())
+        XCTAssertEqual(
+            model.collisions(
+                downloading: [entry("taken.txt", kind: .file), entry("new.txt", kind: .file)],
+                to: folder
+            ),
+            ["taken.txt"]
+        )
+    }
+
+    func testALinkInsideAnUploadedFolderIsNotFollowed() async throws {
+        let tree = folder.appendingPathComponent("tree", isDirectory: true)
+        try FileManager.default.createDirectory(at: tree, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: tree.appendingPathComponent("file.txt"))
+        try FileManager.default.createSymbolicLink(
+            at: tree.appendingPathComponent("loop"), withDestinationURL: tree
+        )
+        let sftp = HostileSftp()
+        let model = try await browser(sftp)
+        await model.upload([tree])
+        XCTAssertEqual(sftp.uploads, ["/home/victim/tree/file.txt"])
+    }
+
+    func testCancellingWhileOpeningReturnsToClosed() async throws {
+        let model = SftpBrowserModel(hostId: "h", title: "t", pool: ConnectionPool())
+        XCTAssertEqual(model.phase, .connecting)
+        model.cancelConnecting()
+        XCTAssertEqual(model.phase, .closed)
     }
 
     func testAFolderDownloadMergesButAFileInTheWayIsRefused() async throws {

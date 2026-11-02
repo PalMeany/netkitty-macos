@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import NetKitty
+@testable import NetKittyLogic
 
 @MainActor
 final class AppModelTests: XCTestCase {
@@ -65,8 +65,8 @@ final class AppModelTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
         let app = AppModel(
             environment: AppEnvironment(
-                dataDirectory: file, secretStore: MemorySecretStore(), defaults: .standard,
-                usesKeychain: false
+                dataDirectory: file, secretStore: MemorySecretStore(),
+                defaults: MemoryPreferences(), usesKeychain: false
             )
         )
         app.start()
@@ -216,6 +216,21 @@ final class VaultModelTests: XCTestCase {
 
 @MainActor
 final class AccountRulesTests: XCTestCase {
+    func testAccountAddressesArePlain() {
+        XCTAssertTrue(AccountEmail.isPlain("name@example.com"))
+        XCTAssertTrue(AccountEmail.isPlain("  name@example.com\n"), "it trims, as the server does")
+        XCTAssertEqual(AccountEmail.cleaned(" name@example.com "), "name@example.com")
+        for address in [
+            "plain", "@example.com", "name@", "a@b@c", "with space@example.com",
+            "\"ceo@corp.example\"<attacker@evil.example>", "name@[192.0.2.1]", "a,b@example.com",
+            "a\u{0}b@example.com", String(repeating: "a", count: 250) + "@example.com",
+        ] {
+            XCTAssertFalse(AccountEmail.isPlain(address), address)
+        }
+        XCTAssertNil(AccountEmail.problem(with: ""), "an empty field is not an error yet")
+        XCTAssertNotNil(AccountEmail.problem(with: "not an address"))
+    }
+
     func testPasswordStrength() {
         XCTAssertNotNil(PasswordRules.problem(with: "short"))
         XCTAssertNil(PasswordRules.problem(with: ""), "an empty field is not an error yet")
@@ -241,17 +256,198 @@ final class AccountRulesTests: XCTestCase {
 
     func testCommitFailuresFollowTheRule() {
         XCTAssertEqual(CommitFailure(CoreError.CredentialChangeUnknown(mayRetry: true)), .retry)
-        XCTAssertEqual(
-            CommitFailure(CoreError.Server(status: 429, code: "rate_limited", message: "", retryAfterSecs: 5)),
-            .retry, "a 429 sends the same object again"
+        let limited = CommitFailure(
+            CoreError.Server(status: 429, code: "rate_limited", message: "", retryAfterSecs: 5)
         )
+        XCTAssertEqual(limited, .busy(retryAfter: 5))
+        XCTAssertTrue(limited.keepsPending, "a 429 sends the same object again")
+        XCTAssertEqual(limited.step, .waitAndRetry(retryAfter: 5))
+        XCTAssertEqual(CommitFailure(CoreError.CredentialChangeUnknown(mayRetry: true)).step, .retryCommit)
         XCTAssertEqual(
             CommitFailure(CoreError.CredentialChangeUnknown(mayRetry: false)), .signInToCheck
         )
+        XCTAssertFalse(CommitFailure.signInToCheck.keepsPending)
+        XCTAssertEqual(CommitFailure.signInToCheck.step, .checkBySigningIn)
         XCTAssertEqual(
             CommitFailure(CoreError.WrongCredentials),
             .startOver(CoreError.WrongCredentials.displayMessage), "anything else changed nothing"
         )
+        XCTAssertNil(CommitFailure(CoreError.WrongCredentials).step)
+    }
+
+    func testARateLimitReadsAsTryAgainShortly() {
+        let plain = CoreError.Server(status: 429, code: "rate_limited", message: "x", retryAfterSecs: nil)
+        XCTAssertEqual(plain.displayMessage, "The server is busy. Try again shortly.")
+        XCTAssertTrue(plain.isRateLimited)
+        XCTAssertTrue(RateLimit.isMessage(plain.displayMessage))
+
+        let timed = CoreError.Server(status: 429, code: "rate_limited", message: "x", retryAfterSecs: 20)
+        XCTAssertEqual(timed.displayMessage, "The server is busy. Try again in about 20 seconds.")
+        let long = CoreError.Server(status: 429, code: "rate_limited", message: "x", retryAfterSecs: 150)
+        XCTAssertEqual(long.displayMessage, "The server is busy. Try again in about 3 minutes.")
+
+        XCTAssertFalse(CoreError.WrongCredentials.isRateLimited)
+        XCTAssertFalse(RateLimit.isMessage(CoreError.WrongCredentials.displayMessage))
+    }
+
+    func testSyncTreatsARateLimitAsAWaitNotAFailure() {
+        let sync = SyncCenter(defaults: MemoryPreferences())
+        sync.fail("server error 429: RateLimited")
+        XCTAssertTrue(sync.isPostponed)
+        XCTAssertNil(sync.lastError)
+
+        sync.fail("network error: refused")
+        XCTAssertEqual(sync.lastError, "network error: refused")
+        sync.reset()
+        XCTAssertFalse(sync.isPostponed)
+    }
+
+    func testAutoLockFollowsTheSettings() throws {
+        let lock = AutoLock(defaults: MemoryPreferences())
+        var locks = 0
+        lock.onLock = { locks += 1 }
+
+        lock.minutes = 5
+        lock.markActive()
+        lock.tick(at: Date().addingTimeInterval(4 * 60))
+        XCTAssertEqual(locks, 0)
+        lock.tick(at: Date().addingTimeInterval(6 * 60))
+        XCTAssertEqual(locks, 1)
+
+        lock.minutes = 0
+        lock.tick(at: Date().addingTimeInterval(24 * 60 * 60))
+        XCTAssertEqual(locks, 1, "Never means never")
+
+        lock.machineWentAway()
+        XCTAssertEqual(locks, 2)
+        lock.lockOnSleep = false
+        lock.machineWentAway()
+        XCTAssertEqual(locks, 2)
+    }
+
+    func testAutoLockReachesTheVault() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        app.autoLock.lockOnSleep = true
+        app.autoLock.machineWentAway()
+        XCTAssertEqual(app.phase, .locked)
+    }
+
+    func testDismissingTouchIDIsNotAnError() async throws {
+        let secrets = DismissedSecretStore()
+        let app = try makeTestApp(secrets: secrets)
+        try await app.createLocalVault()
+        app.lock()
+        secrets.dismissReads()
+        await app.unlock()
+        XCTAssertEqual(app.phase, .locked)
+        XCTAssertNil(app.unlockError)
+        XCTAssertFalse(app.keyIsMissing)
+    }
+
+    func testAnAccountSecurityModeHasToBeChosen() throws {
+        let app = try makeTestApp()
+        let strong = "correct horse battery staple 42"
+
+        let register = RegisterFlow(app: app)
+        register.email = "someone@example.com"
+        register.newPassword = strong
+        register.confirmPassword = strong
+        XCTAssertFalse(register.canSubmit)
+        register.security = .passwordAndSecretKey
+        XCTAssertTrue(register.canSubmit)
+
+        let change = ChangePasswordFlow(app: app)
+        change.currentPassword = "old"
+        change.newPassword = strong
+        change.confirmPassword = strong
+        XCTAssertFalse(change.canSubmit, "a secret key account must not be downgraded by default")
+        change.security = .password
+        XCTAssertTrue(change.canSubmit)
+
+        let recovery = RecoveryFlow(app: app)
+        recovery.newPassword = strong
+        recovery.confirmPassword = strong
+        XCTAssertFalse(recovery.canChoosePassword)
+        recovery.security = .password
+        XCTAssertTrue(recovery.canChoosePassword)
+    }
+
+    func testWalkingAwayFromARegistrationLeavesNoVaultInTheWay() async throws {
+        let app = try makeTestApp()
+        let flow = RegisterFlow(app: app)
+        flow.email = "someone@example.com"
+        flow.newPassword = "correct horse battery staple 42"
+        flow.confirmPassword = flow.newPassword
+        flow.security = .password
+        await flow.prepare()
+        XCTAssertEqual(flow.step, .commit(.saveCredentials), "preparing needs no server")
+        XCTAssertEqual(try app.core?.status().hasVault, true, "the core made a vault for it")
+
+        await flow.abandon()
+        XCTAssertEqual(try app.core?.status().hasVault, false)
+        XCTAssertEqual(app.phase, .welcome)
+    }
+
+    func testWalkingAwayKeepsAVaultThatWasAlreadyThere() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        var host = HostRecord.draft()
+        host.label = "keep me"
+        host.address = "192.0.2.1"
+        try app.vault.save(host)
+
+        let flow = RegisterFlow(app: app)
+        flow.email = "someone@example.com"
+        flow.newPassword = "correct horse battery staple 42"
+        flow.confirmPassword = flow.newPassword
+        flow.security = .password
+        await flow.prepare()
+        await flow.abandon()
+        XCTAssertEqual(app.vault.hosts.first?.label, "keep me")
+        XCTAssertEqual(app.phase, .unlocked)
+    }
+
+    func testRemovingTheVaultEndsWhatRanOnIt() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        var ended = false
+        app.onVaultRemoved = { ended = true }
+        try await app.removeVaultFromDevice()
+        XCTAssertTrue(ended)
+        XCTAssertEqual(app.phase, .welcome)
+    }
+
+    func testTheSeedFillsAVaultWithNothingTyped() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("netkitty-seed-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+
+        let keyHolder = try makeTestApp()
+        try await keyHolder.createLocalVault()
+        try keyHolder.vault.generateKey(label: "fixture")
+        let key = directory.appendingPathComponent("key")
+        try XCTUnwrap(keyHolder.vault.sshKeys.first?.privateOpenssh)
+            .write(to: key, atomically: true, encoding: .utf8)
+
+        let seed = directory.appendingPathComponent("seed.json")
+        let fields: [String: Any] = [
+            "keyLabel": "Test key", "privateKeyPath": key.path, "identityLabel": "Me",
+            "username": "tester", "hostLabel": "Private sshd", "address": "127.0.0.1",
+            "port": 2222, "firstCommand": "echo hello\r",
+        ]
+        try JSONSerialization.data(withJSONObject: fields).write(to: seed)
+
+        let app = try makeTestApp()
+        try await DebugSeed.load(path: seed.path).apply(to: app)
+        XCTAssertEqual(app.phase, .unlocked)
+        let host = try XCTUnwrap(app.vault.hosts.first)
+        XCTAssertEqual(host.label, "Private sshd")
+        XCTAssertEqual(host.port, 2222)
+        let identity = try XCTUnwrap(app.vault.resolvedIdentity(for: host))
+        XCTAssertEqual(identity.username, "tester")
+        XCTAssertEqual(app.vault.sshKey(identity.sshKeyId)?.label, "Test key")
     }
 
     func testAStoreFailureIsNotPresentedAsAFailure() {

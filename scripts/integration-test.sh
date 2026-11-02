@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 #
 # Runs NetKittyIntegrationTests through the real FFI, against a real netkitty-server on a
-# private PostgreSQL, core's SSH auth fixture and a private sshd started by the tests.
+# private PostgreSQL, core's SSH auth fixture and a private sshd started by the tests. There is
+# no app and no host, so nothing reaches the screen.
 #
-#   scripts/integration-test.sh [extra xcodebuild arguments]
+#   scripts/integration-test.sh [extra swift test arguments]
 #
 # NETKITTY_BACKEND_DIR and NETKITTY_CORE_DIR override the sibling checkouts.
-# NETKITTY_AUTH_FIXTURE points at a built auth_fixture, instead of running cargo in core.
-# NETKITTY_DERIVED_DATA overrides where the build goes.
+# NETKITTY_SERVER_BINARY and NETKITTY_AUTH_FIXTURE point at built binaries, instead of running
+# cargo in those checkouts. NETKITTY_BUILD_DIR overrides where the Swift build goes.
 #
 # Run-time data stays outside the checkout: a freshly built binary that reads from a
 # protected folder such as ~/Desktop raises a macOS privacy prompt.
@@ -35,7 +36,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-(cd "$BACKEND" && cargo build --release --locked --quiet)
+if [ -n "${NETKITTY_SERVER_BINARY:-}" ]; then
+  server_binary="$NETKITTY_SERVER_BINARY"
+else
+  (cd "$BACKEND" && cargo build --release --locked --quiet)
+  server_binary="$BACKEND/target/release/netkitty-server"
+fi
+cp "$server_binary" "$WORK/netkitty-server"
 
 cd "$BACKEND"
 export NETKITTY_TEST_PG_PORT=$PG_PORT
@@ -46,10 +53,15 @@ DATABASE_URL="$(scripts/test-db.sh socket-url)"
   export NETKITTY_SERVER_SECRET=local-e2e-secret-0123456789abcdef0123
   export NETKITTY_BIND=127.0.0.1:$SERVER_PORT
   export NETKITTY_REGISTRATION=open
+  export NETKITTY_MAX_CONCURRENT_REQUESTS_PER_ACCOUNT=0
   for class in PRELOGIN LOGIN REGISTER RECOVER GENERAL; do
     export "NETKITTY_RATE_${class}_IP=0" "NETKITTY_RATE_${class}_ACCOUNT=0"
   done
-  exec ./target/release/netkitty-server serve
+  for class in PRELOGIN LOGIN REGISTER RECOVER; do
+    export "NETKITTY_RATE_${class}_EMAIL=0"
+  done
+  cd "$WORK"
+  exec ./netkitty-server serve
 ) >"$WORK/server.log" 2>&1 &
 SERVER=$!
 for _ in $(seq 100); do
@@ -78,15 +90,12 @@ cp -R "$CORE/crates/netkitty-ssh/tests/fixtures" "$WORK/fixtures"
 # The fixture prints its sign-in port, and after that a port that accepts and stays silent.
 read -r auth_port silent_port <"$WORK/port"
 
-# xcodebuild strips the TEST_RUNNER_ prefix and hands these to the test process.
-#
-# This scheme has its own derived data. A hosted test bundle is embedded in the app, so a
-# scheme sharing the folder would find the other's stale bundle there and fail to sign.
-TEST_RUNNER_NETKITTY_TEST_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
-TEST_RUNNER_NETKITTY_TEST_AUTH_FIXTURE_PORT="$auth_port" \
-TEST_RUNNER_NETKITTY_TEST_SILENT_PORT="${silent_port:-}" \
-TEST_RUNNER_NETKITTY_TEST_SSHD=/usr/sbin/sshd \
-TEST_RUNNER_NETKITTY_TEST_SSH_FIXTURES="$WORK/fixtures" \
-  xcodebuild test -project NetKitty.xcodeproj -scheme NetKittyIntegration -configuration Debug \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath "${NETKITTY_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/NetKitty-Integration}" \
-    -skipPackagePluginValidation -skipMacroValidation "$@"
+# Whatever the tests write lands in $WORK and goes away with this script.
+TMPDIR="$WORK/" \
+NETKITTY_TEST_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
+NETKITTY_TEST_AUTH_FIXTURE_PORT="$auth_port" \
+NETKITTY_TEST_SILENT_PORT="${silent_port:-}" \
+NETKITTY_TEST_SSHD=/usr/sbin/sshd \
+NETKITTY_TEST_SSH_FIXTURES="$WORK/fixtures" \
+  swift test --package-path "$ROOT" --scratch-path "${NETKITTY_BUILD_DIR:-${TMPDIR:-/tmp}/netkitty-logic-build}" \
+    --disable-swift-testing --filter 'NetKittyIntegrationTests\.' "$@"

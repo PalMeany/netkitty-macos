@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import NetKitty
+@testable import NetKittyLogic
 
 final class RemotePathTests: XCTestCase {
     func testJoinAndParent() {
@@ -138,22 +138,15 @@ final class ErrorDisplayTests: XCTestCase {
         XCTAssertFalse(CoreError.Ssh(reason: "x").isUserChoice)
     }
 
-    func testRateLimitedSaysWhen() {
-        let error = CoreError.Server(
-            status: 429, code: "rate_limited", message: "slow", retryAfterSecs: 30
-        )
-        XCTAssertEqual(error.displayMessage, "Too many attempts. Try again in 30 seconds.")
+    func testHiddenCharactersIncludeLineSeparators() {
+        XCTAssertEqual(UntrustedText.visible("a\u{2028}b"), "a⟦U+2028⟧b")
+        XCTAssertNil(RemotePath.safeLocalName("a\u{2029}b"))
     }
 }
 
 @MainActor
 final class SyncCenterTests: XCTestCase {
-    private func defaults() -> UserDefaults {
-        let name = "test.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
-        return defaults
-    }
+    private func defaults() -> MemoryPreferences { MemoryPreferences() }
 
     private func summary(replays: UInt64 = 0, tampered: UInt64 = 0) -> SyncSummary {
         SyncSummary(
@@ -189,9 +182,7 @@ final class SyncCenterTests: XCTestCase {
 @MainActor
 final class AutoLockTests: XCTestCase {
     private func autoLock() -> AutoLock {
-        let name = "test.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
-        return AutoLock(defaults: UserDefaults(suiteName: name)!)
+        AutoLock(defaults: MemoryPreferences())
     }
 
     func testLocksOnlyAfterTheChosenIdlePeriod() {

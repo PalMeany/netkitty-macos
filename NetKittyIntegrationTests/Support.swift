@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-@testable import NetKitty
+@testable import NetKittyLogic
 
 enum TestEnvironment {
     static func value(_ name: String) throws -> String {
@@ -19,13 +19,14 @@ enum TestEnvironment {
 
 /// A device: its own database and secrets, pointed at the test server. Nothing is faked.
 @MainActor
-func makeDevice(server: String? = nil) async throws -> AppModel {
+func makeDevice(
+    server: String? = nil, secrets: SecretStore = MemorySecretStore()
+) async throws -> AppModel {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("nk-\(UUID().uuidString)", isDirectory: true)
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: "test.\(UUID().uuidString)"))
     let app = AppModel(
         environment: AppEnvironment(
-            dataDirectory: directory, secretStore: MemorySecretStore(), defaults: defaults,
+            dataDirectory: directory, secretStore: secrets, defaults: MemoryPreferences(),
             usesKeychain: false
         )
     )
@@ -54,7 +55,10 @@ extension AppModel {
         flow.confirmPassword = password
         flow.security = security
         await flow.prepare()
-        if flow.needsVaultRemoval { throw CoreError.LocalVaultExists }
+        if flow.needsVaultRemoval {
+            await flow.abandon()
+            throw CoreError.LocalVaultExists
+        }
         if let error = flow.error { throw CoreError.Internal(reason: error) }
         let issued = try XCTUnwrap(flow.issued)
         flow.savedConfirmed = true
@@ -172,6 +176,18 @@ final class PrivateSshd {
         let key = try install(hostKey, as: "host_key")
         let authorized = try install("id_ed25519.pub", as: "authorized_keys")
         let sftpServer = "/usr/libexec/sftp-server"
+        // A plain /bin/sh for every session, so that no login shell runs the user's dotfiles.
+        let session = directory.appendingPathComponent("session.sh")
+        try """
+            #!/bin/sh
+            case "$SSH_ORIGINAL_COMMAND" in
+              *sftp-server*) exec \(sftpServer) ;;
+              "") PS1='$ ' exec /bin/sh -i ;;
+              *) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;
+            esac
+
+            """.write(to: session, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: session.path)
         let config = """
             \(extra)Port \(port)
             ListenAddress 127.0.0.1
@@ -183,6 +199,7 @@ final class PrivateSshd {
             PasswordAuthentication no
             AllowTcpForwarding yes
             GatewayPorts no
+            ForceCommand \(session.path)
             Subsystem sftp \(sftpServer)
 
             """

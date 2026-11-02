@@ -2,7 +2,7 @@ import Foundation
 import Security
 import XCTest
 
-@testable import NetKitty
+@testable import NetKittyLogic
 
 /// Runs the store against a recording fake, so that no test touches the real Keychain.
 private final class FakeKeychain: KeychainBackend, @unchecked Sendable {
@@ -50,7 +50,9 @@ final class KeychainSecretStoreTests: XCTestCase {
     ) -> KeychainSecretStore {
         KeychainSecretStore(
             service: "test.service", backend: backend, allowsLoginKeychain: allowsLoginKeychain,
-            makeAccessControl: { KeychainSecretStore.userPresenceControl() }
+            makeAccessControl: { KeychainSecretStore.userPresenceControl() },
+            // A stand-in, so that no test goes near LocalAuthentication.
+            makeAuthenticationContext: { NSObject() }
         )
     }
 

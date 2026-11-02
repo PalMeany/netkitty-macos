@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import NetKitty
+@testable import NetKittyLogic
 
 /// SSH through the real FFI, driven through the app's own models.
 @MainActor
@@ -201,7 +201,7 @@ final class SshIntegrationTests: XCTestCase {
         let sshd = try PrivateSshd()
         let hostId = try addHost(port: sshd.port, username: NSUserName(), key: try importClientKey())
         let model = TerminalSessionModel(
-            hostId: hostId, hostLabel: "test", pool: app.pool, settings: app.terminalSettings
+            hostId: hostId, hostLabel: "test", pool: app.pool, screen: RecordingScreen()
         )
         let collected = OutputCollector()
         model.outputTap = { collected.append($0) }
@@ -215,18 +215,69 @@ final class SshIntegrationTests: XCTestCase {
         holderWatcher.cancel()
         XCTAssertEqual(model.phase, .running)
 
-        model.terminalView.send(txt: "echo round-$((40+2))-trip\r")
+        model.send(Array("echo round-$((40+2))-trip\r".utf8))
         await eventually("the command's output") { collected.text.contains("round-42-trip") }
 
-        // A real size change, through the view, as a window resize makes.
-        model.terminalView.resize(cols: 133, rows: 41)
+        // A real size change, as the view reports one during a window resize.
+        model.sizeChanged(cols: 133, rows: 41)
         try await Task.sleep(for: .milliseconds(150))
         collected.clear()
-        model.terminalView.send(txt: "stty size\r")
+        model.send(Array("stty size\r".utf8))
         await eventually("the new size") { collected.text.contains("41 133") }
 
-        model.terminalView.send(txt: "exit 7\r")
+        model.send(Array("exit 7\r".utf8))
         await eventually("the shell to end") { model.phase == .ended(exitStatus: 7) }
+        model.close()
+    }
+
+    func testCancellingATerminalWhileConnectingIsQuiet() async throws {
+        let silent = try SilentServer()
+        let hostId = try addHost(port: silent.port, username: "alice")
+        let model = TerminalSessionModel(
+            hostId: hostId, hostLabel: "test", pool: app.pool, screen: RecordingScreen()
+        )
+        let started = Task { await model.start() }
+        await eventually("the core to reach the server") { silent.hasClient }
+        model.cancelConnecting()
+        await started.value
+        XCTAssertEqual(model.phase, .ended(exitStatus: nil), "cancelling shows no error")
+        await eventually("the socket to really close") { silent.clientHungUp }
+        model.close()
+    }
+
+    func testLockingLeavesSessionsAndForwardsRunning() async throws {
+        let sshd = try PrivateSshd()
+        let echo = try EchoService()
+        let hostId = try addHost(port: sshd.port, username: NSUserName(), key: try importClientKey())
+        let model = TerminalSessionModel(
+            hostId: hostId, hostLabel: "test", pool: app.pool, screen: RecordingScreen()
+        )
+        let collected = OutputCollector()
+        model.outputTap = { collected.append($0) }
+        let responderTask = Task { @MainActor in
+            while model.connection == nil { try? await Task.sleep(for: .milliseconds(5)) }
+            let responder = Responder()
+            responder.watch(model.connection!)
+            responders.append(responder)
+        }
+        await model.start()
+        responderTask.cancel()
+        XCTAssertEqual(model.phase, .running)
+        let forward = try saveForward(hostId: hostId, kind: "local", bindPort: try freeLoopbackPort(), destPort: echo.port)
+        let port = try await start(forward)
+
+        app.lock()
+        XCTAssertEqual(app.phase, .locked)
+        XCTAssertTrue(app.vault.hosts.isEmpty, "nothing decrypted stays in memory")
+        XCTAssertEqual(model.phase, .running, "the shell stays up behind the cover")
+        XCTAssertEqual(try exchange(port: port, "while locked"), "while locked")
+        model.send(Array("echo locked-$((40+2))\r".utf8))
+        await eventually("output while locked") { collected.text.contains("locked-42") }
+
+        await app.unlock()
+        XCTAssertEqual(app.phase, .unlocked)
+        XCTAssertEqual(try exchange(port: port, "after unlocking"), "after unlocking")
+        app.forwards.stop(forward.itemId)
         model.close()
     }
 
@@ -234,7 +285,7 @@ final class SshIntegrationTests: XCTestCase {
         let sshd = try PrivateSshd()
         let hostId = try addHost(port: sshd.port, username: NSUserName(), key: try importClientKey())
         let model = TerminalSessionModel(
-            hostId: hostId, hostLabel: "test", pool: app.pool, settings: app.terminalSettings
+            hostId: hostId, hostLabel: "test", pool: app.pool, screen: RecordingScreen()
         )
         let collected = OutputCollector()
         model.outputTap = { collected.append($0) }
@@ -249,7 +300,7 @@ final class SshIntegrationTests: XCTestCase {
         XCTAssertEqual(model.phase, .running)
 
         // Kills this connection's own shell, and the sshd child along with it.
-        model.terminalView.send(txt: "kill -9 $PPID\r")
+        model.send(Array("kill -9 $PPID\r".utf8))
         await eventually(timeout: 25, "the drop to be noticed") {
             model.phase == .lost || model.phase == .ended(exitStatus: nil)
         }
@@ -260,7 +311,7 @@ final class SshIntegrationTests: XCTestCase {
         collected.clear()
         await model.start()
         XCTAssertEqual(model.phase, .running)
-        model.terminalView.send(txt: "echo back-$((1+1))\r")
+        model.send(Array("echo back-$((1+1))\r".utf8))
         await eventually("output after reconnecting") { collected.text.contains("back-2") }
         model.close()
     }
@@ -530,6 +581,13 @@ final class SshIntegrationTests: XCTestCase {
             return false
         }
     }
+}
+
+/// Stands in for the view. No test creates one.
+@MainActor
+final class RecordingScreen: TerminalScreen {
+    func show(bytes: [UInt8]) {}
+    func show(text: String) {}
 }
 
 final class OutputCollector: @unchecked Sendable {

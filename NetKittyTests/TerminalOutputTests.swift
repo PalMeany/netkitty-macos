@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-@testable import NetKitty
+@testable import NetKittyLogic
 
 final class TerminalOutputQueueTests: XCTestCase {
     func testKeepsOrderAcrossSplitChunks() {
