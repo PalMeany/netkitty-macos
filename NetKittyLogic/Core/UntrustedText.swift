@@ -8,10 +8,15 @@ enum UntrustedText {
         charactersIn: "\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}"
             + "\u{2028}\u{2029}"
     )
+    /// Persian words and emoji sequences need the zero-width joiners, and they can't reorder
+    /// a name. `CharacterSet.controlCharacters` has every format character, so these go back
+    /// out, which is what the core's `unsafeName` does too.
+    private static let joiners = CharacterSet(charactersIn: "\u{200C}\u{200D}")
 
     /// True for a character that changes how text reads without showing up itself.
     static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
-        CharacterSet.controlCharacters.contains(scalar) || bidiControls.contains(scalar)
+        if joiners.contains(scalar) { return false }
+        return CharacterSet.controlCharacters.contains(scalar) || bidiControls.contains(scalar)
     }
 
     /// For a name the user has to judge, such as a remote file name. Stripping would make a

@@ -128,6 +128,7 @@ final class SyncIntegrationTests: XCTestCase {
         let entry = try XCTUnwrap(loser.vault.conflicts.first)
         XCTAssertEqual(entry.itemId, hostId)
         XCTAssertEqual(entry.kind, "host")
+        XCTAssertEqual(entry.direction, .localLost, "the kept version is this device's own")
         let settled = try XCTUnwrap(loser.vault.host(hostId)?.label)
 
         try loser.vault.restoreConflict(entry.conflictId)
@@ -167,6 +168,7 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(second.vault.host(hostId)?.label, "newer edit")
         let entry = try XCTUnwrap(second.vault.conflicts.first)
         XCTAssertEqual(entry.itemId, hostId)
+        XCTAssertEqual(entry.direction, .remoteLost, "the kept version came from elsewhere")
 
         try second.vault.restoreConflict(entry.conflictId)
         XCTAssertEqual(
@@ -257,7 +259,9 @@ final class SyncIntegrationTests: XCTestCase {
 
     func testAnEndedSessionIsReportedByCode() async throws {
         let server = try TestEnvironment.serverUrl()
-        let device = try await makeDevice(server: server)
+        let secrets = MemorySecretStore()
+        let directory = testFolder("nk-")
+        let device = try await makeDevice(server: server, secrets: secrets, directory: directory)
         try await device.register(email: uniqueEmail(), password: strongPassword, security: .password)
         let core = try XCTUnwrap(device.core)
         let revoked = try await core.devices().first { $0.current }
@@ -271,9 +275,15 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertTrue(device.sync.sessionEnded)
         XCTAssertNotNil(device.sync.lastError)
 
-        // Sync Now again, with the tokens gone. This used to take the way out away.
+        // Sync Now again, with the tokens gone.
         await device.syncNow()
         XCTAssertTrue(device.sync.sessionEnded, "signing in or keeping the vault stays on offer")
+
+        // A restart forgets why there are no tokens, and the way out has to survive that.
+        let restarted = try await makeDevice(secrets: secrets, directory: directory)
+        XCTAssertEqual(restarted.phase, .locked)
+        await restarted.unlock()
+        XCTAssertTrue(restarted.sync.sessionEnded)
 
         try await device.detachFromServer()
         XCTAssertFalse(device.sync.sessionEnded)

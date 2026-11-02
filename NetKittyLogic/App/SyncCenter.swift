@@ -23,8 +23,8 @@ final class SyncCenter {
     /// The server asked this device to slow down. That is not a failure, and sync comes back
     /// by itself.
     private(set) var isPostponed = false
-    /// The server ended this device's session. Signing in may not be possible any more, if
-    /// the account is gone, so this is what offers a way out.
+    /// The server ended this device's session, and the last sync said so. Signing in may not
+    /// be possible any more, if the account is gone, so this is what offers a way out.
     private(set) var sessionEnded = false
     private(set) var lastSummary: SyncSummary?
     private(set) var integrityWarning: IntegrityWarning?
@@ -76,9 +76,7 @@ final class SyncCenter {
     func fail(code: String, message: String) {
         isSyncing = false
         isPostponed = false
-        // It stays until a sync works: what fails next, a network error or the "not signed
-        // in" that follows once the tokens are gone, doesn't make the way out go away.
-        if SyncFailure.endsSession(code) { sessionEnded = true }
+        sessionEnded = SyncFailure.endsSession(code)
         lastError = message
     }
 
@@ -131,7 +129,9 @@ final class SyncCenter {
 
 /// The `code` values of a failed sync that the app acts on.
 enum SyncFailure {
+    /// The core says this for as long as it runs, once the server ended the session.
     static let sessionExpired = "session_expired"
+    /// The same session after a restart: the core no longer knows why there are no tokens.
     static let notSignedIn = "not_signed_in"
 
     static func endsSession(_ code: String) -> Bool {

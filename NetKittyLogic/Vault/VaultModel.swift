@@ -244,3 +244,46 @@ final class VaultModel {
         return found
     }
 }
+
+/// Which side a conflict kept, in the words the conflict list uses. `restore` puts the kept
+/// version back over the current one, and `keep` forgets the kept one.
+extension ConflictDirection {
+    var summary: String {
+        switch self {
+        case .localLost:
+            "Your edit on this Mac lost to one from another device. That edit is current, and "
+                + "yours is kept here."
+        case .remoteLost:
+            "An edit from another device lost to yours. Your edit is current, and the other one "
+                + "is kept here."
+        }
+    }
+
+    var restoreTitle: String {
+        switch self {
+        case .localLost: "Restore My Edit"
+        case .remoteLost: "Use the Other Edit"
+        }
+    }
+
+    var restoreHelp: String {
+        switch self {
+        case .localLost: "Replace the current version with your edit from this Mac."
+        case .remoteLost: "Replace your edit with the one from the other device."
+        }
+    }
+
+    var keepTitle: String {
+        switch self {
+        case .localLost: "Keep the Other Edit"
+        case .remoteLost: "Keep My Edit"
+        }
+    }
+
+    var keepHelp: String {
+        switch self {
+        case .localLost: "Forget your edit from this Mac."
+        case .remoteLost: "Forget the edit from the other device."
+        }
+    }
+}

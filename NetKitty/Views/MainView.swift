@@ -245,7 +245,7 @@ struct SyncFooter: View {
             }
             if app.sync.sessionEnded {
                 HStack {
-                    Button("Sign In…") { app.credentialFlow = .signIn }
+                    Button("Sign In…") { app.present(.signIn) }
                     Button("Keep Vault…") { confirmDetach = true }
                         .help("For an account that no longer exists, or that you can’t sign in to.")
                 }
@@ -310,22 +310,29 @@ struct ConflictsView: View {
 
     var body: some View {
         List(app.vault.conflicts, id: \.conflictId) { entry in
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(verbatim: title(entry))
-                    Text(verbatim:
-                        "\(entry.kind), kept "
-                        + Date(timeIntervalSince1970: Double(entry.recordedAtMs) / 1000)
-                        .formatted(date: .abbreviated, time: .shortened)
-                    )
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: title(entry))
+                Text(verbatim:
+                    "\(entry.kind), kept "
+                    + Date(timeIntervalSince1970: Double(entry.recordedAtMs) / 1000)
+                    .formatted(date: .abbreviated, time: .shortened)
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                Text(verbatim: entry.direction.summary)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button(entry.direction.restoreTitle) {
+                        run { try app.vault.restoreConflict(entry.conflictId) }
+                    }
+                    .help(entry.direction.restoreHelp)
+                    Button(entry.direction.keepTitle) {
+                        run { try app.vault.dismissConflict(entry.conflictId) }
+                    }
+                    .help(entry.direction.keepHelp)
                 }
-                Spacer()
-                Button("Restore Kept Version") { run { try app.vault.restoreConflict(entry.conflictId) } }
-                    .help("Replace the current version with the one that lost.")
-                Button("Keep Current") { run { try app.vault.dismissConflict(entry.conflictId) } }
-                    .help("Forget the version that lost.")
             }
             .padding(.vertical, 2)
         }

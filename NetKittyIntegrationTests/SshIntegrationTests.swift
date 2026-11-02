@@ -490,6 +490,19 @@ final class SshIntegrationTests: XCTestCase {
 
         await model.delete([changed])
         XCTAssertFalse(model.entries.contains { $0.name == "renamed.bin" })
+
+        // Persian words and emoji sequences need the joiners, so this is an ordinary name.
+        let joined = "می\u{200C}خواهم.txt"
+        try Data("joined".utf8).write(to: work.appendingPathComponent(joined))
+        await model.navigate(to: work.path)
+        let entry = try XCTUnwrap(model.entries.first { $0.name == joined })
+        XCTAssertFalse(entry.unsafeName)
+        await model.download([entry], to: downloads)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(
+            try String(contentsOf: downloads.appendingPathComponent(joined), encoding: .utf8),
+            "joined"
+        )
         model.close()
     }
 

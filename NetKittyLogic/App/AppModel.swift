@@ -122,10 +122,11 @@ final class AppModel {
             let status = try core.status()
             self.status = status
             // Unlocked comes first: right after signing in on a new device there is no
-            // vault yet, until the first sync pulls it.
+            // vault yet, until the first sync brings or creates it. Locked before that, the
+            // account is still here, so unlocking is the way on and not signing in again.
             if status.unlocked {
                 phase = .unlocked
-            } else if status.hasVault {
+            } else if status.hasVault || status.signedIn {
                 phase = .locked
             } else {
                 phase = .welcome
@@ -136,6 +137,10 @@ final class AppModel {
     }
 
     var isLocked: Bool { phase != .unlocked }
+
+    /// Signed in on a new device, before the first sync. Items go into a vault, so nothing
+    /// can be saved yet, and a sync that doesn't finish leaves this state in place.
+    var awaitingFirstVault: Bool { phase == .unlocked && status?.hasVault == false }
 
     // MARK: Vault
 
@@ -231,6 +236,13 @@ final class AppModel {
     }
 
     // MARK: Account
+
+    /// Opens a flow, unless the one on screen holds a change. Its pending object may be all
+    /// that can still settle it, and replacing the flow would drop that with nobody deciding.
+    func present(_ flow: CredentialFlow) {
+        guard credentialFlow?.holdsPendingChange != true else { return }
+        credentialFlow = flow
+    }
 
     func signIn(email: String, password: String, secretKey: String?) async throws {
         guard let core else { return }

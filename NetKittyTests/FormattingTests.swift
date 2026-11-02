@@ -82,6 +82,15 @@ final class RemotePathTests: XCTestCase {
     }
 }
 
+final class ConflictWordingTests: XCTestCase {
+    func testEachDirectionSaysWhichSideWasKept() {
+        XCTAssertTrue(ConflictDirection.localLost.summary.contains("yours is kept"))
+        XCTAssertTrue(ConflictDirection.remoteLost.summary.contains("the other one is kept"))
+        XCTAssertEqual(ConflictDirection.localLost.restoreTitle, "Restore My Edit")
+        XCTAssertEqual(ConflictDirection.remoteLost.keepTitle, "Keep My Edit")
+    }
+}
+
 final class UntrustedTextTests: XCTestCase {
     func testStripsEscapesAndBidiOverrides() {
         let text = "\u{1B}[31mred\u{07} \u{202E}desrever\u{202C}\tkept\nlines"
@@ -136,6 +145,22 @@ final class ErrorDisplayTests: XCTestCase {
         XCTAssertFalse(CoreError.Ssh(reason: "x").isUserChoice)
     }
 
+    /// The core lets these through `unsafeName`, so nothing here may flag them either.
+    func testZeroWidthJoinersAreNotHidden() {
+        for name in ["می\u{200C}خواهم.txt", "👩\u{200D}💻.txt"] {
+            XCTAssertEqual(UntrustedText.visible(name), name)
+            XCTAssertEqual(RemotePath.safeLocalName(name), name)
+        }
+    }
+
+    func testOtherFormatCharactersStayHidden() {
+        for scalar: Unicode.Scalar in ["\u{200B}", "\u{200E}", "\u{2060}", "\u{FEFF}", "\u{E0041}"] {
+            let name = "a\(scalar)b"
+            XCTAssertTrue(UntrustedText.visible(name).contains("⟦U+"), name)
+            XCTAssertNil(RemotePath.safeLocalName(name), name)
+        }
+    }
+
     func testHiddenCharactersIncludeLineSeparators() {
         XCTAssertEqual(UntrustedText.visible("a\u{2028}b"), "a⟦U+2028⟧b")
         XCTAssertNil(RemotePath.safeLocalName("a\u{2029}b"))
@@ -186,21 +211,19 @@ final class SyncCenterTests: XCTestCase {
         XCTAssertFalse(center.isPostponed)
     }
 
-    func testAnEndedSessionOffersAWayOutUntilSyncWorksAgain() {
+    func testAnEndedSessionOffersAWayOutForAsLongAsSyncSaysSo() {
         let center = SyncCenter(defaults: defaults())
         center.fail(code: "network", message: "offline")
         XCTAssertFalse(center.sessionEnded)
         center.fail(code: SyncFailure.sessionExpired, message: "ended")
         XCTAssertTrue(center.sessionEnded)
 
-        // Once the tokens are gone, the next attempt fails differently.
-        center.fail(code: SyncFailure.notSignedIn, message: "not signed in")
-        XCTAssertTrue(center.sessionEnded)
-        center.fail(code: "network", message: "offline")
-        XCTAssertTrue(center.sessionEnded, "the way out must not disappear")
-
         center.record(summary())
         XCTAssertFalse(center.sessionEnded)
+
+        // After a restart, the same session reads differently.
+        center.fail(code: SyncFailure.notSignedIn, message: "not signed in")
+        XCTAssertTrue(center.sessionEnded)
     }
 
     func testThrownErrorsMapToTheSameCodes() {

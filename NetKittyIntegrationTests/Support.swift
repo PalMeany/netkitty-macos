@@ -31,9 +31,9 @@ func testFolder(_ prefix: String) -> URL {
 /// A device: its own database and secrets, pointed at the test server. Nothing is faked.
 @MainActor
 func makeDevice(
-    server: String? = nil, secrets: SecretStore = MemorySecretStore()
+    server: String? = nil, secrets: SecretStore = MemorySecretStore(),
+    directory: URL = testFolder("nk-")
 ) async throws -> AppModel {
-    let directory = testFolder("nk-")
     let app = AppModel(
         environment: AppEnvironment(
             dataDirectory: directory, secretStore: secrets, defaults: MemoryPreferences(),

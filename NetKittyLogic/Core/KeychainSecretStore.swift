@@ -50,7 +50,7 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
     private let backend: KeychainBackend
     private let allowsLoginKeychain: Bool
     private let makeAccessControl: @Sendable () -> SecAccessControl?
-    private let makeAuthenticationContext: @Sendable (_ mayPrompt: Bool) -> AnyObject
+    private let makeAuthenticationContext: @Sendable () -> AnyObject
     private let lock = NSLock()
     private var resolvedMode: Mode?
 
@@ -60,7 +60,7 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         allowsLoginKeychain: Bool = KeychainSecretStore.buildAllowsLoginKeychain,
         makeAccessControl: @escaping @Sendable () -> SecAccessControl? = KeychainSecretStore
             .userPresenceControl,
-        makeAuthenticationContext: @escaping @Sendable (Bool) -> AnyObject = KeychainSecretStore
+        makeAuthenticationContext: @escaping @Sendable () -> AnyObject = KeychainSecretStore
             .authenticationContext
     ) {
         self.service = service
@@ -70,11 +70,9 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         self.makeAuthenticationContext = makeAuthenticationContext
     }
 
-    /// With `mayPrompt` false, a read that would need the user fails instead of asking.
-    @Sendable static func authenticationContext(mayPrompt: Bool) -> AnyObject {
+    @Sendable static func authenticationContext() -> AnyObject {
         let context = LAContext()
         context.localizedReason = "unlock your NetKitty vault"
-        context.interactionNotAllowed = !mayPrompt
         return context
     }
 
@@ -146,13 +144,7 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         if mode == .dataProtection, Self.isGated(key) {
-            // `status()` reads the held secret key on the caller's thread, and the app calls
-            // it on the main thread all the time. A read there must never raise Touch ID: it
-            // would block the UI, on every refresh and before the user unlocked anything.
-            // It fails instead, and the core then answers from what it pinned at sign-in.
-            query[kSecUseAuthenticationContext as String] = makeAuthenticationContext(
-                !Thread.isMainThread
-            )
+            query[kSecUseAuthenticationContext as String] = makeAuthenticationContext()
         }
         let (status, data) = backend.copyData(query)
         switch status {
