@@ -237,7 +237,7 @@ private struct AccountSettings: View {
     /// Credential flows run over the main window, which holds their pending state.
     private func present(_ flow: CredentialFlow) {
         openWindow(id: "main")
-        app.credentialFlow = flow
+        app.present(flow)
     }
 
     private var accountSection: some View {

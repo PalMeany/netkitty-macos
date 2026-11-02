@@ -355,6 +355,25 @@ final class AccountRulesTests: XCTestCase {
         XCTAssertFalse(CredentialFlow.register(flow).holdsPendingChange)
     }
 
+    /// Settings is another window, so it can ask for a flow over one that is still open.
+    func testAFlowHoldingAChangeIsNotReplaced() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        let flow = RegisterFlow(app: app)
+        flow.email = "someone@example.com"
+        flow.newPassword = "correct horse battery staple 42"
+        flow.confirmPassword = flow.newPassword
+        flow.security = .password
+        app.present(.register(flow))
+        app.present(.signIn)
+        XCTAssertEqual(app.credentialFlow?.id, "signIn", "nothing to lose on the form")
+
+        app.present(.register(flow))
+        await flow.prepare()
+        app.present(.signIn)
+        XCTAssertEqual(app.credentialFlow?.id, "register")
+    }
+
     func testALockSortsEveryStep() {
         XCTAssertEqual(LockOutcome(nil), .untouched)
         XCTAssertEqual(LockOutcome(.checkBySigningIn), .untouched)

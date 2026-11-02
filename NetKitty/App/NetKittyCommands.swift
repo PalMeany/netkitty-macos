@@ -22,14 +22,14 @@ struct NetKittyCommands: Commands {
                 MainWindowRequests.shared.newHost = true
             }
             .keyboardShortcut("n")
-            .disabled(app.isLocked)
+            .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("New Group…") {
                 openWindow(id: "main")
                 MainWindowRequests.shared.newGroup = true
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
-            .disabled(app.isLocked)
+            .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("New Tab") { sessions.newTabLikeActive() }
                 .keyboardShortcut("t")

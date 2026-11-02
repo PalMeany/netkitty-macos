@@ -430,7 +430,7 @@ struct SignInSheet: View {
             dismiss()
         } catch CoreError.SecretKeyRequired {
             showSecretKey = true
-            error = "This account uses a secret key. Enter it to continue."
+            error = "This account uses a secret key. Enter the one you saved to continue."
         } catch CoreError.LocalVaultExists {
             vaultExists = true
         } catch CoreError.KdfChanged {
@@ -488,7 +488,7 @@ struct RegisterSteps: View {
         let leaving = flow.step
         // Dropping the flow drops its pending object, which undoes everything so far.
         app.credentialFlow = nil
-        if leaving == .verifyEmail {
+        if leaving == .verifyEmail || leaving == .enterSecretKey {
             Task { await flow.leaveVerification() }
         }
     }
@@ -502,12 +502,14 @@ struct RegisterSteps: View {
             case .details: details
             case .commit(let step):
                 CommitSteps(
-                    step: step, issued: flow.issued, saved: $flow.savedConfirmed, note: nil,
+                    step: step, issued: flow.issued, saved: $flow.savedConfirmed,
+                    note: flow.usesSecretKey ? RegisterFlow.secretKeyNote : nil,
                     confirm: "Finish", working: flow.isWorking, error: flow.error,
                     onCommit: { Task { await flow.commit() } }, onDiscard: dismiss,
                     onStopTrying: { flow.stopTrying() }
                 )
             case .verifyEmail: verifyEmail
+            case .enterSecretKey: enterSecretKey
             case .finished: FinishedStep(notice: flow.notice, onDone: dismiss)
             }
         }
@@ -586,9 +588,18 @@ struct RegisterSteps: View {
                 } header: {
                     Text("Confirm your email")
                 } footer: {
-                    Text("Enter the token from the email this server sent you.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(
+                            "Enter the token from the email this server sent you. If you opened "
+                                + "the link in it instead, close this and sign in."
+                        )
+                        if flow.usesSecretKey {
+                            Text(verbatim: RegisterFlow.verificationSecretKeyNote)
+                        }
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Section {
                     HStack {
@@ -611,12 +622,46 @@ struct RegisterSteps: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .frame(minHeight: 230)
+            .frame(minHeight: 270)
             SheetButtons(
                 confirm: "Confirm", enabled: !flow.verificationToken.isEmpty,
                 working: flow.isWorking, onCancel: { dismiss() }
             ) {
                 Task { await flow.verify() }
+            }
+        }
+    }
+
+    private var enterSecretKey: some View {
+        Group {
+            Form {
+                Section {
+                    SecureField(
+                        "Secret key", text: $flow.secretKey, prompt: Text(verbatim: "NK1-…")
+                    )
+                    .accessibilityIdentifier("secretKey")
+                } header: {
+                    Text("Your email is confirmed")
+                } footer: {
+                    Text(
+                        "Type the secret key you saved when you created the account. This is "
+                            + "your first sign-in, so this Mac doesn’t have it yet. It keeps the "
+                            + "key from here on."
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if flow.error != nil { FormError(message: flow.error) }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(minHeight: 200)
+            SheetButtons(
+                confirm: "Sign In", enabled: flow.canFinishWithSecretKey,
+                working: flow.isWorking, onCancel: { dismiss() }
+            ) {
+                Task { await flow.finishWithSecretKey() }
             }
         }
     }

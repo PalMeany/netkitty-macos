@@ -185,6 +185,15 @@ enum LockOutcome {
         "NetKitty locked before this could be confirmed, and it can’t send it again."
 }
 
+/// Why the core refused to prepare over an earlier change of the same kind. New secrets over a
+/// change that may have landed would leave the user holding the wrong ones.
+enum UndecidedChange {
+    static let message =
+        "An earlier change is still waiting for an answer from the server, and what you saved "
+        + "for it may be in force. Go back to it and try again, or stop trying and sign in with "
+        + "what you saved. Locking NetKitty also ends it."
+}
+
 /// The in-force notice for `CredentialsCommitted.secretStoreFailure`. The change happened,
 /// so this is not a failure of it.
 func secretStoreNotice(_ failure: String?) -> String? {
@@ -282,8 +291,19 @@ final class RegisterFlow: NewPasswordForm {
         case commit(CommitStep)
         /// The address has to be confirmed before this device can sign in.
         case verifyEmail
+        /// The address is confirmed, and this device was never given the key.
+        case enterSecretKey
         case finished
     }
+
+    /// Before the user saves what was issued: the key comes back into it.
+    static let secretKeyNote =
+        "If this server asks you to confirm your email, you’ll type the secret key here right "
+        + "after, so keep it at hand."
+    /// After the commit, while the address is waiting to be confirmed.
+    static let verificationSecretKeyNote =
+        "After this you’ll type the secret key you saved. NetKitty keeps nothing from a "
+        + "registration until the address is confirmed, so this Mac doesn’t have the key."
 
     var email = ""
     var newPassword = ""
@@ -293,6 +313,7 @@ final class RegisterFlow: NewPasswordForm {
     var inviteCode = ""
     var savedConfirmed = false
     var verificationToken = ""
+    var secretKey = ""
     private(set) var step: Step = .details
     private(set) var isWorking = false
     private(set) var issued: IssuedSecrets?
@@ -305,12 +326,17 @@ final class RegisterFlow: NewPasswordForm {
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private var pending: PendingRegistration?
     @ObservationIgnored private var tracker = CommitTracker()
+    /// A token works once, so signing in again must not spend it again.
+    @ObservationIgnored private var addressConfirmed = false
 
     init(app: AppModel) {
         self.app = app
     }
 
     var canSubmit: Bool { AccountEmail.isPlain(email) && security != nil && canSetPassword }
+
+    var usesSecretKey: Bool { security == .passwordAndSecretKey }
+    var canFinishWithSecretKey: Bool { isValidSecretKey(text: secretKey) }
 
     var commitStep: CommitStep? {
         if case .commit(let step) = step { return step }
@@ -334,6 +360,8 @@ final class RegisterFlow: NewPasswordForm {
             step = .commit(.saveCredentials)
         } catch CoreError.LocalVaultExists {
             needsVaultRemoval = true
+        } catch CoreError.CredentialChangeUnknown {
+            self.error = UndecidedChange.message
         } catch {
             self.error = error.displayMessage
         }
@@ -370,6 +398,9 @@ final class RegisterFlow: NewPasswordForm {
             issued = nil
             notice = secretStoreNotice(committed.secretStoreFailure)
             if committed.verificationPending {
+                // An address someone else holds gets the same answer, so a fresh device stays
+                // fresh, and the core stores nothing until the sign-in after verifying.
+                app.refresh()
                 step = .verifyEmail
             } else {
                 newPassword = ""
@@ -444,7 +475,11 @@ final class RegisterFlow: NewPasswordForm {
         defer { isWorking = false }
         error = nil
         do {
-            try await app.detachFromServer()
+            // Only a vault that was here already joined the account. A fresh device has
+            // nothing to leave behind.
+            if app.status?.signedIn == true {
+                try await app.detachFromServer()
+            }
             verificationToken = ""
             resendNotice = nil
             issued = nil
@@ -455,10 +490,12 @@ final class RegisterFlow: NewPasswordForm {
         }
     }
 
-    /// The user left the email step. The account exists, so the app moves on without it.
+    /// The user left the email step, or the key step after it. Signing in finishes this
+    /// later. Until then a fresh device has no vault, and goes back to the welcome screen.
     func leaveVerification() async {
         newPassword = ""
         confirmPassword = ""
+        secretKey = ""
         await app.didUnlock()
     }
 
@@ -467,24 +504,42 @@ final class RegisterFlow: NewPasswordForm {
         isWorking = true
         defer { isWorking = false }
         error = nil
-        do {
-            try await core.verifyEmail(token: verificationToken)
-        } catch {
-            self.error = error.displayMessage
-            return
+        if !addressConfirmed {
+            do {
+                try await core.verifyEmail(token: verificationToken)
+                addressConfirmed = true
+            } catch {
+                self.error = error.displayMessage
+                return
+            }
         }
+        if usesSecretKey {
+            step = .enterSecretKey
+        } else {
+            await signIn(secretKey: nil)
+        }
+    }
+
+    func finishWithSecretKey() async {
+        isWorking = true
+        defer { isWorking = false }
+        error = nil
+        await signIn(secretKey: secretKey)
+    }
+
+    /// The first sign-in. This is what stores the account on this Mac, and the first sync
+    /// after it is what brings the vault to a fresh device.
+    private func signIn(secretKey: String?) async {
         do {
             try await app.signIn(
-                email: AccountEmail.cleaned(email), password: newPassword, secretKey: nil
+                email: AccountEmail.cleaned(email), password: newPassword, secretKey: secretKey
             )
             newPassword = ""
             confirmPassword = ""
+            self.secretKey = ""
             step = .finished
         } catch CoreError.SecretKeyRequired {
-            // This Mac couldn't keep the key, so signing in has to ask for it.
-            newPassword = ""
-            confirmPassword = ""
-            app.credentialFlow = .confirmChange(needsSecretKey: true)
+            step = .enterSecretKey
         } catch {
             self.error = error.displayMessage
         }
@@ -551,6 +606,9 @@ final class ChangePasswordFlow: NewPasswordForm {
                 savedConfirmed = true
                 await commit()
             }
+        } catch CoreError.CredentialChangeUnknown {
+            isWorking = false
+            self.error = UndecidedChange.message
         } catch {
             isWorking = false
             self.error = error.displayMessage
@@ -665,6 +723,8 @@ final class RecoveryFlow: NewPasswordForm {
             step = .newPassword
         } catch CoreError.LocalVaultExists {
             needsVaultRemoval = true
+        } catch CoreError.CredentialChangeUnknown {
+            self.error = UndecidedChange.message
         } catch {
             self.error = error.displayMessage
         }

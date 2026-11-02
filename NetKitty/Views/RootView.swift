@@ -21,7 +21,11 @@ struct RootView: View {
             case .locked:
                 UnlockView()
             case .unlocked:
-                MainView()
+                if app.awaitingFirstVault {
+                    FirstVaultView()
+                } else {
+                    MainView()
+                }
             }
         }
         .frame(minWidth: 720, minHeight: 460)
@@ -41,6 +45,39 @@ struct RootView: View {
             case .changePassword(let flow): ChangePasswordSteps(flow: flow)
             }
         }
+    }
+}
+
+/// Signed in on a new device, before the first sync has brought the vault or made one. Live
+/// sync keeps trying, and this goes away by itself when one works.
+struct FirstVaultView: View {
+    @Environment(AppModel.self) private var app
+
+    private var needsSignIn: Bool { app.sync.sessionEnded || app.status?.signedIn == false }
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Setting up your vault", systemImage: "icloud.and.arrow.down")
+        } description: {
+            if let error = app.sync.lastError {
+                Text(verbatim: error)
+            } else if needsSignIn {
+                Text("Sign in to bring your vault to this Mac.")
+            } else if app.sync.isPostponed {
+                Text("The server is busy. NetKitty will try again shortly.")
+            } else {
+                Text("Your vault arrives with the first sync.")
+            }
+        } actions: {
+            if app.sync.isSyncing {
+                ProgressView().controlSize(.small)
+            } else if needsSignIn {
+                Button("Sign In…") { app.present(.signIn) }
+            } else {
+                Button("Try Again") { Task { await app.syncNow() } }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

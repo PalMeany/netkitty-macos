@@ -10,6 +10,8 @@ final class CredentialRulesTests: XCTestCase {
     private let register = "/v1/auth/register"
     private let changePassword = "/v1/auth/change-password"
     private let recoverComplete = "/v1/auth/recover/complete"
+    private let verifyEmail = "/v1/auth/verify-email"
+    private let vaults = "/v1/vaults"
     private let newPassword = "a different long passphrase 77"
 
     private func proxy() throws -> FaultyProxy {
@@ -324,6 +326,207 @@ final class CredentialRulesTests: XCTestCase {
         XCTAssertEqual(device.phase, .unlocked)
     }
 
+    /// Nothing is stored for an address nobody confirmed, so the key comes from the user, and
+    /// the vault from the first sync.
+    func testASecretKeyAccountAsksForTheKeyAfterVerifying() async throws {
+        let proxy = try proxy()
+        let device = try await makeDevice(server: proxy.url)
+        let flow = try await preparedRegistration(on: device, security: .passwordAndSecretKey)
+        let key = try XCTUnwrap(flow.issued?.secretKey)
+        proxy.arm(.accepted, on: register)
+        await flow.commit()
+        XCTAssertEqual(flow.step, .verifyEmail)
+        XCTAssertEqual(device.phase, .welcome)
+        XCTAssertEqual(device.status?.hasVault, false)
+        XCTAssertEqual(device.status?.signedIn, false)
+        XCTAssertNil(device.status?.email)
+
+        proxy.arm(.accepted, on: verifyEmail)
+        flow.verificationToken = "token"
+        await flow.verify()
+        XCTAssertEqual(flow.step, .enterSecretKey)
+        XCTAssertNil(flow.error)
+
+        flow.secretKey = "NK1-WRONG"
+        XCTAssertFalse(flow.canFinishWithSecretKey)
+        flow.secretKey = key
+        XCTAssertTrue(flow.canFinishWithSecretKey)
+        await flow.finishWithSecretKey()
+        XCTAssertNil(flow.error)
+        XCTAssertEqual(flow.step, .finished)
+        XCTAssertEqual(flow.newPassword, "")
+        XCTAssertEqual(flow.secretKey, "")
+        XCTAssertEqual(device.phase, .unlocked)
+        XCTAssertEqual(device.status?.hasVault, true, "the first sync made one")
+        XCTAssertFalse(device.awaitingFirstVault)
+    }
+
+    func testAPasswordAccountSignsInRightAfterVerifying() async throws {
+        let proxy = try proxy()
+        let device = try await makeDevice(server: proxy.url)
+        let flow = try await preparedRegistration(on: device)
+        proxy.arm(.accepted, on: register)
+        await flow.commit()
+
+        proxy.arm(.accepted, on: verifyEmail)
+        flow.verificationToken = "token"
+        proxy.arm(.loseTheRequest, on: "/v1/auth/prelogin")
+        await flow.verify()
+        XCTAssertNotNil(flow.error)
+        XCTAssertEqual(flow.step, .verifyEmail)
+
+        // The token went through, and the sign-in after it did not. No second token exists.
+        proxy.arm(.refuse(status: 400, code: "invalid_token"), on: verifyEmail)
+        await flow.verify()
+        XCTAssertNil(flow.error)
+        XCTAssertEqual(flow.step, .finished)
+        XCTAssertEqual(device.phase, .unlocked)
+    }
+
+    func testLeavingVerificationOnAFreshDeviceGoesBackToWelcome() async throws {
+        let proxy = try proxy()
+        let device = try await makeDevice(server: proxy.url)
+        let flow = try await preparedRegistration(on: device)
+        proxy.arm(.accepted, on: register)
+        await flow.commit()
+        await flow.leaveVerification()
+        XCTAssertEqual(device.phase, .welcome)
+        XCTAssertFalse(device.sync.sessionEnded)
+
+        try await device.signIn(email: flow.email, password: strongPassword, secretKey: nil)
+        XCTAssertEqual(device.phase, .unlocked)
+        XCTAssertEqual(device.status?.hasVault, true)
+    }
+
+    /// A vault that was here joins the account at once, so a different address has to leave
+    /// it behind. On a fresh device there is nothing to leave, and detaching would be refused.
+    func testADifferentAddressKeepsAVaultThatWasAlreadyHere() async throws {
+        let proxy = try proxy()
+        let device = try await makeDevice(server: proxy.url)
+        try await device.createLocalVault()
+        var host = HostRecord.draft()
+        host.label = "kept"
+        host.address = "192.0.2.1"
+        try device.vault.save(host)
+
+        let flow = try await preparedRegistration(on: device)
+        proxy.arm(.accepted, on: register)
+        await flow.commit()
+        XCTAssertEqual(flow.step, .verifyEmail)
+        XCTAssertEqual(device.status?.signedIn, true)
+
+        await flow.useDifferentAddress()
+        XCTAssertNil(flow.error)
+        XCTAssertEqual(flow.step, .details)
+        XCTAssertEqual(device.status?.signedIn, false)
+        XCTAssertEqual(device.vault.hosts.first?.label, "kept")
+    }
+
+    // MARK: A vault that hasn't arrived
+
+    private func accountWithNoVault(through proxy: FaultyProxy) async throws -> String {
+        let email = uniqueEmail()
+        let device = try await makeDevice(server: proxy.url)
+        let flow = RegisterFlow(app: device)
+        flow.email = email
+        flow.newPassword = strongPassword
+        flow.confirmPassword = strongPassword
+        flow.security = .password
+        await flow.prepare()
+        flow.savedConfirmed = true
+        proxy.arm(.accepted, on: register)
+        await flow.commit()
+        return email
+    }
+
+    func testAFirstSyncThatFailsLeavesAScreenThatDoesNotNeedAVault() async throws {
+        let proxy = try proxy()
+        let email = try await accountWithNoVault(through: proxy)
+        let device = try await makeDevice(server: proxy.url)
+        proxy.arm(.refuse(status: 503, code: "unavailable"), on: vaults, count: 1000)
+        try await device.signIn(email: email, password: strongPassword, secretKey: nil)
+        XCTAssertEqual(device.phase, .unlocked)
+        XCTAssertTrue(device.awaitingFirstVault)
+        XCTAssertNotNil(device.sync.lastError)
+
+        device.lock()
+        XCTAssertEqual(device.phase, .locked, "the account is here, so this isn't a first run")
+        await device.unlock()
+        XCTAssertTrue(device.awaitingFirstVault)
+
+        proxy.disarm()
+        await device.syncNow()
+        XCTAssertFalse(device.awaitingFirstVault)
+        XCTAssertEqual(device.status?.hasVault, true)
+    }
+
+    // MARK: An undecided change blocks a new one of its kind
+
+    func testANewRegistrationWaitsForAnUndecidedOne() async throws {
+        let proxy = try proxy()
+        let device = try await makeDevice(server: proxy.url)
+        let undecided = try await preparedRegistration(on: device)
+        proxy.arm(.loseTheAnswer, on: register)
+        await undecided.commit()
+        XCTAssertEqual(undecided.step, .commit(.retryCommit))
+
+        let second = RegisterFlow(app: device)
+        second.email = uniqueEmail()
+        second.newPassword = strongPassword
+        second.confirmPassword = strongPassword
+        second.security = .password
+        await second.prepare()
+        XCTAssertEqual(second.error, UndecidedChange.message)
+        XCTAssertEqual(second.step, .details)
+
+        undecided.stopTrying()
+        await second.prepare()
+        XCTAssertNil(second.error)
+        XCTAssertEqual(second.step, .commit(.saveCredentials))
+    }
+
+    func testANewPasswordChangeWaitsForAnUndecidedOne() async throws {
+        let proxy = try proxy()
+        let device = try await makeDevice(server: proxy.url)
+        try await device.register(email: uniqueEmail(), password: strongPassword, security: .password)
+        let undecided = try await preparedPasswordChange(on: device)
+        device.credentialFlow = .changePassword(undecided)
+        proxy.arm(.loseTheAnswer, on: changePassword)
+        await undecided.commit()
+        XCTAssertEqual(undecided.step, .commit(.retryCommit))
+
+        let second = ChangePasswordFlow(app: device)
+        second.currentPassword = strongPassword
+        second.newPassword = newPassword
+        second.confirmPassword = newPassword
+        second.security = .password
+        await second.prepare()
+        XCTAssertEqual(second.error, UndecidedChange.message)
+
+        device.lock()
+        XCTAssertEqual(undecided.step, .commit(.checkBySigningIn), "a lock ends it")
+    }
+
+    func testANewRecoveryWaitsForAnUndecidedOne() async throws {
+        let proxy = try proxy()
+        let original = try await makeDevice(server: proxy.url)
+        let email = uniqueEmail()
+        let issued = try await original.register(email: email, password: strongPassword, security: .password)
+        let code = try XCTUnwrap(issued.recoveryCode)
+        let device = try await makeDevice(server: proxy.url)
+        let undecided = try await recovery(of: email, code: code, on: device)
+        proxy.arm(.loseTheAnswer, on: recoverComplete)
+        await undecided.commit()
+        XCTAssertEqual(undecided.step, .commit(.retryCommit))
+
+        let second = RecoveryFlow(app: device)
+        second.email = email
+        second.recoveryCode = code
+        await second.begin()
+        XCTAssertEqual(second.error, UndecidedChange.message)
+        XCTAssertEqual(second.step, .code)
+    }
+
     // MARK: Rule 5: a local store failure is not a failure of the change
 
     func testAStoreFailureAfterTheCommitIsANoticeNotAFailure() async throws {
@@ -398,7 +601,7 @@ final class FaultyProxy: @unchecked Sendable {
         case loseTheAnswer
         /// The connection drops before the server sees anything.
         case loseTheRequest
-        /// The 202 of a server with email verification on.
+        /// The server does the work, and the device gets the 202 of one with verification on.
         case accepted
         case rateLimit(retryAfter: Int)
         case refuse(status: Int, code: String)
@@ -454,6 +657,10 @@ final class FaultyProxy: @unchecked Sendable {
 
     var isArmed: Bool { lock.withLock { !armed.isEmpty } }
 
+    func disarm() {
+        lock.withLock { armed.removeAll() }
+    }
+
     private func take(for path: String) -> Fault? {
         lock.withLock {
             guard let index = armed.firstIndex(where: { path.hasPrefix($0.path) }) else {
@@ -482,6 +689,7 @@ final class FaultyProxy: @unchecked Sendable {
         case .loseTheRequest:
             break
         case .accepted:
+            _ = forward(request)
             sendAll(
                 client,
                 Array("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
