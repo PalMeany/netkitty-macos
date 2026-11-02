@@ -62,6 +62,8 @@ extension Error {
         case .SecretKeyRequired: return "This account needs its secret key."
         case .WrongCredentials: return "The email, password or secret key is wrong."
         case .WrongRecoveryCode: return "That recovery code is wrong."
+        case .CredentialChangeUnknown:
+            return "NetKitty couldn’t confirm whether the server made the change."
         case .WeakPassword(let reason): return "That password is too weak: \(reason)."
         case .KdfRejected(let reason):
             return "The server offered unsafe key derivation settings, so NetKitty stopped. "

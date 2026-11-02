@@ -4,6 +4,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        @Bindable var app = app
         Group {
             switch app.phase {
             case .launching:
@@ -24,6 +25,20 @@ struct RootView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 460)
+        .sheet(
+            item: Binding(
+                // Hidden while locked, and back after unlocking, with its pending object.
+                get: { app.phase == .locked ? nil : app.credentialFlow },
+                set: { if $0 == nil, app.phase != .locked { app.credentialFlow = nil } }
+            )
+        ) { flow in
+            switch flow {
+            case .signIn: SignInSheet()
+            case .register(let flow): RegisterSteps(flow: flow)
+            case .recover(let flow): RecoverSteps(flow: flow)
+            case .changePassword(let flow): ChangePasswordSteps(flow: flow)
+            }
+        }
     }
 }
 

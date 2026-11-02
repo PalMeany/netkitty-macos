@@ -111,15 +111,18 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertNil(first.sync.lastError)
         XCTAssertNil(second.sync.lastError)
 
+        // Live sync may be the one that meets the conflict, and it reloads a moment later.
+        await eventually("one device to keep the losing version") {
+            !first.vault.conflicts.isEmpty || !second.vault.conflicts.isEmpty
+        }
+        await eventually("both devices to settle on one version") {
+            first.vault.host(hostId)?.label == second.vault.host(hostId)?.label
+        }
         let losers = [first, second].filter { !$0.vault.conflicts.isEmpty }
-        let loser = try XCTUnwrap(losers.first, "one device must keep the losing version")
+        let loser = try XCTUnwrap(losers.first)
         let entry = try XCTUnwrap(loser.vault.conflicts.first)
         XCTAssertEqual(entry.itemId, hostId)
         XCTAssertEqual(entry.kind, "host")
-        XCTAssertEqual(
-            first.vault.host(hostId)?.label, second.vault.host(hostId)?.label,
-            "both devices settle on one version"
-        )
         let settled = try XCTUnwrap(loser.vault.host(hostId)?.label)
 
         try loser.vault.restoreConflict(entry.conflictId)
@@ -238,12 +241,24 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertTrue(flow.canSubmit)
 
         await flow.prepare()
-        XCTAssertEqual(flow.step, .saveCredentials)
+        XCTAssertEqual(flow.step, .commit(.saveCredentials))
         XCTAssertNotNil(flow.issued?.recoveryCode)
         XCTAssertEqual(device.phase, .welcome, "the app does not move on behind the sheet")
+        XCTAssertTrue(CredentialFlow.register(flow).holdsPendingChange, "quitting would warn")
+
+        // Nothing has reached the server, so signing in can't work yet.
+        let other = try await makeDevice(server: try TestEnvironment.serverUrl())
+        do {
+            try await other.signIn(email: flow.email, password: strongPassword, secretKey: nil)
+            XCTFail("prepare must send nothing")
+        } catch CoreError.WrongCredentials {
+        } catch CoreError.SecretKeyRequired {
+            // Also fine. An unknown email gets a stable made-up hint, so that accounts
+            // can't be enumerated, and that hint may say a secret key is needed.
+        }
 
         await flow.commit()
-        XCTAssertEqual(flow.step, .saveCredentials, "it must not finish before the user confirms")
+        XCTAssertEqual(flow.step, .commit(.saveCredentials), "it must wait for the user to confirm")
         flow.savedConfirmed = true
         await flow.commit()
         XCTAssertEqual(flow.step, .finished)
@@ -251,6 +266,53 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(flow.newPassword, "", "the password is not kept")
         XCTAssertEqual(device.phase, .unlocked)
         XCTAssertNil(device.sync.lastError, "registering is followed by a sync")
+    }
+
+    func testAPasswordChangeNeedsConfirmationBeforeItTakesEffect() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let device = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        try await device.register(email: email, password: strongPassword, security: .password)
+
+        let flow = ChangePasswordFlow(app: device)
+        flow.currentPassword = strongPassword
+        flow.newPassword = "a different long passphrase 88"
+        flow.confirmPassword = flow.newPassword
+        let newPassword = flow.newPassword
+        flow.security = .passwordAndSecretKey
+        await flow.prepare()
+        XCTAssertEqual(flow.step, .commit(.saveCredentials))
+        let secretKey = try XCTUnwrap(flow.issued?.secretKey)
+
+        let early = try await makeDevice(server: server)
+        try await early.signIn(email: email, password: strongPassword, secretKey: nil)
+
+        flow.savedConfirmed = true
+        await flow.commit()
+        XCTAssertEqual(flow.step, .finished)
+
+        let late = try await makeDevice(server: server)
+        try await late.signIn(email: email, password: newPassword, secretKey: secretKey)
+        XCTAssertEqual(late.phase, .unlocked)
+    }
+
+    func testRecoveryRefusesUpFrontOnAnotherAccountsVault() async throws {
+        let server = try TestEnvironment.serverUrl()
+        let owner = try await makeDevice(server: server)
+        let email = uniqueEmail()
+        let issued = try await owner.register(email: email, password: strongPassword, security: .password)
+
+        let device = try await makeDevice(server: server)
+        try await device.createLocalVault()
+        let flow = RecoveryFlow(app: device)
+        flow.email = email
+        flow.recoveryCode = try XCTUnwrap(issued.recoveryCode)
+        await flow.begin()
+        XCTAssertTrue(flow.needsVaultRemoval, "a local vault is refused before anything is sent")
+        XCTAssertEqual(flow.step, .code)
+        flow.recoveryCode = try XCTUnwrap(issued.recoveryCode)
+        await flow.removeVaultAndBegin()
+        XCTAssertEqual(flow.step, .newPassword)
     }
 
     func testRecoveryWalksTheScreensInOrder() async throws {
@@ -275,11 +337,11 @@ final class SyncIntegrationTests: XCTestCase {
         flow.newPassword = "a brand new passphrase 123"
         flow.confirmPassword = flow.newPassword
         await flow.prepare()
-        XCTAssertEqual(flow.step, .saveCredentials)
+        XCTAssertEqual(flow.step, .commit(.saveCredentials))
         XCTAssertTrue(isValidRecoveryCode(text: try XCTUnwrap(flow.issued?.recoveryCode)))
 
         await flow.commit()
-        XCTAssertEqual(flow.step, .saveCredentials, "it must not finish before the user confirms")
+        XCTAssertEqual(flow.step, .commit(.saveCredentials), "it must wait for the user to confirm")
         flow.savedConfirmed = true
         await flow.commit()
         XCTAssertEqual(flow.step, .finished)

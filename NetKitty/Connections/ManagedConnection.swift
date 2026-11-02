@@ -43,9 +43,9 @@ final class ManagedConnection: Identifiable {
 
     @ObservationIgnored private let core: NetKittyCore
     @ObservationIgnored private var holders: Set<UUID> = []
-    /// Bumped by `cancel`, so that a call the user walked away from can be recognised when
-    /// it finally returns. This goes away when the core takes a `CancelHandle`.
-    @ObservationIgnored private var attempt = 0
+    /// Cancels the attempt in progress. The core closes the socket and interrupts anything
+    /// waiting on the user, so even a server that has gone silent can't hold this up.
+    @ObservationIgnored private var cancelHandle: CancelHandle?
     @ObservationIgnored private var hostKeyReply: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var authReply: CheckedContinuation<AuthPromptResponse, Never>?
     @ObservationIgnored private var waiters: [CheckedContinuation<SshConnection?, Never>] = []
@@ -85,33 +85,36 @@ final class ManagedConnection: Identifiable {
     /// Starts connecting if needed. Everyone waiting shares the one attempt.
     func connect() {
         guard isIdleForReconnect else { return }
-        attempt += 1
-        let current = attempt
+        let cancel = CancelHandle()
+        cancelHandle = cancel
         state = .connecting
         let bridge = ConnectionBridge(owner: self)
         Task { [core, hostId] in
             do {
                 let ssh = try await core.connectHost(
-                    hostId: hostId, verifier: bridge, prompter: bridge
+                    hostId: hostId, verifier: bridge, prompter: bridge, cancel: cancel
                 )
-                self.finish(current, connected: ssh)
+                self.finish(connected: ssh)
             } catch {
-                self.finish(current, failed: error)
+                self.finish(failed: error)
             }
         }
     }
 
-    /// Stops the attempt as far as the user can tell, right away.
+    /// Stops the attempt. `connectHost` then returns `CoreError.Cancelled`, and that is
+    /// what moves the state on. It does nothing once the connection is up.
     func cancel() {
         guard state == .connecting else { return }
-        attempt += 1
+        cancelHandle?.cancel()
         answerOpenPrompts()
-        state = .idle
-        resolveWaiters(nil)
     }
 
-    private func finish(_ finished: Int, connected ssh: SshConnection) {
-        guard finished == attempt else {
+    private func finish(connected ssh: SshConnection) {
+        cancelHandle = nil
+        // Everyone may have left while this was finishing.
+        guard !holders.isEmpty else {
+            state = .idle
+            resolveWaiters(nil)
             Task { try? await ssh.close() }
             return
         }
@@ -121,8 +124,8 @@ final class ManagedConnection: Identifiable {
         watch(ssh)
     }
 
-    private func finish(_ finished: Int, failed error: Error) {
-        guard finished == attempt else { return }
+    private func finish(failed error: Error) {
+        cancelHandle = nil
         answerOpenPrompts()
         switch error {
         case CoreError.HostKeyChanged(let host, let port, let trusted, let presented):
@@ -188,8 +191,11 @@ final class ManagedConnection: Identifiable {
 
     // MARK: Prompts
 
+    // The cancelled checks close a race. The bridge's cancellation handler answers an open
+    // prompt, so a prompt raised after it ran would otherwise wait forever and leak.
+
     fileprivate func askHostKey(_ key: PresentedHostKey) async -> Bool {
-        guard state == .connecting else { return false }
+        guard state == .connecting, !Task.isCancelled else { return false }
         return await withCheckedContinuation { continuation in
             hostKeyReply = continuation
             prompt = .newHostKey(key)
@@ -197,7 +203,7 @@ final class ManagedConnection: Identifiable {
     }
 
     fileprivate func askAuth(_ request: AuthPromptRequest) async -> AuthPromptResponse {
-        guard state == .connecting else { return .cancelled }
+        guard state == .connecting, !Task.isCancelled else { return .cancelled }
         return await withCheckedContinuation { continuation in
             authReply = continuation
             prompt = .auth(request)
@@ -216,7 +222,7 @@ final class ManagedConnection: Identifiable {
         authReply = nil
     }
 
-    private func answerOpenPrompts() {
+    fileprivate func answerOpenPrompts() {
         answerHostKey(trust: false)
         answerAuth(.cancelled)
     }
@@ -230,7 +236,9 @@ final class ManagedConnection: Identifiable {
     }
 }
 
-/// The async foreign traits for one attempt. They are called on a core thread.
+/// The async foreign traits for one attempt. They are called on a core thread. Cancelling
+/// cancels the Swift task behind them, and a parked continuation doesn't notice that by
+/// itself, so each one has a handler that answers it.
 private final class ConnectionBridge: HostKeyVerifier, AuthPrompter, @unchecked Sendable {
     private weak var owner: ManagedConnection?
 
@@ -241,12 +249,20 @@ private final class ConnectionBridge: HostKeyVerifier, AuthPrompter, @unchecked 
 
     func confirmNewHost(key: PresentedHostKey) async -> Bool {
         guard let owner = await owner else { return false }
-        return await owner.askHostKey(key)
+        return await withTaskCancellationHandler {
+            await owner.askHostKey(key)
+        } onCancel: {
+            Task { @MainActor in owner.answerOpenPrompts() }
+        }
     }
 
     func prompt(request: AuthPromptRequest) async -> AuthPromptResponse {
         guard let owner = await owner else { return .cancelled }
-        return await owner.askAuth(request)
+        return await withTaskCancellationHandler {
+            await owner.askAuth(request)
+        } onCancel: {
+            Task { @MainActor in owner.answerOpenPrompts() }
+        }
     }
 }
 

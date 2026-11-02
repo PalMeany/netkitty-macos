@@ -123,6 +123,7 @@ struct IdentityEditor: View {
                             Text(verbatim: key.label).tag(String?.some(key.itemId))
                         }
                     }
+                    .accessibilityIdentifier("identityKey")
                 } footer: {
                     Text("Anything you leave out, NetKitty asks for when connecting.")
                         .font(.callout)
@@ -301,6 +302,7 @@ struct ImportKeySheet: View {
             Form {
                 Section {
                     TextField("Name", text: $label)
+                        .accessibilityIdentifier("keyLabel")
                     SecureField("Passphrase", text: $passphrase, prompt: Text("If it has one"))
                 }
                 Section {
@@ -308,6 +310,7 @@ struct ImportKeySheet: View {
                         .font(.system(.footnote, design: .monospaced))
                         .frame(height: 120)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("keyText")
                     Button("Choose File…") { choosingFile = true }
                     if let facts {
                         Text(verbatim: "\(facts.algorithm)  \(facts.fingerprintSha256)")

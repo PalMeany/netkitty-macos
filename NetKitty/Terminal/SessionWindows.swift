@@ -50,6 +50,9 @@ final class SessionManager {
         let model = TerminalSessionModel(
             hostId: hostId, hostLabel: host.label, pool: app.pool, settings: app.terminalSettings
         )
+        #if DEBUG
+            attachOutputLog(to: model)
+        #endif
         open(.terminal(model), newWindow: newWindow)
         Task { await model.start() }
     }
@@ -60,6 +63,21 @@ final class SessionManager {
         open(.files(model), newWindow: newWindow)
         Task { await model.start() }
     }
+
+    #if DEBUG
+        /// Lets a UI test read what reached the terminal, which a custom view doesn't expose
+        /// to accessibility. Scripted runs only, and it does not exist in a Release build.
+        private func attachOutputLog(to model: TerminalSessionModel) {
+            guard let path = ProcessInfo.processInfo.environment["NETKITTY_TERMINAL_LOG"]
+            else { return }
+            FileManager.default.createFile(atPath: path, contents: nil)
+            guard let handle = FileHandle(forWritingAtPath: path) else { return }
+            model.outputTap = { bytes in
+                try? handle.seekToEnd()
+                try? handle.write(contentsOf: Data(bytes))
+            }
+        }
+    #endif
 
     private func open(_ content: SessionContent, newWindow: Bool) {
         let controller = SessionWindowController(content: content, app: app, manager: self)

@@ -46,7 +46,7 @@ extension AppModel {
     /// Registers through the same flow the screens drive.
     @discardableResult
     func register(
-        email: String, password: String, security: AccountSecurity, inviteCode: String? = nil
+        email: String, password: String, security: AccountSecurity
     ) async throws -> IssuedSecrets {
         let flow = RegisterFlow(app: self)
         flow.email = email
@@ -75,7 +75,7 @@ extension AppModel {
         await flow.prepare()
         if let error = flow.error { throw CoreError.Internal(reason: error) }
         let issued = flow.issued
-        if flow.step == .saveCredentials {
+        if flow.commitStep == .saveCredentials {
             flow.savedConfirmed = true
             await flow.commit()
         }
@@ -245,6 +245,50 @@ func canConnect(port: UInt16) -> Bool {
     let length = socklen_t(MemoryLayout<sockaddr_in>.size)
     return withUnsafePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, length) == 0 }
+    }
+}
+
+/// Accepts one connection and never says a word, and reports when the client goes away.
+/// A test polls these, because blocking the main actor would stop the connect itself.
+final class SilentServer: @unchecked Sendable {
+    let port: UInt16
+    private let listener: Int32
+    private let lock = NSLock()
+    private var accepted = false
+    private var closed = false
+
+    init() throws {
+        let listening = socket(AF_INET, SOCK_STREAM, 0)
+        var address = loopback(port: 0)
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listening, $0, length) }
+        }
+        listen(listening, 8)
+        _ = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(listening, $0, &length)
+            }
+        }
+        listener = listening
+        port = UInt16(bigEndian: address.sin_port)
+        Thread.detachNewThread { [self] in
+            let client = accept(listening, nil, nil)
+            guard client >= 0 else { return }
+            lock.withLock { accepted = true }
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            // The client's banner arrives, and then EOF once it really hangs up.
+            while read(client, &buffer, buffer.count) > 0 {}
+            close(client)
+            lock.withLock { closed = true }
+        }
+    }
+
+    var hasClient: Bool { lock.withLock { accepted } }
+    var clientHungUp: Bool { lock.withLock { closed } }
+
+    deinit {
+        close(listener)
     }
 }
 

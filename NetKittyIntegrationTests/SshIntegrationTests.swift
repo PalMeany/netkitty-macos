@@ -123,34 +123,76 @@ final class SshIntegrationTests: XCTestCase {
         XCTAssertTrue(message.contains("identity"), message)
     }
 
-    /// A server that accepts the connection and then says nothing. The UI has to get out
-    /// at once. Only the core's cancel can release the socket: see ManagedConnection.
-    func testCancelReturnsImmediatelyFromASilentServer() async throws {
-        let listener = socket(AF_INET, SOCK_STREAM, 0)
-        defer { close(listener) }
-        var address = loopback(port: 0)
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        _ = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(listener, $0, length) }
-        }
-        listen(listener, 8)
-        _ = withUnsafeMutablePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(listener, $0, &length) }
-        }
-        let hostId = try addHost(port: UInt16(bigEndian: address.sin_port), username: "alice")
-
+    /// A server that accepts the connection and then says nothing. Cancelling has to end
+    /// the attempt in the core, and close the socket, rather than only hide it.
+    func testCancelReallyStopsASilentServer() async throws {
+        let silent = try SilentServer()
+        let hostId = try addHost(port: silent.port, username: "alice")
         let connection = try XCTUnwrap(app.pool.acquire(hostId: hostId, holder: UUID()))
         connection.connect()
         XCTAssertEqual(connection.state, .connecting)
-        try await Task.sleep(for: .milliseconds(200))
+        await eventually("the core to reach the server") { silent.hasClient }
 
         let started = Date()
         let waiter = Task { await connection.waitForConnection() }
         connection.cancel()
         let result = await waiter.value
         XCTAssertNil(result)
-        XCTAssertEqual(connection.state, .idle)
+        XCTAssertEqual(connection.state, .idle, "cancelling shows no error")
         XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        await eventually("the socket to really close") { silent.clientHungUp }
+    }
+
+    func testCancelInterruptsAnOpenAuthPrompt() async throws {
+        let hostId = try addHost(port: try fixturePort(), username: "alice")
+        let connection = try XCTUnwrap(app.pool.acquire(hostId: hostId, holder: UUID()))
+        connection.connect()
+        await eventually("the host key prompt") { connection.prompt != nil }
+        connection.answerHostKey(trust: true)
+        await eventually("the auth prompt") {
+            if case .auth = connection.prompt { return true }
+            return false
+        }
+        let waiter = Task { await connection.waitForConnection() }
+        connection.cancel()
+        let result = await waiter.value
+        XCTAssertNil(result)
+        XCTAssertEqual(connection.state, .idle)
+        XCTAssertNil(connection.prompt, "no sheet may be left behind")
+    }
+
+    func testCancelInterruptsAnOpenHostKeyPrompt() async throws {
+        let hostId = try addHost(port: try fixturePort(), username: "alice")
+        let connection = try XCTUnwrap(app.pool.acquire(hostId: hostId, holder: UUID()))
+        connection.connect()
+        await eventually("the host key prompt") { connection.prompt != nil }
+        let waiter = Task { await connection.waitForConnection() }
+        connection.cancel()
+        let result = await waiter.value
+        XCTAssertNil(result)
+        XCTAssertEqual(connection.state, .idle)
+        XCTAssertNil(connection.prompt)
+        try app.vault.reload()
+        XCTAssertTrue(app.vault.knownHosts.isEmpty, "a cancelled prompt trusts nothing")
+    }
+
+    func testAFreshAttemptWorksAfterACancel() async throws {
+        let hostId = try addHost(port: try fixturePort(), username: "alice")
+        let holder = UUID()
+        let connection = try XCTUnwrap(app.pool.acquire(hostId: hostId, holder: holder))
+        connection.connect()
+        await eventually("the host key prompt") { connection.prompt != nil }
+        let waiter = Task { await connection.waitForConnection() }
+        connection.cancel()
+        _ = await waiter.value
+
+        let responder = Responder(answers: [.values(["fixture-password"]), .values(["123"])])
+        responder.watch(connection)
+        responders.append(responder)
+        connection.connect()
+        _ = await connection.waitForConnection()
+        XCTAssertEqual(connection.state, .connected)
+        app.pool.release(hostId: hostId, holder: holder)
     }
 
     // MARK: Against a real OpenSSH server
@@ -450,7 +492,8 @@ final class SshIntegrationTests: XCTestCase {
         let localPort = try await start(local)
         XCTAssertEqual(try exchange(port: localPort, "through local"), "through local")
 
-        // Saved after the connection is up, on the same shared connection.
+        // Saved after the connection is up, on the same shared connection: the core has to
+        // read the vault when this is called, not when it connected.
         let dynamic = try saveForward(hostId: hostId, kind: "dynamic", bindPort: try freeLoopbackPort(), destPort: nil)
         let dynamicPort = try await start(dynamic)
         XCTAssertEqual(

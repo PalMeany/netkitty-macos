@@ -63,46 +63,36 @@ final class ServerForm {
     }
 }
 
-/// Every call that issues credentials, in one place. Register, recovery and a change of
-/// password all run the same way: prepare, show what was issued, have the user confirm they
-/// saved it, then commit, so that nobody ends up with an account whose credentials they
-/// never saw.
-///
-/// Today's core commits inside `prepare`. The flows and screens below already run in the
-/// order the two-phase core needs, so moving to it only changes this type.
-struct CredentialCalls {
-    let core: NetKittyCore
+/// What to do after a `complete…` call fails. Pending objects hold the exact bytes for the
+/// server, so whether the same object may be sent again is the whole question.
+enum CommitFailure: Equatable {
+    /// The outcome is unknown, or the server is busy. Send the same object again, and never
+    /// prepare a new one: that would throw away the credentials the user just saved.
+    case retry
+    /// It may have landed, and sending it again can't tell. Only signing in with the saved
+    /// credentials can.
+    case signInToCheck
+    /// Nothing changed, so what the user saved is no use.
+    case startOver(String)
 
-    func prepareRegistration(
-        email: String, password: String, security: AccountSecurity, inviteCode: String?
-    ) async throws -> IssuedCredentials {
-        try await core.register(
-            email: email, password: password, security: security, inviteCode: inviteCode
-        )
+    init(_ error: Error) {
+        switch error {
+        case CoreError.CredentialChangeUnknown(let mayRetry):
+            self = mayRetry ? .retry : .signInToCheck
+        case CoreError.Server(429, _, _, _):
+            self = .retry
+        default:
+            self = .startOver(error.displayMessage)
+        }
     }
+}
 
-    func commitRegistration() async throws {}
-
-    func prepareRecovery(
-        _ recovery: PendingRecovery, newPassword: String, security: AccountSecurity
-    ) async throws -> IssuedCredentials {
-        try await core.completeRecovery(
-            recovery: recovery, newPassword: newPassword, security: security
-        )
-    }
-
-    func commitRecovery(_ recovery: PendingRecovery) async throws {}
-
-    /// Returns a new secret key to show, if the change of mode made one.
-    func preparePasswordChange(
-        current: String, new: String, security: AccountSecurity
-    ) async throws -> String? {
-        try await core.changePassword(
-            currentPassword: current, newPassword: new, security: security
-        )
-    }
-
-    func commitPasswordChange() async throws {}
+/// The in-force notice for `CredentialsCommitted.secretStoreFailure`. The change happened,
+/// so this is not a failure of it.
+func secretStoreNotice(_ failure: String?) -> String? {
+    guard failure != nil else { return nil }
+    return "Your change is in force, but this Mac couldn’t store the secret key. The next "
+        + "time you sign in here, NetKitty will ask for the key you saved."
 }
 
 /// The password rules every credential flow shares.
@@ -126,13 +116,52 @@ extension NewPasswordForm {
     }
 }
 
+/// The steps each credential flow has after its details: show, confirm, commit, and what
+/// happens if the commit can't be confirmed.
+enum CommitStep: Equatable {
+    case saveCredentials
+    /// The outcome is unknown, and the same object can be sent again.
+    case retryCommit
+    /// The outcome is unknown, and only signing in can settle it.
+    case checkBySigningIn
+}
+
+/// A flow in progress. It lives in `AppModel` rather than in a view, because a pending object
+/// exists only in memory, and an auto-lock must not throw it away with the screen.
+@MainActor
+enum CredentialFlow: Identifiable {
+    case signIn
+    case register(RegisterFlow)
+    case recover(RecoveryFlow)
+    case changePassword(ChangePasswordFlow)
+
+    var id: String {
+        switch self {
+        case .signIn: "signIn"
+        case .register: "register"
+        case .recover: "recover"
+        case .changePassword: "changePassword"
+        }
+    }
+
+    /// True while quitting would lose something that exists nowhere else.
+    var holdsPendingChange: Bool {
+        switch self {
+        case .signIn: false
+        case .register(let flow): flow.commitStep != nil
+        case .recover(let flow): flow.commitStep != nil
+        case .changePassword(let flow): flow.commitStep != nil
+        }
+    }
+}
+
 /// Creating an account.
 @MainActor
 @Observable
 final class RegisterFlow: NewPasswordForm {
     enum Step: Equatable {
         case details
-        case saveCredentials
+        case commit(CommitStep)
         /// The address has to be confirmed before this device can sign in.
         case verifyEmail
         case finished
@@ -148,11 +177,12 @@ final class RegisterFlow: NewPasswordForm {
     private(set) var step: Step = .details
     private(set) var isWorking = false
     private(set) var issued: IssuedSecrets?
+    private(set) var notice: String?
     var error: String?
     var needsVaultRemoval = false
 
     @ObservationIgnored private let app: AppModel
-    @ObservationIgnored private var verificationPending = false
+    @ObservationIgnored private var pending: PendingRegistration?
 
     init(app: AppModel) {
         self.app = app
@@ -160,21 +190,26 @@ final class RegisterFlow: NewPasswordForm {
 
     var canSubmit: Bool { !email.isEmpty && canSetPassword }
 
+    var commitStep: CommitStep? {
+        if case .commit(let step) = step { return step }
+        return nil
+    }
+
     func prepare() async {
         guard let core = app.core else { return }
         isWorking = true
         defer { isWorking = false }
         error = nil
         do {
-            let credentials = try await CredentialCalls(core: core).prepareRegistration(
+            let pending = try await core.prepareRegistration(
                 email: email, password: newPassword, security: security,
                 inviteCode: inviteCode.isEmpty ? nil : inviteCode
             )
-            verificationPending = credentials.verificationPending
-            issued = IssuedSecrets(
-                recoveryCode: credentials.recoveryCode, secretKey: credentials.secretKey
-            )
-            step = .saveCredentials
+            self.pending = pending
+            issued = pending.credentials().map {
+                IssuedSecrets(recoveryCode: $0.recoveryCode, secretKey: $0.secretKey)
+            }
+            step = .commit(.saveCredentials)
         } catch CoreError.LocalVaultExists {
             needsVaultRemoval = true
         } catch {
@@ -191,15 +226,18 @@ final class RegisterFlow: NewPasswordForm {
         }
     }
 
+    /// Commits, the first time and on every retry, with the same object.
     func commit() async {
-        guard let core = app.core, savedConfirmed else { return }
+        guard let core = app.core, let pending, savedConfirmed else { return }
         isWorking = true
         defer { isWorking = false }
         error = nil
         do {
-            try await CredentialCalls(core: core).commitRegistration()
+            let committed = try await core.completeRegistration(pending: pending)
+            self.pending = nil
             issued = nil
-            if verificationPending {
+            notice = secretStoreNotice(committed.secretStoreFailure)
+            if committed.verificationPending {
                 step = .verifyEmail
             } else {
                 newPassword = ""
@@ -208,7 +246,23 @@ final class RegisterFlow: NewPasswordForm {
                 await app.didUnlock()
             }
         } catch {
-            self.error = error.displayMessage
+            handle(CommitFailure(error))
+        }
+    }
+
+    private func handle(_ failure: CommitFailure) {
+        switch failure {
+        case .retry:
+            step = .commit(.retryCommit)
+        case .signInToCheck:
+            pending = nil
+            step = .commit(.checkBySigningIn)
+        case .startOver(let message):
+            pending = nil
+            issued = nil
+            savedConfirmed = false
+            step = .details
+            error = message + " Nothing changed. Please start again."
         }
     }
 
@@ -229,13 +283,14 @@ final class RegisterFlow: NewPasswordForm {
     }
 }
 
-/// Changing the password. The credentials step only appears if the change issued a key.
+/// Changing the password. The saved-credentials step appears only if the change issued a
+/// new secret key. Without one there is nothing to show, so it commits straight away.
 @MainActor
 @Observable
 final class ChangePasswordFlow: NewPasswordForm {
     enum Step: Equatable {
         case details
-        case saveCredentials
+        case commit(CommitStep)
         case finished
     }
 
@@ -247,9 +302,11 @@ final class ChangePasswordFlow: NewPasswordForm {
     private(set) var step: Step = .details
     private(set) var isWorking = false
     private(set) var issued: IssuedSecrets?
+    private(set) var notice: String?
     var error: String?
 
     @ObservationIgnored private let app: AppModel
+    @ObservationIgnored private var pending: PendingPasswordChange?
 
     init(app: AppModel) {
         self.app = app
@@ -257,41 +314,62 @@ final class ChangePasswordFlow: NewPasswordForm {
 
     var canSubmit: Bool { !currentPassword.isEmpty && canSetPassword }
 
+    var commitStep: CommitStep? {
+        if case .commit(let step) = step { return step }
+        return nil
+    }
+
     func prepare() async {
         guard let core = app.core else { return }
         isWorking = true
-        defer { isWorking = false }
         error = nil
         do {
-            let secretKey = try await CredentialCalls(core: core).preparePasswordChange(
-                current: currentPassword, new: newPassword, security: security
+            let pending = try await core.preparePasswordChange(
+                currentPassword: currentPassword, newPassword: newPassword, security: security
             )
+            self.pending = pending
             currentPassword = ""
             newPassword = ""
             confirmPassword = ""
-            if let secretKey {
+            isWorking = false
+            if let secretKey = pending.newSecretKey() {
                 issued = IssuedSecrets(recoveryCode: nil, secretKey: secretKey)
-                step = .saveCredentials
+                step = .commit(.saveCredentials)
             } else {
-                try await CredentialCalls(core: core).commitPasswordChange()
-                step = .finished
+                savedConfirmed = true
+                await commit()
             }
         } catch {
+            isWorking = false
             self.error = error.displayMessage
         }
     }
 
     func commit() async {
-        guard let core = app.core, savedConfirmed else { return }
+        guard let core = app.core, let pending, savedConfirmed else { return }
         isWorking = true
         defer { isWorking = false }
         error = nil
         do {
-            try await CredentialCalls(core: core).commitPasswordChange()
+            let committed = try await core.completePasswordChange(pending: pending)
+            self.pending = nil
             issued = nil
+            notice = secretStoreNotice(committed.secretStoreFailure)
             step = .finished
         } catch {
-            self.error = error.displayMessage
+            switch CommitFailure(error) {
+            case .retry:
+                step = .commit(.retryCommit)
+            case .signInToCheck:
+                self.pending = nil
+                step = .commit(.checkBySigningIn)
+            case .startOver(let message):
+                self.pending = nil
+                issued = nil
+                savedConfirmed = false
+                step = .details
+                self.error = message + " Your password has not changed."
+            }
         }
     }
 }
@@ -303,7 +381,7 @@ final class RecoveryFlow: NewPasswordForm {
     enum Step: Equatable {
         case code
         case newPassword
-        case saveCredentials
+        case commit(CommitStep)
         case finished
     }
 
@@ -315,6 +393,7 @@ final class RecoveryFlow: NewPasswordForm {
     var savedConfirmed = false
     private(set) var step: Step = .code
     private(set) var isWorking = false
+    private(set) var notice: String?
     var error: String?
     /// The device's vault belongs to someone else, and the user has to decide about it.
     var needsVaultRemoval = false
@@ -328,6 +407,11 @@ final class RecoveryFlow: NewPasswordForm {
     }
 
     var codeIsValid: Bool { isValidRecoveryCode(text: recoveryCode) }
+
+    var commitStep: CommitStep? {
+        if case .commit(let step) = step { return step }
+        return nil
+    }
 
     func begin() async {
         guard let core = app.core else { return }
@@ -360,15 +444,15 @@ final class RecoveryFlow: NewPasswordForm {
         defer { isWorking = false }
         error = nil
         do {
-            let credentials = try await CredentialCalls(core: core).prepareRecovery(
-                recovery, newPassword: newPassword, security: security
+            let credentials = try await core.prepareRecovery(
+                recovery: recovery, newPassword: newPassword, security: security
             )
             issued = IssuedSecrets(
                 recoveryCode: credentials.recoveryCode, secretKey: credentials.secretKey
             )
             newPassword = ""
             confirmPassword = ""
-            step = .saveCredentials
+            step = .commit(.saveCredentials)
         } catch {
             self.error = error.displayMessage
         }
@@ -380,12 +464,26 @@ final class RecoveryFlow: NewPasswordForm {
         defer { isWorking = false }
         error = nil
         do {
-            try await CredentialCalls(core: core).commitRecovery(recovery)
+            let committed = try await core.completeRecovery(recovery: recovery)
+            self.recovery = nil
             issued = nil
+            notice = secretStoreNotice(committed.secretStoreFailure)
             step = .finished
             await app.didUnlock()
         } catch {
-            self.error = error.displayMessage
+            switch CommitFailure(error) {
+            case .retry:
+                step = .commit(.retryCommit)
+            case .signInToCheck:
+                self.recovery = nil
+                step = .commit(.checkBySigningIn)
+            case .startOver(let message):
+                self.recovery = nil
+                issued = nil
+                savedConfirmed = false
+                step = .code
+                self.error = message + " Nothing changed. Please start again."
+            }
         }
     }
 }

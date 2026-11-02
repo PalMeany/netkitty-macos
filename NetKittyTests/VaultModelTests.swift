@@ -239,6 +239,35 @@ final class AccountRulesTests: XCTestCase {
         XCTAssertNotNil(form.error)
     }
 
+    func testCommitFailuresFollowTheRule() {
+        XCTAssertEqual(CommitFailure(CoreError.CredentialChangeUnknown(mayRetry: true)), .retry)
+        XCTAssertEqual(
+            CommitFailure(CoreError.Server(status: 429, code: "rate_limited", message: "", retryAfterSecs: 5)),
+            .retry, "a 429 sends the same object again"
+        )
+        XCTAssertEqual(
+            CommitFailure(CoreError.CredentialChangeUnknown(mayRetry: false)), .signInToCheck
+        )
+        XCTAssertEqual(
+            CommitFailure(CoreError.WrongCredentials),
+            .startOver(CoreError.WrongCredentials.displayMessage), "anything else changed nothing"
+        )
+    }
+
+    func testAStoreFailureIsNotPresentedAsAFailure() {
+        XCTAssertNil(secretStoreNotice(nil))
+        let notice = secretStoreNotice("the request was cancelled")
+        XCTAssertTrue(notice?.contains("in force") == true)
+        XCTAssertFalse(notice?.contains("cancelled") == true, "the raw reason is not the point")
+    }
+
+    func testOnlyAPendingStepWarnsBeforeQuitting() throws {
+        let app = try makeTestApp()
+        XCTAssertFalse(CredentialFlow.signIn.holdsPendingChange)
+        XCTAssertFalse(CredentialFlow.register(RegisterFlow(app: app)).holdsPendingChange)
+        XCTAssertFalse(CredentialFlow.recover(RecoveryFlow(app: app)).holdsPendingChange)
+    }
+
     func testRecoveryCodeIsCheckedBeforeAnyCall() throws {
         let flow = RecoveryFlow(app: try makeTestApp())
         flow.recoveryCode = "not a code"

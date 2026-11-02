@@ -28,39 +28,101 @@ struct SecretRow: View {
     }
 }
 
-/// The credentials step every flow shares: nothing commits until the user says they saved
-/// what is on screen.
-struct SaveCredentialsStep: View {
+/// The steps every credential flow shares: nothing commits until the user says they saved
+/// what is on screen, and an unconfirmed commit never reads as a plain failure.
+struct CommitSteps: View {
+    let step: CommitStep
     let issued: IssuedSecrets?
     @Binding var saved: Bool
     let note: String?
     let confirm: String
     let working: Bool
     let error: String?
-    let onConfirm: () -> Void
+    let onCommit: () -> Void
+    let onDiscard: () -> Void
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Save these now").font(.title2.weight(.semibold))
-            if let issued {
-                IssuedSecretsBody(issued: issued, saved: $saved)
-            }
-            if let note {
-                Text(verbatim: note)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            FormError(message: error)
-            HStack {
-                if working { ProgressView().controlSize(.small) }
-                Spacer()
-                Button(confirm, action: onConfirm)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!saved || working)
-                    .accessibilityIdentifier("secretsDone")
+            switch step {
+            case .saveCredentials:
+                Text("Save these now").font(.title2.weight(.semibold))
+                if let issued {
+                    IssuedSecretsBody(issued: issued, saved: $saved)
+                }
+                if let note {
+                    Text(verbatim: note)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                FormError(message: error)
+                HStack {
+                    if working { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button("Cancel", role: .cancel, action: onDiscard)
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(working)
+                    Button(confirm, action: onCommit)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!saved || working)
+                        .accessibilityIdentifier("secretsDone")
+                }
+            case .retryCommit:
+                Text("We couldn’t confirm that").font(.title2.weight(.semibold))
+                Text(
+                    "The server may not have made the change yet. Trying again is safe, and it "
+                        + "sends exactly the same change. Keep what you saved."
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    if working { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button("Try Again", action: onCommit)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(working)
+                        .accessibilityIdentifier("retryCommit")
+                }
+            case .checkBySigningIn:
+                Text("Try signing in").font(.title2.weight(.semibold))
+                Text(
+                    "NetKitty couldn’t confirm whether the server made the change. Sign in with "
+                        + "the new credentials you saved. If that’s refused, nothing changed, "
+                        + "and your old credentials still work."
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("Sign In…") { app.credentialFlow = .signIn }
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("checkSignIn")
+                }
             }
         }
         .padding(24)
+    }
+}
+
+/// Shows why a finished flow needs a word, or closes at once if it doesn't.
+struct FinishedStep: View {
+    let notice: String?
+    let onDone: () -> Void
+
+    var body: some View {
+        if let notice {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Done").font(.title2.weight(.semibold))
+                Text(verbatim: notice)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("OK", action: onDone)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(24)
+        } else {
+            Color.clear.frame(height: 1).onAppear(perform: onDone)
+        }
     }
 }
 
@@ -189,7 +251,7 @@ extension View {
 
 struct SignInSheet: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismissSheet
     @State private var email = ""
     @State private var password = ""
     @State private var secretKey = ""
@@ -197,6 +259,11 @@ struct SignInSheet: View {
     @State private var error: String?
     @State private var working = false
     @State private var vaultExists = false
+
+    private func dismiss() {
+        if case .signIn? = app.credentialFlow { app.credentialFlow = nil }
+        dismissSheet()
+    }
 
     private var secretKeyProblem: Bool {
         showSecretKey && !secretKey.isEmpty && !isValidSecretKey(text: secretKey)
@@ -316,26 +383,14 @@ struct SecurityModePicker: View {
     }
 }
 
-struct RegisterSheet: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var flow: RegisterFlow?
-
-    var body: some View {
-        Group {
-            if let flow {
-                RegisterSteps(flow: flow, dismiss: { dismiss() })
-            }
-        }
-        .onAppear { flow = RegisterFlow(app: app) }
-    }
-}
-
-private struct RegisterSteps: View {
+struct RegisterSteps: View {
     @Bindable var flow: RegisterFlow
-    let dismiss: () -> Void
     @Environment(AppModel.self) private var app
     @State private var server: ServerInfo?
+
+    private func dismiss() {
+        app.credentialFlow = nil
+    }
 
     private var closed: Bool { server?.registration == "closed" }
     private var needsInvite: Bool { server?.registration == "invite" }
@@ -344,19 +399,18 @@ private struct RegisterSteps: View {
         VStack(spacing: 0) {
             switch flow.step {
             case .details: details
-            case .saveCredentials:
-                SaveCredentialsStep(
-                    issued: flow.issued, saved: $flow.savedConfirmed, note: nil,
-                    confirm: "Finish", working: flow.isWorking, error: flow.error
-                ) {
-                    Task { await flow.commit() }
-                }
+            case .commit(let step):
+                CommitSteps(
+                    step: step, issued: flow.issued, saved: $flow.savedConfirmed, note: nil,
+                    confirm: "Finish", working: flow.isWorking, error: flow.error,
+                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss
+                )
             case .verifyEmail: verifyEmail
-            case .finished: Color.clear.frame(height: 1).onAppear(perform: dismiss)
+            case .finished: FinishedStep(notice: flow.notice, onDone: dismiss)
             }
         }
         .sheetForm(width: 520)
-        .interactiveDismissDisabled(flow.step == .saveCredentials)
+        .interactiveDismissDisabled(flow.commitStep != nil)
         .task {
             if let url = app.status?.serverUrl {
                 server = try? await validateServer(
@@ -409,7 +463,7 @@ private struct RegisterSteps: View {
             .frame(minHeight: 400)
             SheetButtons(
                 confirm: "Create Account", enabled: flow.canSubmit && !closed,
-                working: flow.isWorking, onCancel: dismiss
+                working: flow.isWorking, onCancel: { dismiss() }
             ) {
                 Task { await flow.prepare() }
             }
@@ -436,7 +490,7 @@ private struct RegisterSteps: View {
             .frame(minHeight: 160)
             SheetButtons(
                 confirm: "Confirm", enabled: !flow.verificationToken.isEmpty,
-                working: flow.isWorking, onCancel: dismiss
+                working: flow.isWorking, onCancel: { dismiss() }
             ) {
                 Task { await flow.verify() }
             }
@@ -444,36 +498,31 @@ private struct RegisterSteps: View {
     }
 }
 
-struct RecoverSheet: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var flow: RecoveryFlow?
-
-    var body: some View {
-        Group {
-            if let flow {
-                RecoverSteps(flow: flow, dismiss: { dismiss() })
-            }
-        }
-        .onAppear { flow = RecoveryFlow(app: app) }
-    }
-}
-
-private struct RecoverSteps: View {
+struct RecoverSteps: View {
     @Bindable var flow: RecoveryFlow
-    let dismiss: () -> Void
+    @Environment(AppModel.self) private var app
+
+    private func dismiss() {
+        app.credentialFlow = nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             switch flow.step {
             case .code: code
             case .newPassword: newPassword
-            case .saveCredentials: saveCredentials
+            case .commit(let step):
+                CommitSteps(
+                    step: step, issued: flow.issued, saved: $flow.savedConfirmed,
+                    note: "Your old recovery code stops working once you finish.",
+                    confirm: "Finish Recovery", working: flow.isWorking, error: flow.error,
+                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss
+                )
             case .finished: finished
             }
         }
         .sheetForm(width: 520)
-        .interactiveDismissDisabled(flow.step == .saveCredentials)
+        .interactiveDismissDisabled(flow.commitStep != nil)
         .localVaultDialog(isPresented: $flow.needsVaultRemoval, action: "Recover") {
             Task { await flow.removeVaultAndBegin() }
         }
@@ -501,7 +550,7 @@ private struct RecoverSteps: View {
             .frame(minHeight: 200)
             SheetButtons(
                 confirm: "Continue", enabled: !flow.email.isEmpty && flow.codeIsValid,
-                working: flow.isWorking, onCancel: dismiss
+                working: flow.isWorking, onCancel: { dismiss() }
             ) {
                 Task { await flow.begin() }
             }
@@ -530,20 +579,10 @@ private struct RecoverSteps: View {
             .frame(minHeight: 370)
             SheetButtons(
                 confirm: "Continue", enabled: flow.canSetPassword, working: flow.isWorking,
-                onCancel: dismiss
+                onCancel: { dismiss() }
             ) {
                 Task { await flow.prepare() }
             }
-        }
-    }
-
-    private var saveCredentials: some View {
-        SaveCredentialsStep(
-            issued: flow.issued, saved: $flow.savedConfirmed,
-            note: "Your old recovery code stops working once you finish.",
-            confirm: "Finish Recovery", working: flow.isWorking, error: flow.error
-        ) {
-            Task { await flow.commit() }
         }
     }
 
@@ -555,7 +594,11 @@ private struct RecoverSteps: View {
             Text("Your account is recovered").font(.title2.weight(.semibold))
             Text("Every other device has been signed out.")
                 .foregroundStyle(.secondary)
-            Button("Done", action: dismiss)
+            if let notice = flow.notice {
+                Text(verbatim: notice)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Done") { dismiss() }
                 .keyboardShortcut(.defaultAction)
         }
         .padding(32)

@@ -26,6 +26,8 @@ final class AppModel {
     private(set) var core: NetKittyCore?
     /// Why unlocking failed, shown on the lock screen.
     var unlockError: String?
+    /// A sign-in or credential flow on screen. See `CredentialFlow` for why it lives here.
+    var credentialFlow: CredentialFlow?
     /// True while the vault's key is missing from the Keychain.
     private(set) var keyIsMissing = false
     let environment: AppEnvironment

@@ -99,13 +99,9 @@ private struct TerminalSettingsView: View {
 }
 
 private struct AccountSettings: View {
-    private enum SheetKind: Identifiable {
-        case signIn, register, recover, changePassword, deleteAccount
-        var id: Self { self }
-    }
-
     @Environment(AppModel.self) private var app
-    @State private var sheet: SheetKind?
+    @State private var deletingAccount = false
+    @Environment(\.openWindow) private var openWindow
     @State private var account: AccountRecord?
     @State private var devices: [DeviceRecord] = []
     @State private var revoking: DeviceRecord?
@@ -122,18 +118,20 @@ private struct AccountSettings: View {
                 accountSection
                 devicesSection
                 Section {
-                    Button("Change Password…") { sheet = .changePassword }
+                    Button("Change Password…") {
+                        present(.changePassword(ChangePasswordFlow(app: app)))
+                    }
                     Button("Sign Out…") { confirmSignOut = true }
-                    Button("Delete Account…", role: .destructive) { sheet = .deleteAccount }
+                    Button("Delete Account…", role: .destructive) { deletingAccount = true }
                 }
             } else {
                 Section("Account") {
                     Text("Sign in to sync this vault across your devices. It stays encrypted.")
                         .foregroundStyle(.secondary)
                     HStack {
-                        Button("Sign In…") { sheet = .signIn }
-                        Button("Create Account…") { sheet = .register }
-                        Button("Recover…") { sheet = .recover }
+                        Button("Sign In…") { present(.signIn) }
+                        Button("Create Account…") { present(.register(RegisterFlow(app: app))) }
+                        Button("Recover…") { present(.recover(RecoveryFlow(app: app))) }
                     }
                     .disabled(app.isLocked)
                 }
@@ -159,15 +157,7 @@ private struct AccountSettings: View {
                 )
             )
         }
-        .sheet(item: $sheet) { kind in
-            switch kind {
-            case .signIn: SignInSheet()
-            case .register: RegisterSheet()
-            case .recover: RecoverSheet()
-            case .changePassword: ChangePasswordSheet()
-            case .deleteAccount: DeleteAccountSheet()
-            }
-        }
+        .sheet(isPresented: $deletingAccount) { DeleteAccountSheet() }
         .confirmationDialog(
             "Sign out of NetKitty?", isPresented: $confirmSignOut, titleVisibility: .visible
         ) {
@@ -201,6 +191,12 @@ private struct AccountSettings: View {
         } message: { device in
             Text(verbatim: "\(device.name) will have to sign in again.")
         }
+    }
+
+    /// Credential flows run over the main window, which holds their pending state.
+    private func present(_ flow: CredentialFlow) {
+        openWindow(id: "main")
+        app.credentialFlow = flow
     }
 
     private var accountSection: some View {
@@ -305,42 +301,30 @@ private struct ServerRow: View {
     }
 }
 
-private struct ChangePasswordSheet: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var flow: ChangePasswordFlow?
-
-    var body: some View {
-        Group {
-            if let flow {
-                ChangePasswordSteps(flow: flow, dismiss: { dismiss() })
-            }
-        }
-        .onAppear { flow = ChangePasswordFlow(app: app) }
-    }
-}
-
-private struct ChangePasswordSteps: View {
+struct ChangePasswordSteps: View {
     @Bindable var flow: ChangePasswordFlow
-    let dismiss: () -> Void
+    @Environment(AppModel.self) private var app
+
+    private func dismiss() {
+        app.credentialFlow = nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             switch flow.step {
             case .details: details
-            case .saveCredentials:
-                SaveCredentialsStep(
-                    issued: flow.issued, saved: $flow.savedConfirmed,
+            case .commit(let step):
+                CommitSteps(
+                    step: step, issued: flow.issued, saved: $flow.savedConfirmed,
                     note: "Bring this key to every new device.", confirm: "Finish",
-                    working: flow.isWorking, error: flow.error
-                ) {
-                    Task { await flow.commit() }
-                }
-            case .finished: Color.clear.frame(height: 1).onAppear(perform: dismiss)
+                    working: flow.isWorking, error: flow.error,
+                    onCommit: { Task { await flow.commit() } }, onDiscard: dismiss
+                )
+            case .finished: FinishedStep(notice: flow.notice, onDone: dismiss)
             }
         }
         .sheetForm()
-        .interactiveDismissDisabled(flow.step == .saveCredentials)
+        .interactiveDismissDisabled(flow.commitStep != nil)
     }
 
     private var details: some View {
@@ -367,7 +351,7 @@ private struct ChangePasswordSteps: View {
             .frame(minHeight: 360)
             SheetButtons(
                 confirm: "Change Password", enabled: flow.canSubmit, working: flow.isWorking,
-                onCancel: dismiss
+                onCancel: { dismiss() }
             ) {
                 Task { await flow.prepare() }
             }

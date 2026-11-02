@@ -1,13 +1,8 @@
 import SwiftUI
 
 struct WelcomeView: View {
-    private enum Flow: Identifiable {
-        case signIn, register, recover, server
-        var id: Self { self }
-    }
-
     @Environment(AppModel.self) private var app
-    @State private var flow: Flow?
+    @State private var editingServer = false
     @State private var error: String?
     @State private var working = false
 
@@ -42,11 +37,11 @@ struct WelcomeView: View {
             }
 
             HStack(spacing: 16) {
-                Button("Sign In…") { flow = .signIn }
+                Button("Sign In…") { app.credentialFlow = .signIn }
                     .accessibilityIdentifier("signIn")
-                Button("Create Account…") { flow = .register }
+                Button("Create Account…") { app.credentialFlow = .register(RegisterFlow(app: app)) }
                     .accessibilityIdentifier("createAccount")
-                Button("Recover Account…") { flow = .recover }
+                Button("Recover Account…") { app.credentialFlow = .recover(RecoveryFlow(app: app)) }
             }
             .buttonStyle(.link)
 
@@ -56,7 +51,7 @@ struct WelcomeView: View {
                 Text("Sync server:")
                 Text(verbatim: app.status?.serverUrl ?? "")
                     .textSelection(.enabled)
-                Button("Change…") { flow = .server }
+                Button("Change…") { editingServer = true }
                     .buttonStyle(.link)
             }
             .font(.callout)
@@ -64,14 +59,7 @@ struct WelcomeView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(item: $flow) { flow in
-            switch flow {
-            case .signIn: SignInSheet()
-            case .register: RegisterSheet()
-            case .recover: RecoverSheet()
-            case .server: ServerSheet()
-            }
-        }
+        .sheet(isPresented: $editingServer) { ServerSheet() }
     }
 
     private func createVault() async {
@@ -87,7 +75,7 @@ struct WelcomeView: View {
 
 struct UnlockView: View {
     @Environment(AppModel.self) private var app
-    @State private var showSignIn = false
+    @State private var signingIn = false
     @State private var confirmRemove = false
     @State private var error: String?
 
@@ -104,7 +92,7 @@ struct UnlockView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
                 HStack {
-                    Button("Sign In…") { showSignIn = true }
+                    Button("Sign In…") { signingIn = true }
                     Button("Remove Vault…", role: .destructive) { confirmRemove = true }
                 }
             } else {
@@ -125,7 +113,7 @@ struct UnlockView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: $showSignIn) { SignInSheet() }
+        .sheet(isPresented: $signingIn) { SignInSheet() }
         .confirmationDialog(
             "Remove the vault from this Mac?", isPresented: $confirmRemove
         ) {

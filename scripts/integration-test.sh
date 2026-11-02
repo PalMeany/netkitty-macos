@@ -7,6 +7,10 @@
 #
 # NETKITTY_BACKEND_DIR and NETKITTY_CORE_DIR override the sibling checkouts.
 # NETKITTY_AUTH_FIXTURE points at a built auth_fixture, instead of running cargo in core.
+# NETKITTY_DERIVED_DATA overrides where the build goes.
+#
+# Run-time data stays outside the checkout: a freshly built binary that reads from a
+# protected folder such as ~/Desktop raises a macOS privacy prompt.
 
 set -euo pipefail
 
@@ -60,7 +64,8 @@ else
   cargo build --quiet --manifest-path "$CORE/Cargo.toml" --package netkitty-ssh --example auth_fixture
   fixture_binary="$CORE/target/debug/examples/auth_fixture"
 fi
-"$fixture_binary" >"$WORK/port" &
+cp "$fixture_binary" "$WORK/auth_fixture"
+"$WORK/auth_fixture" >"$WORK/port" &
 FIXTURE=$!
 for _ in $(seq 100); do
   [ -s "$WORK/port" ] && break
@@ -68,6 +73,8 @@ for _ in $(seq 100); do
 done
 
 cd "$ROOT"
+cp -R "$CORE/crates/netkitty-ssh/tests/fixtures" "$WORK/fixtures"
+
 # The fixture prints its sign-in port, and after that a port that accepts and stays silent.
 read -r auth_port silent_port <"$WORK/port"
 
@@ -79,7 +86,7 @@ TEST_RUNNER_NETKITTY_TEST_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
 TEST_RUNNER_NETKITTY_TEST_AUTH_FIXTURE_PORT="$auth_port" \
 TEST_RUNNER_NETKITTY_TEST_SILENT_PORT="${silent_port:-}" \
 TEST_RUNNER_NETKITTY_TEST_SSHD=/usr/sbin/sshd \
-TEST_RUNNER_NETKITTY_TEST_SSH_FIXTURES="$(cd "$CORE" && pwd)/crates/netkitty-ssh/tests/fixtures" \
+TEST_RUNNER_NETKITTY_TEST_SSH_FIXTURES="$WORK/fixtures" \
   xcodebuild test -project NetKitty.xcodeproj -scheme NetKittyIntegration -configuration Debug \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath build/dd-integration \
+    -destination 'platform=macOS,arch=arm64' -derivedDataPath "${NETKITTY_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/NetKitty-Integration}" \
     -skipPackagePluginValidation -skipMacroValidation "$@"
