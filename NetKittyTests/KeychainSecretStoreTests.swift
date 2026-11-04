@@ -46,10 +46,12 @@ private final class FakeKeychain: KeychainBackend, @unchecked Sendable {
 
 final class KeychainSecretStoreTests: XCTestCase {
     private func store(
-        _ backend: FakeKeychain, allowsLoginKeychain: Bool = false
+        _ backend: FakeKeychain, allowsLoginKeychain: Bool = false,
+        hasKeychainEntitlement: Bool = true
     ) -> KeychainSecretStore {
         KeychainSecretStore(
             service: "test.service", backend: backend, allowsLoginKeychain: allowsLoginKeychain,
+            hasKeychainEntitlement: hasKeychainEntitlement,
             makeAccessControl: { KeychainSecretStore.userPresenceControl() },
             // A stand-in, so that no test goes near LocalAuthentication.
             makeAuthenticationContext: { NSObject() }
@@ -142,6 +144,24 @@ final class KeychainSecretStoreTests: XCTestCase {
                 return XCTFail("wanted SecretStore, got \(error)")
             }
         }
+        XCTAssertTrue(backend.added.isEmpty, "nothing may be written anywhere else")
+    }
+
+    /// On macOS 27 an ad-hoc build's lookup answers as if the keychain were usable, which
+    /// is what the fake does by default, and then every write fails.
+    func testAdHocDevBuildUsesTheLoginKeychainWhenTheLookupLooksFine() throws {
+        let backend = FakeKeychain()
+        let store = store(backend, allowsLoginKeychain: true, hasKeychainEntitlement: false)
+        XCTAssertEqual(try store.mode(), .loginKeychain)
+        try store.set(key: "account_key", value: Data([1]))
+        XCTAssertNil(backend.added.last?[kSecUseDataProtectionKeychain as String])
+        XCTAssertEqual(try store.get(key: "account_key"), Data([1]))
+    }
+
+    func testReleaseBuildWithNoAccessGroupRefusesWhenTheLookupLooksFine() {
+        let backend = FakeKeychain()
+        let store = store(backend, allowsLoginKeychain: false, hasKeychainEntitlement: false)
+        XCTAssertThrowsError(try store.set(key: "account_key", value: Data([1])))
         XCTAssertTrue(backend.added.isEmpty, "nothing may be written anywhere else")
     }
 

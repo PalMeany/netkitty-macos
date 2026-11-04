@@ -32,11 +32,12 @@ struct SystemKeychain: KeychainBackend {
 /// otherwise. Session tokens are not gated. They only reach ciphertext, and live sync has
 /// to rotate them while nobody is at the keyboard.
 ///
-/// That keychain needs an entitlement, and so a real team signature. An ad-hoc build gets
-/// `errSecMissingEntitlement`. A Debug build then falls back to the login keychain, which
-/// is still the Keychain but has no Touch ID, and says so in the UI. A Release build
-/// refuses instead, because a shipped build must not quietly lose the biometric gate.
-/// There is no fallback to a file or to UserDefaults, in any build.
+/// That keychain needs an entitlement, and so a real team signature. An ad-hoc build has
+/// none, and every write there fails with `errSecMissingEntitlement`. A Debug build then
+/// falls back to the login keychain, which is still the Keychain but has no Touch ID, and
+/// says so in the UI. A Release build refuses instead, because a shipped build must not
+/// quietly lose the biometric gate. There is no fallback to a file or to UserDefaults, in
+/// any build.
 final class KeychainSecretStore: SecretStore, @unchecked Sendable {
     enum Mode: Equatable, Sendable {
         case dataProtection
@@ -49,6 +50,7 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
     private let service: String
     private let backend: KeychainBackend
     private let allowsLoginKeychain: Bool
+    private let hasKeychainEntitlement: Bool
     private let makeAccessControl: @Sendable () -> SecAccessControl?
     private let makeAuthenticationContext: @Sendable () -> AnyObject
     private let lock = NSLock()
@@ -58,6 +60,7 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         service: String = "dev.netkitty.NetKitty",
         backend: KeychainBackend = SystemKeychain(),
         allowsLoginKeychain: Bool = KeychainSecretStore.buildAllowsLoginKeychain,
+        hasKeychainEntitlement: Bool = KeychainSecretStore.signatureHasKeychainEntitlement,
         makeAccessControl: @escaping @Sendable () -> SecAccessControl? = KeychainSecretStore
             .userPresenceControl,
         makeAuthenticationContext: @escaping @Sendable () -> AnyObject = KeychainSecretStore
@@ -66,6 +69,7 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         self.service = service
         self.backend = backend
         self.allowsLoginKeychain = allowsLoginKeychain
+        self.hasKeychainEntitlement = hasKeychainEntitlement
         self.makeAccessControl = makeAccessControl
         self.makeAuthenticationContext = makeAuthenticationContext
     }
@@ -84,6 +88,15 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         #endif
     }
 
+    /// Whether this process's signature carries an access group or an application
+    /// identifier, without which the data protection keychain refuses every write.
+    static var signatureHasKeychainEntitlement: Bool {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        return ["keychain-access-groups", "com.apple.application-identifier"].contains {
+            SecTaskCopyValueForEntitlement(task, $0 as CFString, nil) != nil
+        }
+    }
+
     /// Whether this item needs the user present to read.
     static func isGated(_ key: String) -> Bool {
         key == "account_key" || key.hasPrefix("secret_key.")
@@ -95,8 +108,10 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         )
     }
 
-    /// Finds out once which keychain this signature can use. Looking up an item that does
-    /// not exist answers that without changing anything.
+    /// Finds out once which keychain this signature can use, without changing anything.
+    /// The entitlements decide first: on macOS 27 an ad-hoc build's lookup of a missing item
+    /// answers `errSecItemNotFound`, as if the keychain were usable, and only writes fail.
+    /// The lookup then catches a signed build that still has no access.
     func mode() throws -> Mode {
         lock.lock()
         defer { lock.unlock() }
@@ -109,7 +124,8 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
             kSecReturnData as String: false,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
-        let status = backend.copyData(query).status
+        let status =
+            hasKeychainEntitlement ? backend.copyData(query).status : errSecMissingEntitlement
         switch status {
         case errSecMissingEntitlement:
             guard allowsLoginKeychain else {
