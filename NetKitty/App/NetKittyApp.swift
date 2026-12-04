@@ -47,7 +47,8 @@ struct NetKittyApp: App {
                 .environment(app)
                 .environment(sessions)
         }
-        .defaultSize(width: 980, height: 620)
+        .defaultSize(width: 1280, height: 800)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
             NetKittyCommands(app: app, sessions: sessions)
         }

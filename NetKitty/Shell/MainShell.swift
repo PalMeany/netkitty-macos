@@ -1,0 +1,188 @@
+import AppKit
+import SwiftUI
+
+/// The unlocked main window: the tab bar in the title bar, and the selected tab below it.
+/// Terminal and SFTP sessions are tabs here, not windows of their own.
+struct MainShell: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SessionManager.self) private var sessions
+    @Environment(\.colorScheme) private var systemScheme
+    @State private var width: CGFloat = 1000
+
+    /// A terminal tab paints the chrome with its theme. Everything else uses the UI theme.
+    private var chrome: Chrome {
+        guard sessions.activeTab != nil else { return .ui }
+        let theme = app.terminalSettings.theme(darkAppearance: systemScheme == .dark)
+        return Chrome(ChromePalette.derive(from: theme))
+    }
+
+    var body: some View {
+        let chrome = self.chrome
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { width = proxy.size.width }
+                        .onChange(of: proxy.size.width) { _, new in width = new }
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    TabBarView(onNewTab: newTab)
+                        .frame(width: max(240, width - 170), alignment: .leading)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        app.lock()
+                    } label: {
+                        Image(systemName: "lock")
+                    }
+                    .buttonStyle(ChromeIconButtonStyle())
+                    .help("Lock NetKitty (⌃⌘L)")
+                }
+            }
+            .toolbarBackground(chrome.background, for: .windowToolbar)
+            .toolbarBackground(.visible, for: .windowToolbar)
+            .environment(\.chrome, chrome)
+            .environment(\.colorScheme, chrome.colorScheme ?? systemScheme)
+            .onChange(of: sessions.strip.selection) { _, _ in focusActive() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch sessions.strip.selection {
+        case .vaults:
+            MainView()
+        case .sftp:
+            SftpTabView()
+        case .session:
+            if let tab = sessions.activeTab {
+                TerminalSessionView(tab: tab.terminal) { sessions.close(tab.id) }
+                    .padding(.leading, 10)
+                    .padding(.top, 6)
+                    .background(chrome.terminal)
+                    .id(tab.id)
+            }
+        }
+    }
+
+    private func newTab() {
+        sessions.strip.select(.vaults)
+        MainWindowRequests.shared.focusSearch = true
+    }
+
+    /// Keys go to the terminal that is showing, and nowhere else.
+    private func focusActive() {
+        DispatchQueue.main.async {
+            if let view = sessions.activeTab?.terminal.view {
+                view.window?.makeFirstResponder(view)
+            }
+        }
+    }
+}
+
+/// The pinned SFTP tab: a host picker, then that host's files.
+struct SftpTabView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SessionManager.self) private var sessions
+    @State private var search = ""
+
+    var body: some View {
+        if let files = sessions.files {
+            SftpBrowserView(model: files) { sessions.closeFiles() }
+                .id(ObjectIdentifier(files))
+        } else {
+            HostPicker(search: $search, title: "Connect to host",
+                       message: "Pick a host to browse its files.") { host in
+                sessions.openFiles(hostId: host.itemId)
+            }
+            .background(NK.Palette.app)
+        }
+    }
+}
+
+/// A searchable list of hosts, for the SFTP tab and other pickers.
+struct HostPicker: View {
+    @Binding var search: String
+    let title: String
+    let message: String
+    let onPick: (HostRecord) -> Void
+    @Environment(AppModel.self) private var app
+
+    private var hosts: [HostRecord] { app.vault.hosts(inGroup: nil, matching: search) }
+
+    var body: some View {
+        VStack(spacing: NK.space.lg) {
+            VStack(spacing: NK.space.xs) {
+                Text(verbatim: title).font(NK.Fonts.title).foregroundStyle(NK.Palette.text)
+                Text(verbatim: message).font(NK.Fonts.body).foregroundStyle(NK.Palette.secondaryText)
+            }
+            NKSearchField(text: $search, prompt: "Search hosts")
+                .frame(maxWidth: 420)
+            ScrollView {
+                LazyVStack(spacing: NK.space.xs) {
+                    ForEach(hosts, id: \.itemId) { host in
+                        Button {
+                            onPick(host)
+                        } label: {
+                            HStack(spacing: NK.space.md) {
+                                OSBadge(hostLabel: host.label, tags: host.tags, size: 28)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(verbatim: host.label).font(NK.Fonts.body)
+                                        .foregroundStyle(NK.Palette.text)
+                                    Text(verbatim: host.address).font(NK.Fonts.caption)
+                                        .foregroundStyle(NK.Palette.secondaryText)
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, NK.space.md)
+                            .frame(height: 46)
+                            .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: 420)
+            }
+            if hosts.isEmpty {
+                Text(search.isEmpty ? "No hosts yet." : "No hosts match.")
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.secondaryText)
+            }
+        }
+        .padding(.top, 60)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// A rounded search field with a magnifier, used by pickers and filters.
+struct NKSearchField: View {
+    @Binding var text: String
+    let prompt: String
+    var focus: FocusState<Bool>.Binding? = nil
+
+    var body: some View {
+        HStack(spacing: NK.space.sm) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(NK.Palette.secondaryText)
+            field
+        }
+        .padding(.horizontal, NK.space.md)
+        .frame(height: NK.size.field)
+        .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
+    }
+
+    @ViewBuilder
+    private var field: some View {
+        let base = TextField(prompt, text: $text)
+            .textFieldStyle(.plain)
+            .font(NK.Fonts.body)
+        if let focus {
+            base.focused(focus)
+        } else {
+            base
+        }
+    }
+}

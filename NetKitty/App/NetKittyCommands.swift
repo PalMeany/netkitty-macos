@@ -8,6 +8,8 @@ final class MainWindowRequests {
     static let shared = MainWindowRequests()
     var newHost = false
     var newGroup = false
+    /// ⌘T and `+`: put the cursor in the omnibox on Vaults.
+    var focusSearch = false
 }
 
 struct NetKittyCommands: Commands {
@@ -31,14 +33,48 @@ struct NetKittyCommands: Commands {
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(app.isLocked || app.awaitingFirstVault)
 
-            Button("New Tab") { sessions.newTabLikeActive() }
-                .keyboardShortcut("t")
-                .disabled(app.isLocked || sessions.activeController == nil)
+            Button("New Tab") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.focusSearch = true
+            }
+            .keyboardShortcut("t")
+            .disabled(app.isLocked || app.awaitingFirstVault)
 
+            Button("Duplicate Tab") {
+                if let id = sessions.strip.selectedSession { sessions.duplicate(id) }
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled(app.isLocked || sessions.activeTab == nil)
+        }
+
+        CommandGroup(replacing: .saveItem) {
+            Button(sessions.activeTab == nil ? "Close Window" : "Close Tab") {
+                sessions.closeActive()
+            }
+            .keyboardShortcut("w")
+        }
+
+        CommandGroup(before: .windowList) {
+            Button("Show Vaults") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+            }
+            .keyboardShortcut("0")
+            Button("Show SFTP") { sessions.strip.select(.sftp) }
+                .disabled(app.isLocked)
             Divider()
-
-            Button("Hosts") { openWindow(id: "main") }
-                .keyboardShortcut("0")
+            Button("Next Tab") { sessions.strip.selectNext() }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+            Button("Previous Tab") { sessions.strip.selectPrevious() }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+            ForEach(1..<10) { number in
+                Button(number == 9 ? "Last Tab" : "Tab \(number)") {
+                    sessions.strip.select(number: number)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(number)")))
+            }
+            Divider()
         }
 
         CommandGroup(after: .newItem) {
@@ -79,12 +115,12 @@ struct NetKittyCommands: Commands {
                 .disabled(sessions.activeTerminal?.isLive != true)
             Divider()
             Button("Open Files") {
-                if let hostId = sessions.activeController?.content.hostId {
+                if let hostId = sessions.activeHostId {
                     sessions.openFiles(hostId: hostId)
                 }
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
-            .disabled(app.isLocked || sessions.activeController == nil)
+            .disabled(app.isLocked || sessions.activeHostId == nil)
             Divider()
             Button("Sync Now") { Task { await app.syncNow() } }
                 .keyboardShortcut("s", modifiers: [.command, .option])

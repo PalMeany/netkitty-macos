@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct SftpBrowserView: View {
     @Bindable var model: SftpBrowserModel
+    var onClose: () -> Void = {}
     @State private var isDropTarget = false
     @State private var newFolderName: String?
     @State private var renaming: RemoteEntry?
@@ -22,6 +23,7 @@ struct SftpBrowserView: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
+                paneHeader
                 pathBar
                 Divider()
                 table
@@ -38,7 +40,7 @@ struct SftpBrowserView: View {
                     ChangedHostKeyView(
                         host: host, port: port, trusted: trusted, presented: presented,
                         error: keyError, onReplace: replaceKey,
-                        onClose: { NSApp.keyWindow?.performClose(nil) }
+                        onClose: onClose
                     )
                 } else {
                     ConnectingCard(title: model.title) { model.cancelConnecting() }
@@ -71,7 +73,6 @@ struct SftpBrowserView: View {
             }
         }
         .connectionPrompts(model.connection, holder: model.id)
-        .toolbar { toolbar }
         .alert(
             "Something went wrong",
             isPresented: Binding(
@@ -251,36 +252,54 @@ struct SftpBrowserView: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItemGroup {
+    /// The pane's own header, as in Termius: the host, then the actions.
+    private var paneHeader: some View {
+        HStack(spacing: NK.space.sm) {
+            OSBadge(hostLabel: model.title, size: 22)
+            Text(verbatim: model.title)
+                .font(NK.Fonts.bodyMedium)
+                .foregroundStyle(NK.Palette.text)
+                .lineLimit(1)
+            Spacer()
             Button {
                 Task { await model.goUp() }
             } label: {
-                Label("Enclosing Folder", systemImage: "chevron.up")
+                Image(systemName: "chevron.up")
             }
+            .help("Enclosing Folder")
             .disabled(model.path == "/")
             Button {
                 Task { await model.refresh() }
             } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+                Image(systemName: "arrow.clockwise")
             }
-            .keyboardShortcut("r")
+            .help("Refresh")
             Button {
                 newFolderName = ""
             } label: {
-                Label("New Folder", systemImage: "folder.badge.plus")
+                Image(systemName: "folder.badge.plus")
             }
+            .help("New Folder")
             Button(action: chooseUpload) {
-                Label("Upload", systemImage: "square.and.arrow.up")
+                Image(systemName: "square.and.arrow.up")
             }
+            .help("Upload")
             Button {
                 chooseDownload(selected)
             } label: {
-                Label("Download", systemImage: "square.and.arrow.down")
+                Image(systemName: "square.and.arrow.down")
             }
+            .help("Download")
             .disabled(selected.isEmpty)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+            }
+            .help("Close and pick another host")
         }
+        .buttonStyle(NKIconButtonStyle())
+        .padding(.horizontal, NK.space.md)
+        .frame(height: 44)
+        .background(NK.Palette.surface)
     }
 
     @ViewBuilder

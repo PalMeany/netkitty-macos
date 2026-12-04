@@ -24,7 +24,7 @@ struct RootView: View {
                 if app.awaitingFirstVault {
                     FirstVaultView()
                 } else {
-                    MainView()
+                    MainShell()
                 }
             }
         }

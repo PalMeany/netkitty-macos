@@ -81,3 +81,14 @@ final class DesignTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(RGB.contrast(0xFFFFFF, fill.dark), 4.5, "white text on buttons")
     }
 }
+
+final class HostOSTests: XCTestCase {
+    func testGuessesFromNameAndTags() {
+        XCTAssertEqual(HostOS.guess(label: "Ubuntu web"), .ubuntu)
+        XCTAssertEqual(HostOS.guess(label: "db-1", tags: ["prod", "debian12"]), .debian)
+        XCTAssertEqual(HostOS.guess(label: "Rocky build box"), .centos)
+        XCTAssertEqual(HostOS.guess(label: "search"), .generic, "no word match inside other words")
+        XCTAssertEqual(HostOS.guess(label: "archive"), .generic, "arch must be a word of its own")
+        XCTAssertEqual(HostOS.guess(label: "my win box"), .windows)
+    }
+}

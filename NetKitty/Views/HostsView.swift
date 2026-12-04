@@ -132,9 +132,6 @@ struct HostsView: View {
         let hosts = ids.compactMap(app.vault.host)
         if let host = hosts.first, hosts.count == 1 {
             Button("Connect") { sessions.openTerminal(hostId: host.itemId) }
-            Button("Connect in New Window") {
-                sessions.openTerminal(hostId: host.itemId, newWindow: true)
-            }
             Button("Browse Files") { sessions.openFiles(hostId: host.itemId) }
             Divider()
             Button("Edit…") { editing = HostEdit(record: host) }

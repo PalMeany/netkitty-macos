@@ -1,53 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The content of a session window. Nothing behind this shows while the app is locked.
-struct SessionRootView: View {
-    let content: SessionContent
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        ZStack {
-            switch content {
-            case .terminal(let tab):
-                if !app.isLocked {
-                    TerminalSessionView(tab: tab)
-                }
-            case .files(let model):
-                if !app.isLocked {
-                    SftpBrowserView(model: model)
-                }
-            }
-            if app.isLocked {
-                LockedCover()
-            }
-        }
-        .background(WindowTitleSetter(title: windowTitle))
-    }
-
-    private var windowTitle: String {
-        guard !app.isLocked else { return "NetKitty" }
-        switch content {
-        case .terminal(let tab): return tab.model.title
-        case .files(let model): return "\(model.title) — Files"
-        }
-    }
-}
-
-/// Sets the title on the real window. A locked app must not show host names there either.
-private struct WindowTitleSetter: NSViewRepresentable {
-    let title: String
-
-    func makeNSView(context: Context) -> NSView { NSView() }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        let title = self.title
-        DispatchQueue.main.async {
-            view.window?.title = title
-        }
-    }
-}
-
 private struct TerminalRepresentable: NSViewRepresentable {
     let tab: TerminalTab
 
@@ -57,6 +10,7 @@ private struct TerminalRepresentable: NSViewRepresentable {
 
 struct TerminalSessionView: View {
     let tab: TerminalTab
+    var onClose: () -> Void = {}
     @Environment(AppModel.self) private var app
     @State private var keyError: String?
 
@@ -75,7 +29,7 @@ struct TerminalSessionView: View {
                 ChangedHostKeyView(
                     host: host, port: port, trusted: trusted, presented: presented,
                     error: keyError, onReplace: replaceKey,
-                    onClose: { tab.view.window?.performClose(nil) }
+                    onClose: onClose
                 )
             } else if connection?.state == .connecting || isOpening {
                 ConnectingCard(title: model.hostLabel) { model.cancelConnecting() }
