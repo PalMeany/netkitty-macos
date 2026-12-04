@@ -72,6 +72,12 @@ struct HostsScreen: View {
                 inspected = .group(.draft(parentId: groupId))
             }
         }
+        .onChange(of: requests.quickConnect) { _, target in
+            if let target {
+                requests.quickConnect = nil
+                quickConnect(target)
+            }
+        }
         .onChange(of: requests.focusSearch) { _, requested in
             if requested {
                 requests.focusSearch = false
@@ -143,6 +149,11 @@ struct HostsScreen: View {
             return
         }
         guard let target = quickTarget else { return }
+        quickConnect(target)
+        search = ""
+    }
+
+    private func quickConnect(_ target: QuickConnectTarget) {
         var draft = HostRecord.draft(groupId: groupId)
         draft.label = target.host
         draft.address = target.host
@@ -151,7 +162,6 @@ struct HostsScreen: View {
             draft.identityId = app.vault.identities.first { $0.username == user }?.id
         }
         inspected = .host(draft, username: target.username, connectWhenSaved: true)
-        search = ""
     }
 
     // MARK: Toolbar

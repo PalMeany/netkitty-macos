@@ -8,8 +8,14 @@ final class MainWindowRequests {
     static let shared = MainWindowRequests()
     var newHost = false
     var newGroup = false
-    /// ⌘T and `+`: put the cursor in the omnibox on Vaults.
+    /// Put the cursor in the omnibox on Vaults.
     var focusSearch = false
+    /// ⌘K, ⌘J, ⌘T and `+` open the palette.
+    var palette: PaletteMode?
+    /// An address chosen in the palette, for the Hosts screen to connect to.
+    var quickConnect: QuickConnectTarget?
+    /// A Vaults section chosen in the palette.
+    var section: VaultSection?
 }
 
 struct NetKittyCommands: Commands {
@@ -33,12 +39,25 @@ struct NetKittyCommands: Commands {
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(app.isLocked || app.awaitingFirstVault)
 
-            Button("New Tab") {
+            Button("New Tab…") {
                 openWindow(id: "main")
-                sessions.strip.select(.vaults)
-                MainWindowRequests.shared.focusSearch = true
+                MainWindowRequests.shared.palette = .hosts
             }
             .keyboardShortcut("t")
+            .disabled(app.isLocked || app.awaitingFirstVault)
+
+            Button("Command Palette…") {
+                openWindow(id: "main")
+                MainWindowRequests.shared.palette = .hosts
+            }
+            .keyboardShortcut("k")
+            .disabled(app.isLocked || app.awaitingFirstVault)
+
+            Button("Jump To…") {
+                openWindow(id: "main")
+                MainWindowRequests.shared.palette = .jump
+            }
+            .keyboardShortcut("j")
             .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("Duplicate Tab") {

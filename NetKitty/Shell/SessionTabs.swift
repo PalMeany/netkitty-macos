@@ -30,6 +30,8 @@ final class SessionManager {
     private(set) var tabs: [UUID: SessionTab] = [:]
     /// What the pinned SFTP tab browses. One remote pane until the two-pane browser lands.
     private(set) var files: SftpBrowserModel?
+    /// For the palette's Recent connections.
+    let recent = RecentHosts()
 
     @ObservationIgnored private let app: AppModel
 
@@ -65,6 +67,7 @@ final class SessionManager {
             terminal.model.firstCommand = app.firstCommand
         #endif
         let tab = SessionTab(terminal: terminal)
+        recent.record(hostId)
         tabs[tab.id] = tab
         strip.add(tab.id)
         Task { await terminal.model.start() }
@@ -132,6 +135,7 @@ final class SessionManager {
     private func closeAll() {
         strip.sessions.forEach(discard)
         closeFiles()
+        recent.forget()
         strip.select(.vaults)
     }
 

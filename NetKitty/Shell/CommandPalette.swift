@@ -1,0 +1,294 @@
+import SwiftUI
+
+enum PaletteMode: Equatable {
+    /// ⌘K and ⌘T: hosts, open tabs, recent connections, quick connect.
+    case hosts
+    /// ⌘J: tabs, Vaults sections and actions.
+    case jump
+}
+
+private struct PaletteEntry: Identifiable {
+    enum Badge {
+        case host(HostRecord)
+        case symbol(String)
+    }
+
+    let id: String
+    let title: String
+    var subtitle: String = ""
+    let badge: Badge
+    var shortcut: String?
+    let action: () -> Void
+}
+
+private struct PaletteSectionData: Identifiable {
+    let title: String
+    let entries: [PaletteEntry]
+    var id: String { title }
+}
+
+/// The palette that drops from the top of the window, as Termius's ⌘K and ⌘J do.
+struct CommandPalette: View {
+    @State var mode: PaletteMode
+    let onDismiss: () -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(SessionManager.self) private var sessions
+    @State private var query = ""
+    @State private var highlighted = 0
+    @FocusState private var focused: Bool
+
+    private var sections: [PaletteSectionData] {
+        mode == .hosts ? hostSections : jumpSections
+    }
+
+    private var entries: [PaletteEntry] { sections.flatMap(\.entries) }
+
+    var body: some View {
+        let sections = self.sections
+        let flat = sections.flatMap(\.entries)
+        VStack(spacing: 0) {
+            HStack(spacing: NK.space.sm) {
+                if mode == .jump {
+                    Text("Jump to")
+                        .font(NK.Fonts.caption)
+                        .foregroundStyle(NK.Palette.onAccent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(NK.Palette.accentFill))
+                } else {
+                    Image(systemName: "magnifyingglass").foregroundStyle(NK.Palette.secondaryText)
+                }
+                TextField(mode == .hosts ? "Search hosts or tabs" : "Tabs, sections and actions", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(NK.Fonts.body)
+                    .focused($focused)
+                    .onSubmit { activate(flat) }
+                    .onKeyPress(.downArrow) {
+                        highlighted = min(highlighted + 1, max(flat.count - 1, 0))
+                        return .handled
+                    }
+                    .onKeyPress(.upArrow) {
+                        highlighted = max(highlighted - 1, 0)
+                        return .handled
+                    }
+                    .onKeyPress(.escape) {
+                        onDismiss()
+                        return .handled
+                    }
+                    .accessibilityIdentifier("paletteField")
+                if mode == .hosts {
+                    Button {
+                        switchMode(.jump)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Jump To")
+                            NKKeycap(text: "⌘J")
+                        }
+                        .font(NK.Fonts.caption)
+                        .foregroundStyle(NK.Palette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    NKKeycap(text: "⌘K")
+                        .onTapGesture { switchMode(.hosts) }
+                }
+            }
+            .padding(.horizontal, NK.space.md)
+            .frame(height: 44)
+            Divider().overlay(NK.Palette.subtleBorder)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if flat.isEmpty {
+                            Text(query.isEmpty ? "Nothing here yet." : "No matches.")
+                                .font(NK.Fonts.body)
+                                .foregroundStyle(NK.Palette.secondaryText)
+                                .padding(NK.space.md)
+                        }
+                        ForEach(sections) { section in
+                            Text(verbatim: section.title)
+                                .font(NK.Fonts.caption.weight(.semibold))
+                                .foregroundStyle(NK.Palette.secondaryText)
+                                .padding(.horizontal, NK.space.sm)
+                                .padding(.top, NK.space.sm)
+                                .padding(.bottom, 2)
+                            ForEach(section.entries) { entry in
+                                let index = flat.firstIndex { $0.id == entry.id } ?? 0
+                                row(entry, isHighlighted: index == highlighted)
+                                    .id(entry.id)
+                                    .onTapGesture {
+                                        highlighted = index
+                                        activate(flat)
+                                    }
+                                    .onHover { if $0 { highlighted = index } }
+                            }
+                        }
+                    }
+                    .padding(NK.space.sm)
+                }
+                .frame(maxHeight: 360)
+                .onChange(of: highlighted) { _, index in
+                    if flat.indices.contains(index) { proxy.scrollTo(flat[index].id) }
+                }
+            }
+        }
+        .frame(width: NK.size.palette)
+        .background(RoundedRectangle(cornerRadius: NK.radius.xl).fill(NK.Palette.overlay))
+        .overlay(RoundedRectangle(cornerRadius: NK.radius.xl).strokeBorder(NK.Palette.subtleBorder))
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+        .onAppear { focused = true }
+        .onChange(of: query) { _, _ in highlighted = 0 }
+        .accessibilityIdentifier("commandPalette")
+    }
+
+    private func row(_ entry: PaletteEntry, isHighlighted: Bool) -> some View {
+        HStack(spacing: NK.space.sm) {
+            switch entry.badge {
+            case .host(let host): OSBadge(hostLabel: host.label, tags: host.tags, size: 20)
+            case .symbol(let symbol):
+                Image(systemName: symbol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(NK.Palette.secondaryText)
+                    .frame(width: 20, height: 20)
+            }
+            Text(verbatim: entry.title)
+                .font(NK.Fonts.body)
+                .foregroundStyle(isHighlighted ? NK.Palette.accent : NK.Palette.text)
+                .lineLimit(1)
+            Spacer(minLength: NK.space.sm)
+            Text(verbatim: entry.subtitle)
+                .font(NK.Fonts.caption)
+                .foregroundStyle(NK.Palette.tertiaryText)
+                .lineLimit(1)
+            if let shortcut = entry.shortcut { NKKeycap(text: shortcut) }
+        }
+        .padding(.horizontal, NK.space.sm)
+        .frame(height: 30)
+        .background(
+            RoundedRectangle(cornerRadius: NK.radius.md)
+                .fill(isHighlighted ? NK.Palette.selected : .clear)
+        )
+        .contentShape(Rectangle())
+    }
+
+    private func switchMode(_ new: PaletteMode) {
+        mode = new
+        query = ""
+        highlighted = 0
+        focused = true
+    }
+
+    private func activate(_ flat: [PaletteEntry]) {
+        guard flat.indices.contains(highlighted) else { return }
+        let entry = flat[highlighted]
+        onDismiss()
+        entry.action()
+    }
+
+    // MARK: Entries
+
+    private func hostEntry(_ host: HostRecord, prefix: String) -> PaletteEntry {
+        let path = app.vault.groupPath(to: host.groupId).map(\.name).joined(separator: " / ")
+        return PaletteEntry(
+            id: prefix + host.itemId, title: host.label,
+            subtitle: path.isEmpty ? host.address : path, badge: .host(host)
+        ) {
+            sessions.openTerminal(hostId: host.itemId)
+        }
+    }
+
+    private var hostSections: [PaletteSectionData] {
+        var result: [PaletteSectionData] = []
+        if let target = QuickConnectTarget.parse(query) {
+            let label = [target.username, target.host].compactMap { $0 }.joined(separator: "@")
+            result.append(PaletteSectionData(title: "Quick connect", entries: [
+                PaletteEntry(
+                    id: "quick", title: label, subtitle: "port \(target.port)",
+                    badge: .symbol("bolt.horizontal")
+                ) {
+                    sessions.strip.select(.vaults)
+                    MainWindowRequests.shared.quickConnect = target
+                }
+            ]))
+        }
+        if query.isEmpty {
+            let recent = sessions.recent.ids.compactMap(app.vault.host).map { hostEntry($0, prefix: "recent:") }
+            if !recent.isEmpty {
+                result.append(PaletteSectionData(title: "Recent connections", entries: recent))
+            }
+        }
+        let hosts = app.vault.hosts
+            .compactMap { host -> (HostRecord, Int)? in
+                let user = app.vault.resolvedIdentity(for: host)?.username ?? ""
+                return PaletteSearch.score(query, in: [host.label, host.address, user] + host.tags)
+                    .map { (host, $0) }
+            }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.label < $1.0.label }
+            .prefix(query.isEmpty ? 12 : 24)
+            .map { hostEntry($0.0, prefix: "host:") }
+        if !hosts.isEmpty { result.append(PaletteSectionData(title: "Hosts", entries: Array(hosts))) }
+        let tabs = sessions.orderedTabs
+            .filter { query.isEmpty || PaletteSearch.score(query, in: $0.title) != nil }
+            .map { tab in
+                PaletteEntry(
+                    id: "tab:\(tab.id)", title: tab.title, subtitle: "Open tab",
+                    badge: .symbol("terminal")
+                ) {
+                    sessions.strip.select(.session(tab.id))
+                }
+            }
+        if !tabs.isEmpty { result.append(PaletteSectionData(title: "Tabs", entries: tabs)) }
+        return result
+    }
+
+    private var jumpSections: [PaletteSectionData] {
+        func matches(_ text: String) -> Bool { PaletteSearch.score(query, in: text) != nil }
+        var tabs: [PaletteEntry] = [
+            PaletteEntry(id: "vaults", title: "Vaults", badge: .symbol("square.stack.3d.up"), shortcut: "⌘1") {
+                sessions.strip.select(.vaults)
+            },
+            PaletteEntry(id: "sftp", title: "SFTP", badge: .symbol("folder"), shortcut: "⌘2") {
+                sessions.strip.select(.sftp)
+            },
+        ]
+        for (offset, tab) in sessions.orderedTabs.enumerated() {
+            tabs.append(PaletteEntry(
+                id: "tab:\(tab.id)", title: tab.title, badge: .symbol("terminal"),
+                shortcut: offset < 6 ? "⌘\(offset + 3)" : nil
+            ) {
+                sessions.strip.select(.session(tab.id))
+            })
+        }
+        let go: [PaletteEntry] = [
+            ("Hosts", "server.rack", VaultSection.hosts),
+            ("Keychain", "key", .keychain),
+            ("Port Forwarding", "arrow.left.arrow.right", .forwards),
+            ("Known Hosts", "checkmark.shield", .knownHosts),
+        ].map { title, symbol, section in
+            PaletteEntry(id: "go:\(title)", title: title, subtitle: "Vaults", badge: .symbol(symbol)) {
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = section
+            }
+        }
+        let actions: [PaletteEntry] = [
+            PaletteEntry(id: "new-host", title: "New Host", badge: .symbol("plus"), shortcut: "⌘N") {
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .hosts
+                MainWindowRequests.shared.newHost = true
+            },
+            PaletteEntry(id: "new-group", title: "New Group", badge: .symbol("square.grid.2x2"), shortcut: "⇧⌘N") {
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .hosts
+                MainWindowRequests.shared.newGroup = true
+            },
+            PaletteEntry(id: "lock", title: "Lock NetKitty", badge: .symbol("lock"), shortcut: "⌃⌘L") {
+                app.lock()
+            },
+        ]
+        return [
+            PaletteSectionData(title: "Tabs", entries: tabs.filter { matches($0.title) }),
+            PaletteSectionData(title: "Go to", entries: go.filter { matches($0.title) }),
+            PaletteSectionData(title: "Actions", entries: actions.filter { matches($0.title) }),
+        ].filter { !$0.entries.isEmpty }
+    }
+}

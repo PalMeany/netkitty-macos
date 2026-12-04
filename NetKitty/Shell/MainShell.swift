@@ -46,6 +46,7 @@ struct MainShell: View {
             .toolbarBackground(.visible, for: .windowToolbar)
             .environment(\.chrome, chrome)
             .environment(\.colorScheme, chrome.colorScheme ?? systemScheme)
+            .overlay(alignment: .top) { palette }
             .onChange(of: sessions.strip.selection) { _, _ in focusActive() }
     }
 
@@ -67,9 +68,28 @@ struct MainShell: View {
         }
     }
 
+    /// `+` opens the palette on hosts: pick one and it opens in a new tab.
     private func newTab() {
-        sessions.strip.select(.vaults)
-        MainWindowRequests.shared.focusSearch = true
+        MainWindowRequests.shared.palette = .hosts
+    }
+
+    @ViewBuilder
+    private var palette: some View {
+        @Bindable var requests = MainWindowRequests.shared
+        if let mode = requests.palette {
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.18)
+                    .ignoresSafeArea()
+                    .onTapGesture { requests.palette = nil }
+                CommandPalette(mode: mode) {
+                    requests.palette = nil
+                    focusActive()
+                }
+                .id(mode)
+                .padding(.top, 56)
+            }
+            .transition(.opacity)
+        }
     }
 
     /// Keys go to the terminal that is showing, and nowhere else.

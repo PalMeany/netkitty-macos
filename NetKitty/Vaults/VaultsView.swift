@@ -40,6 +40,18 @@ struct MainView: View {
         .background(NK.Palette.app)
         .animation(.easeOut(duration: NK.T.Motion.panel), value: inspected?.id)
         .onChange(of: section) { _, _ in inspected = nil }
+        .onChange(of: MainWindowRequests.shared.section) { _, requested in
+            if let requested {
+                MainWindowRequests.shared.section = nil
+                section = requested
+            }
+        }
+        .onAppear {
+            if let requested = MainWindowRequests.shared.section {
+                MainWindowRequests.shared.section = nil
+                section = requested
+            }
+        }
     }
 
     @ViewBuilder
