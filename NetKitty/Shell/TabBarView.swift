@@ -38,8 +38,7 @@ struct TabBarView: View {
                     .padding(.horizontal, 2)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+            HStack(spacing: 6) {
                     ForEach(sessions.orderedTabs) { tab in
                         SessionTabButton(
                             tab: tab, isSelected: sessions.strip.selection == .session(tab.id)
@@ -54,9 +53,7 @@ struct TabBarView: View {
                             return true
                         }
                     }
-                }
             }
-            .scrollClipDisabled()
 
             Button(action: onNewTab) {
                 Image(systemName: "plus")
@@ -184,7 +181,7 @@ private struct SessionTabButton: View {
         .foregroundStyle(isSelected ? chrome.onAccent : chrome.text)
         .padding(.leading, 6)
         .padding(.trailing, 10)
-        .frame(minWidth: NK.size.tabMinWidth, maxWidth: NK.size.tabMaxWidth, minHeight: 28, maxHeight: 28)
+        .frame(minWidth: 72, idealWidth: NK.size.tabMaxWidth, maxWidth: NK.size.tabMaxWidth, minHeight: 28, maxHeight: 28)
         .background(
             RoundedRectangle(cornerRadius: NK.radius.md)
                 .fill(isSelected ? chrome.accent : (hovering ? chrome.selected : chrome.surface))

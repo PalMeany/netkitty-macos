@@ -37,7 +37,7 @@ struct HostsScreen: View {
             toolbar
                 .padding(.horizontal, NK.space.xl)
                 .padding(.vertical, NK.space.sm)
-            ScrollView {
+            NKScrollView {
                 VStack(alignment: .leading, spacing: NK.space.md) {
                     if groupId != nil { breadcrumbs }
                     if !listing.groups.isEmpty {

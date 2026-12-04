@@ -72,8 +72,10 @@ struct SyncFooter: View {
             HStack(spacing: 6) {
                 Image(systemName: line.symbol)
                 Text(verbatim: line.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer()
-                if let pending = app.status?.pendingItems, pending > 0 {
+                if app.status?.signedIn == true, let pending = app.status?.pendingItems, pending > 0 {
                     Text("\(pending) waiting")
                         .foregroundStyle(.tertiary)
                 }

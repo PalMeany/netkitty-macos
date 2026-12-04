@@ -49,7 +49,7 @@ struct InspectorPanel<Content: View, Footer: View, Menu: View>: View {
             }
             .padding(.horizontal, NK.space.lg)
             .frame(height: 52)
-            ScrollView {
+            NKScrollView {
                 VStack(spacing: NK.space.md) {
                     content
                 }

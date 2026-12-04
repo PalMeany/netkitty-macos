@@ -239,3 +239,30 @@ struct NKKeycap: View {
             .background(RoundedRectangle(cornerRadius: 4).fill(NK.Palette.selected))
     }
 }
+
+// MARK: Scrolling
+
+/// A vertical `ScrollView`. Offscreen renders of the screens (DEBUG only) cannot draw an
+/// AppKit-backed scroll view, so there it lays the content out flat.
+struct NKScrollView<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        #if DEBUG
+            if NKRendering.flat {
+                content.frame(maxHeight: .infinity, alignment: .top).clipped()
+            } else {
+                ScrollView { content }
+            }
+        #else
+            ScrollView { content }
+        #endif
+    }
+}
+
+#if DEBUG
+    /// Set by the offscreen screen renderer, never by the app.
+    @MainActor enum NKRendering {
+        static var flat = false
+    }
+#endif

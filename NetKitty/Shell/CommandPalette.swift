@@ -97,7 +97,7 @@ struct CommandPalette: View {
             .frame(height: 44)
             Divider().overlay(NK.Palette.subtleBorder)
             ScrollViewReader { proxy in
-                ScrollView {
+                NKScrollView {
                     VStack(alignment: .leading, spacing: 2) {
                         if flat.isEmpty {
                             Text(query.isEmpty ? "Nothing here yet." : "No matches.")

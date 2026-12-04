@@ -1,0 +1,161 @@
+import AppKit
+import SwiftUI
+
+/// Renders the redesigned screens to PNG with fake data, with no window and no network
+/// beyond TEST-NET addresses that nothing answers.
+@main
+struct Snap {
+    @MainActor
+    static func main() async throws {
+        _ = NSApplication.shared
+        NKRendering.flat = true
+        let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let data = FileManager.default.temporaryDirectory.appendingPathComponent("nk-snap-data-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: data) }
+
+        let environment = AppEnvironment(
+            dataDirectory: data, secretStore: MemorySecretStore(), defaults: MemoryPreferences(),
+            usesKeychain: false, seedPath: nil)
+        let app = AppModel(environment: environment)
+        app.start()
+        try await app.createLocalVault()
+        try seed(app)
+        let sessions = SessionManager(app: app)
+
+        let size = CGSize(width: 1400, height: 860)
+        for dark in [true, false] {
+            let suffix = dark ? "dark" : "light"
+            render(window(app, sessions, dark: dark) { MainView() }, "01-hosts-\(suffix)", size, dark)
+            let host = app.vault.hosts.first { $0.label == "web-1" }!
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.hosts))
+                    HostsScreen(groupId: .constant(nil), inspected: .constant(nil))
+                    HostInspector(record: host, username: nil, connectWhenSaved: false) {}
+                }
+            }, "02-inspector-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                ZStack(alignment: .top) {
+                    MainView()
+                    Color.black.opacity(0.18)
+                    CommandPalette(mode: .hosts) {}.padding(.top, 12)
+                }
+            }, "03-palette-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                ZStack(alignment: .top) {
+                    MainView()
+                    Color.black.opacity(0.18)
+                    CommandPalette(mode: .jump) {}.padding(.top, 12)
+                }
+            }, "04-jump-\(suffix)", size, dark)
+        }
+
+        // Terminal tabs: the chrome takes the theme's colors.
+        for id in ["web-1", "db", "edge"] {
+            if let host = app.vault.hosts.first(where: { $0.label == id }) {
+                sessions.openTerminal(hostId: host.itemId)
+            }
+        }
+        for themeId in ["netkitty-dark", "netkitty-light", "kanagawa-wave", "rose-pine-dawn"] {
+            app.terminalSettings.themeId = themeId
+            let theme = TerminalTheme.named(themeId)!
+            let chrome = Chrome(ChromePalette.derive(from: theme))
+            render(
+                window(app, sessions, dark: theme.isDark, chrome: chrome) {
+                    ZStack(alignment: .topLeading) {
+                        chrome.terminal
+                        Text(verbatim: "ubuntu@web-1:~$ ls\nbin  etc  home  srv  var\nubuntu@web-1:~$ ▍")
+                            .font(.system(size: 14, design: .monospaced))
+                            .foregroundStyle(Color(rgb: theme.foreground))
+                            .padding(14)
+                    }
+                }, "05-terminal-\(themeId)", CGSize(width: 1100, height: 420), theme.isDark)
+        }
+        print("rendered to \(out.path)")
+
+        func render<V: View>(_ view: V, _ name: String, _ size: CGSize, _ dark: Bool) {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            NSAppearance.current = NSApp.appearance
+            let renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height))
+            renderer.scale = 2
+            guard let image = renderer.cgImage else { return print("failed: \(name)") }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let png = bitmap.representation(using: .png, properties: [:])!
+            try? png.write(to: out.appendingPathComponent("\(name).png"))
+        }
+    }
+
+    /// A stand-in for the window: the tab bar where the title bar is, then the content.
+    @MainActor
+    static func window<Content: View>(
+        _ app: AppModel, _ sessions: SessionManager, dark: Bool, chrome: Chrome = .ui,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach([Color.red, .yellow, .green], id: \.self) {
+                        Circle().fill($0.opacity(0.85)).frame(width: 12, height: 12)
+                    }
+                }
+                .frame(width: 70)
+                TabBarView(onNewTab: {})
+                Image(systemName: "lock").foregroundStyle(chrome.secondaryText).padding(.trailing, 12)
+            }
+            .frame(height: 40)
+            .background(chrome.background)
+            content()
+        }
+        .environment(app)
+        .environment(sessions)
+        .environment(\.chrome, chrome)
+        .environment(\.colorScheme, dark ? .dark : .light)
+    }
+
+    @MainActor
+    static func seed(_ app: AppModel) throws {
+        var identity = IdentityRecord.draft()
+        identity.label = "deploy"
+        identity.username = "deploy"
+        let deploy = try app.vault.save(identity)
+        identity.label = "root"
+        identity.username = "root"
+        identity.id = nil
+        let root = try app.vault.save(identity)
+
+        func group(_ name: String, parent: String? = nil) throws -> String {
+            var record = GroupRecord.draft(parentId: parent)
+            record.name = name
+            record.defaultIdentityId = deploy
+            return try app.vault.save(record)
+        }
+        let prod = try group("Production")
+        let eu = try group("EU", parent: prod)
+        let staging = try group("Staging")
+        _ = try group("Home lab")
+
+        var n = 10
+        func host(_ label: String, group: String?, tags: [String], identity: String? = nil) throws {
+            n += 1
+            var record = HostRecord.draft(groupId: group)
+            record.label = label
+            record.address = "192.0.2.\(n)"
+            record.tags = tags
+            record.identityId = identity
+            try app.vault.save(record)
+        }
+        try host("web-1", group: nil, tags: ["ubuntu", "nginx"], identity: root)
+        try host("db", group: nil, tags: ["debian", "postgres"], identity: root)
+        try host("edge", group: nil, tags: ["alpine"], identity: deploy)
+        try host("build-runner", group: nil, tags: ["ubuntu", "ci"], identity: deploy)
+        try host("arch workstation", group: nil, tags: ["arch"], identity: root)
+        try host("bastion", group: nil, tags: ["debian"], identity: deploy)
+        try host("mail", group: nil, tags: ["centos"], identity: root)
+        try host("nas", group: nil, tags: ["freebsd"], identity: root)
+        try host("api-eu-1", group: eu, tags: ["ubuntu"])
+        try host("api-eu-2", group: eu, tags: ["ubuntu"])
+        try host("web-staging", group: staging, tags: ["ubuntu"])
+        try host("web-prod", group: prod, tags: ["ubuntu"])
+    }
+}

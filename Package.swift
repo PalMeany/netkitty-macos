@@ -21,7 +21,7 @@ let package = Package(
             exclude: [
                 "CORE_COMMIT", "Config", "NetKitty", "NetKitty.xcodeproj",
                 "NetKittyIntegrationTests", "NetKittyTests", "NetKittyUITests", "README.md",
-                "Vendor/NetKittyCore.xcframework", "scripts",
+                "Vendor/NetKittyCore.xcframework", "scripts", "tools", "build", "build-screens",
             ],
             sources: ["NetKittyLogic", "Vendor/swift"],
             swiftSettings: [

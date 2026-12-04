@@ -1,0 +1,21 @@
+// swift-tools-version: 5.10
+import PackageDescription
+
+// Renders NetKitty screens to PNG without a window, for checking the redesign. Temporary.
+let package = Package(
+    name: "Snap",
+    platforms: [.macOS(.v14)],
+    dependencies: [.package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.2")],
+    targets: [
+        .binaryTarget(name: "NetKittyCore", path: "Vendor/NetKittyCore.xcframework"),
+        .executableTarget(
+            name: "Snap",
+            dependencies: ["NetKittyCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
+            swiftSettings: [.define("NETKITTY_DEV_KEYCHAIN")],
+            linkerSettings: [
+                .linkedFramework("Security"), .linkedFramework("SystemConfiguration"),
+                .linkedFramework("LocalAuthentication"),
+            ]
+        ),
+    ]
+)
