@@ -1,42 +1,5 @@
 import SwiftUI
 
-enum SidebarItem: Hashable {
-    case hosts(group: String?)
-    case identities
-    case keys
-    case forwards
-    case knownHosts
-    case conflicts
-}
-
-struct MainView: View {
-    @Environment(AppModel.self) private var app
-    @State private var selection: SidebarItem? = .hosts(group: nil)
-
-    var body: some View {
-        NavigationSplitView {
-            SidebarView(selection: $selection)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
-        } detail: {
-            Group {
-                switch selection ?? .hosts(group: nil) {
-                case .hosts(let group): HostsView(groupId: group)
-                case .identities: IdentitiesView()
-                case .keys: KeysView()
-                case .forwards: ForwardsView()
-                case .knownHosts: KnownHostsView()
-                case .conflicts: ConflictsView()
-                }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let warning = app.sync.integrityWarning {
-                    IntegrityBanner(warning: warning) { app.sync.dismissIntegrityWarning() }
-                }
-            }
-        }
-    }
-}
-
 /// The server replayed or altered data. This must be impossible to miss.
 struct IntegrityBanner: View {
     let warning: SyncCenter.IntegrityWarning
@@ -81,120 +44,6 @@ struct IntegrityBanner: View {
         .background(.red)
         .accessibilityIdentifier("integrityWarning")
     }
-}
-
-struct GroupNode: Identifiable {
-    let group: GroupRecord
-    let children: [GroupNode]?
-    var id: String { group.itemId }
-}
-
-struct SidebarView: View {
-    @Binding var selection: SidebarItem?
-    @Environment(AppModel.self) private var app
-    @State private var editingGroup: GroupRecord?
-    @State private var deletingGroup: GroupRecord?
-    @State private var error: String?
-
-    private func nodes(parent: String?, seen: Set<String> = []) -> [GroupNode] {
-        app.vault.childGroups(of: parent).compactMap { group in
-            guard !seen.contains(group.itemId) else { return nil }
-            let children = nodes(parent: group.itemId, seen: seen.union([group.itemId]))
-            return GroupNode(group: group, children: children.isEmpty ? nil : children)
-        }
-    }
-
-    var body: some View {
-        @Bindable var requests = MainWindowRequests.shared
-        List(selection: $selection) {
-            Section("Vault") {
-                Label("Hosts", systemImage: "server.rack")
-                    .tag(SidebarItem.hosts(group: nil))
-                    .accessibilityIdentifier("sidebarHosts")
-                Label("Identities", systemImage: "person.crop.circle")
-                    .tag(SidebarItem.identities)
-                Label("SSH Keys", systemImage: "key")
-                    .tag(SidebarItem.keys)
-                Label("Port Forwards", systemImage: "arrow.left.arrow.right")
-                    .tag(SidebarItem.forwards)
-                Label("Known Hosts", systemImage: "checkmark.shield")
-                    .tag(SidebarItem.knownHosts)
-                if !app.vault.conflicts.isEmpty {
-                    Label("Conflicts", systemImage: "exclamationmark.arrow.triangle.2.circlepath")
-                        .badge(app.vault.conflicts.count)
-                        .tag(SidebarItem.conflicts)
-                }
-            }
-            if !app.vault.groups.isEmpty {
-                Section("Groups") {
-                    OutlineGroup(nodes(parent: nil), children: \.children) { node in
-                        Label {
-                            Text(verbatim: node.group.name)
-                        } icon: {
-                            Image(systemName: "folder")
-                        }
-                        .tag(SidebarItem.hosts(group: node.group.itemId))
-                        .contextMenu {
-                            Button("Edit Group…") { editingGroup = node.group }
-                                .disabled(node.group.readOnly)
-                            Button("New Subgroup…") {
-                                editingGroup = .draft(parentId: node.group.itemId)
-                            }
-                            Divider()
-                            Button("Delete Group…", role: .destructive) {
-                                deletingGroup = node.group
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                FormError(message: error).padding(.horizontal, 12)
-                SyncFooter()
-            }
-        }
-        .sheet(item: Binding(
-            get: { editingGroup.map(GroupEdit.init) },
-            set: { editingGroup = $0?.record }
-        )) { edit in
-            GroupEditor(record: edit.record)
-        }
-        .onChange(of: requests.newGroup) { _, requested in
-            if requested {
-                requests.newGroup = false
-                editingGroup = .draft()
-            }
-        }
-        .alert(
-            "Delete this group?",
-            isPresented: Binding(
-                get: { deletingGroup != nil }, set: { if !$0 { deletingGroup = nil } }
-            ),
-            presenting: deletingGroup
-        ) { group in
-            Button("Delete", role: .destructive) { delete(group) }
-        } message: { _ in
-            Text("Its hosts stay in the vault.")
-        }
-    }
-
-    private func delete(_ group: GroupRecord) {
-        do {
-            try app.vault.delete(group.itemId)
-            error = nil
-            if selection == .hosts(group: group.itemId) { selection = .hosts(group: nil) }
-        } catch {
-            self.error = error.displayMessage
-        }
-    }
-}
-
-struct GroupEdit: Identifiable {
-    let id = UUID()
-    let record: GroupRecord
 }
 
 /// Sync state at the foot of the sidebar.
@@ -342,8 +191,7 @@ struct ConflictsView: View {
             }
         }
         .safeAreaInset(edge: .bottom) { FormError(message: error).padding(8) }
-        .navigationTitle("Conflicts")
-        .navigationSubtitle("Two edits met. The later one is current, and the other was kept here.")
+        .sectionHeader("Conflicts") { EmptyView() }
     }
 
     private func run(_ action: () throws -> Void) {

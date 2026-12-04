@@ -85,8 +85,7 @@ struct ForwardsView: View {
                 }
             }
         }
-        .navigationTitle("Port Forwards")
-        .toolbar {
+        .sectionHeader("Port Forwards") {
             Button {
                 app.vault.hosts.first.map {
                     editing = ForwardEdit(record: .draft(hostId: $0.itemId))

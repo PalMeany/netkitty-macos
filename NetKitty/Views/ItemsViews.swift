@@ -53,8 +53,7 @@ struct IdentitiesView: View {
                 }
             }
         }
-        .navigationTitle("Identities")
-        .toolbar {
+        .sectionHeader("Identities") {
             Button {
                 editing = IdentityEdit(record: .draft())
             } label: {
@@ -202,8 +201,7 @@ struct KeysView: View {
                 }
             }
         }
-        .navigationTitle("SSH Keys")
-        .toolbar {
+        .sectionHeader("SSH Keys") {
             Button {
                 selection.first.flatMap(app.vault.sshKey).map(copyPublicKey)
             } label: {
@@ -400,7 +398,7 @@ struct KnownHostsView: View {
                 )
             }
         }
-        .navigationTitle("Known Hosts")
+        .sectionHeader("Known Hosts") { EmptyView() }
         .safeAreaInset(edge: .bottom) {
             if error != nil { FormError(message: error).padding(8) }
         }

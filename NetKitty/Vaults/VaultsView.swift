@@ -1,0 +1,143 @@
+import SwiftUI
+
+enum VaultSection: Hashable {
+    case hosts, keychain, forwards, knownHosts, conflicts
+}
+
+/// The Vaults tab: the section sidebar, the section, and the inspector on the right.
+struct MainView: View {
+    @Environment(AppModel.self) private var app
+    @State private var section: VaultSection = .hosts
+    @State private var groupId: String?
+    @State private var inspected: Inspected?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VaultSidebar(section: $section)
+            Divider().overlay(NK.Palette.subtleBorder)
+            VStack(spacing: 0) {
+                if let warning = app.sync.integrityWarning {
+                    IntegrityBanner(warning: warning) { app.sync.dismissIntegrityWarning() }
+                }
+                Group {
+                    switch section {
+                    case .hosts: HostsScreen(groupId: $groupId, inspected: $inspected)
+                    case .keychain: KeychainScreen()
+                    case .forwards: ForwardsView()
+                    case .knownHosts: KnownHostsView()
+                    case .conflicts: ConflictsView()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if let inspected, section == .hosts {
+                Divider().overlay(NK.Palette.subtleBorder)
+                inspector(for: inspected)
+                    .id(inspected.id)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .background(NK.Palette.app)
+        .animation(.easeOut(duration: NK.T.Motion.panel), value: inspected?.id)
+        .onChange(of: section) { _, _ in inspected = nil }
+    }
+
+    @ViewBuilder
+    private func inspector(for item: Inspected) -> some View {
+        switch item {
+        case .host(let record, let username, let connect):
+            HostInspector(record: record, username: username, connectWhenSaved: connect) {
+                inspected = nil
+            }
+        case .group(let record):
+            GroupInspector(record: record) { inspected = nil }
+        }
+    }
+}
+
+/// The section list on the left of Vaults, with sync state at its foot.
+struct VaultSidebar: View {
+    @Binding var section: VaultSection
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            item(.hosts, "Hosts", "server.rack", id: "sidebarHosts")
+            item(.keychain, "Keychain", "key", id: "sidebarKeychain")
+            item(.forwards, "Port Forwarding", "arrow.left.arrow.right", id: "sidebarForwards")
+            item(.knownHosts, "Known Hosts", "checkmark.shield", id: "sidebarKnownHosts")
+            if !app.vault.conflicts.isEmpty {
+                item(.conflicts, "Conflicts", "exclamationmark.arrow.triangle.2.circlepath",
+                     badge: app.vault.conflicts.count, id: "sidebarConflicts")
+            }
+            Spacer()
+            SyncFooter()
+        }
+        .padding(.top, NK.space.md)
+        .padding(.horizontal, NK.space.sm)
+        .frame(width: NK.size.sidebarWidth)
+        .frame(maxHeight: .infinity)
+        .background(NK.Palette.sidebar)
+    }
+
+    private func item(
+        _ target: VaultSection, _ title: String, _ symbol: String, badge: Int = 0, id: String
+    ) -> some View {
+        SidebarButton(
+            title: title, symbol: symbol, badge: badge, isSelected: section == target
+        ) {
+            section = target
+        }
+        .accessibilityIdentifier(id)
+    }
+}
+
+private struct SidebarButton: View {
+    let title: String
+    let symbol: String
+    let badge: Int
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: NK.space.sm) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13))
+                    .frame(width: 18)
+                Text(verbatim: title)
+                    .font(NK.Fonts.body)
+                Spacer(minLength: 0)
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(NK.Fonts.micro)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(NK.Palette.warning.opacity(0.3)))
+                }
+            }
+            .foregroundStyle(isSelected ? NK.Palette.text : NK.Palette.secondaryText)
+            .padding(.horizontal, NK.space.sm)
+            .frame(height: 34)
+            .background(
+                RoundedRectangle(cornerRadius: NK.radius.md)
+                    .fill(isSelected ? NK.Palette.selected : (hovering ? NK.Palette.hover : .clear))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Keys and identities on one screen, as Termius's Keychain shows them.
+struct KeychainScreen: View {
+    var body: some View {
+        VSplitView {
+            KeysView().frame(minHeight: 180)
+            IdentitiesView().frame(minHeight: 180)
+        }
+        .background(NK.Palette.app)
+    }
+}
