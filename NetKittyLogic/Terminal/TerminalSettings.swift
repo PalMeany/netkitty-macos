@@ -1,58 +1,42 @@
 import Foundation
 import Observation
 
-struct TerminalTheme: Identifiable, Equatable {
+struct TerminalTheme: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
+    let isDark: Bool
     let foreground: UInt32
     let background: UInt32
     let cursor: UInt32
+    let selection: UInt32
+    /// Paints the active tab and pane. See `ChromePalette`.
+    let accent: UInt32
     /// The 16 ANSI colors.
     let ansi: [UInt32]
 
+    /// Follows the system appearance: NetKitty Dark or NetKitty Light.
     static let systemId = "system"
+    static let defaultDarkId = "netkitty-dark"
+    static let defaultLightId = "netkitty-light"
 
-    static let light = TerminalTheme(
-        id: "light", name: "Light", foreground: 0x1D1F21, background: 0xFFFFFF, cursor: 0x4F6AC6,
-        ansi: [
-            0x1D1F21, 0xC4322E, 0x2F8F3A, 0x9A7300, 0x2F5FC4, 0x9A3FB0, 0x1F8A98, 0xD4D4D4,
-            0x6A6E73, 0xE0443E, 0x3AA648, 0xB58900, 0x4078E0, 0xB454CC, 0x2AA3B3, 0xF2F2F2,
-        ])
-    static let dark = TerminalTheme(
-        id: "dark", name: "Dark", foreground: 0xE6E6E6, background: 0x1B1C1F, cursor: 0x7D99F0,
-        ansi: [
-            0x2A2B30, 0xF0605C, 0x5BC46B, 0xE0B341, 0x6C97F0, 0xC77FE0, 0x4CC3D2, 0xD0D0D0,
-            0x6D7075, 0xFF7B77, 0x75DA85, 0xF2CB63, 0x8BAEFA, 0xD79BEC, 0x6AD6E3, 0xFFFFFF,
-        ])
-    static let solarizedDark = TerminalTheme(
-        id: "solarized-dark", name: "Solarized Dark", foreground: 0x839496, background: 0x002B36,
-        cursor: 0x93A1A1,
-        ansi: [
-            0x073642, 0xDC322F, 0x859900, 0xB58900, 0x268BD2, 0xD33682, 0x2AA198, 0xEEE8D5,
-            0x002B36, 0xCB4B16, 0x586E75, 0x657B83, 0x839496, 0x6C71C4, 0x93A1A1, 0xFDF6E3,
-        ])
-    static let solarizedLight = TerminalTheme(
-        id: "solarized-light", name: "Solarized Light", foreground: 0x657B83, background: 0xFDF6E3,
-        cursor: 0x586E75,
-        ansi: [
-            0x073642, 0xDC322F, 0x859900, 0xB58900, 0x268BD2, 0xD33682, 0x2AA198, 0xEEE8D5,
-            0x002B36, 0xCB4B16, 0x586E75, 0x657B83, 0x839496, 0x6C71C4, 0x93A1A1, 0xFDF6E3,
-        ])
-    static let nord = TerminalTheme(
-        id: "nord", name: "Nord", foreground: 0xD8DEE9, background: 0x2E3440, cursor: 0xD8DEE9,
-        ansi: [
-            0x3B4252, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x88C0D0, 0xE5E9F0,
-            0x4C566A, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x8FBCBB, 0xECEFF4,
-        ])
+    /// IDs the first builds saved, before the shared catalog.
+    static let legacyIds = ["dark": defaultDarkId, "light": defaultLightId]
 
-    static let named = [light, dark, solarizedLight, solarizedDark, nord]
+    static func named(_ id: String) -> TerminalTheme? {
+        let id = legacyIds[id] ?? id
+        return catalog.first { $0.id == id }
+    }
+
+    static func system(dark: Bool) -> TerminalTheme {
+        named(dark ? defaultDarkId : defaultLightId) ?? catalog[0]
+    }
 }
 
 /// Font and color settings, shared by every terminal.
 @MainActor
 @Observable
 final class TerminalSettings {
-    static let defaultFontSize = 13.0
+    static let defaultFontSize = DesignTokens.FontSize.terminal
     static let fontSizes = 8.0...36.0
 
     var fontName: String { didSet { defaults.set(fontName, forKey: DefaultsKey.terminalFontName) } }
@@ -72,7 +56,8 @@ final class TerminalSettings {
         fontName = defaults.string(forKey: DefaultsKey.terminalFontName) ?? ""
         let size = defaults.double(forKey: DefaultsKey.terminalFontSize)
         fontSize = size > 0 ? size : Self.defaultFontSize
-        themeId = defaults.string(forKey: DefaultsKey.terminalTheme) ?? TerminalTheme.systemId
+        let stored = defaults.string(forKey: DefaultsKey.terminalTheme) ?? TerminalTheme.systemId
+        themeId = TerminalTheme.legacyIds[stored] ?? stored
         optionAsMeta = defaults.object(forKey: DefaultsKey.terminalOptionAsMeta) as? Bool ?? true
         let lines = defaults.integer(forKey: DefaultsKey.terminalScrollback)
         scrollback = lines > 0 ? lines : 10_000
@@ -80,10 +65,7 @@ final class TerminalSettings {
 
     /// The theme to draw with under this appearance.
     func theme(darkAppearance: Bool) -> TerminalTheme {
-        if let chosen = TerminalTheme.named.first(where: { $0.id == themeId }) {
-            return chosen
-        }
-        return darkAppearance ? .dark : .light
+        TerminalTheme.named(themeId) ?? .system(dark: darkAppearance)
     }
 
     func increaseFont() {

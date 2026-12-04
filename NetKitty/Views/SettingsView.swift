@@ -79,7 +79,7 @@ private struct TerminalSettingsView: View {
             Section("Appearance") {
                 Picker("Theme", selection: $settings.themeId) {
                     Text("Match System").tag(TerminalTheme.systemId)
-                    ForEach(TerminalTheme.named) { theme in
+                    ForEach(TerminalTheme.catalog) { theme in
                         Text(verbatim: theme.name).tag(theme.id)
                     }
                 }
