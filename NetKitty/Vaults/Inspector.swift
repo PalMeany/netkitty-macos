@@ -345,7 +345,10 @@ struct HostInspector: View {
                 .disabled(record.id == nil || !isValid)
             Button("Copy Address") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(record.address.trimmingCharacters(in: .whitespaces), forType: .string)
+                // As the card's menu copies it: the port only when it is not 22.
+                let address = record.address.trimmingCharacters(in: .whitespaces)
+                let port = parsedPort ?? record.port
+                NSPasteboard.general.setString(port == 22 ? address : "\(address):\(port)", forType: .string)
             }
             .disabled(record.address.trimmingCharacters(in: .whitespaces).isEmpty)
             Divider()
@@ -718,16 +721,37 @@ private struct HostThemePicker: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
 
+    private var name: String {
+        themeId.flatMap(TerminalTheme.named)?.name ?? "Default from Settings"
+    }
+
+    /// One row, as Termius draws it: the theme's colours, its name, and the menu of themes.
     var body: some View {
-        VStack(alignment: .leading, spacing: NK.space.xs) {
-            Text("Terminal theme").font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
-            HStack(spacing: NK.space.sm) {
-                ThemeSwatch(theme: app.terminalSettings.theme(darkAppearance: scheme == .dark, hostThemeId: themeId))
-                NKPickerField(
-                    symbol: "paintpalette", prompt: "Default from Settings", selection: $themeId,
-                    options: TerminalTheme.catalog.map { ($0.id, $0.name) })
+        Menu {
+            Button("Default from Settings") { themeId = nil }
+            Divider()
+            ForEach(TerminalTheme.catalog) { theme in
+                Button(theme.name) { themeId = theme.id }
             }
+        } label: {
+            HStack(spacing: NK.space.md) {
+                ThemeSwatch(theme: app.terminalSettings.theme(darkAppearance: scheme == .dark, hostThemeId: themeId))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Terminal theme").font(NK.Fonts.micro).foregroundStyle(NK.Palette.secondaryText)
+                    Text(verbatim: name).font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
+                }
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10))
+                    .foregroundStyle(NK.Palette.tertiaryText)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 52)
+            .background(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
+            .contentShape(Rectangle())
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
         .accessibilityIdentifier("hostTheme")
     }
 }
