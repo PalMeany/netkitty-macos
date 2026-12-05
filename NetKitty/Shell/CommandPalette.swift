@@ -33,6 +33,7 @@ struct CommandPalette: View {
     let onDismiss: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
+    @Environment(\.colorScheme) private var colorScheme
     @State private var query = ""
     @State private var highlighted = 0
     @FocusState private var focused: Bool
@@ -141,9 +142,19 @@ struct CommandPalette: View {
                             }
                         }
                     }
+                    // Room under the last row for the fade, so that a list that fits is not cut.
+                    .padding(.bottom, 18)
                 }
                 .frame(maxHeight: 360, alignment: .top)
                 .clipped()
+                // A row cut by the edge fades out, so that it reads as "more below".
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 18)
+                    }
+                }
                 .onChange(of: highlighted) { _, index in
                     if flat.indices.contains(index) { proxy.scrollTo(flat[index].id) }
                 }
@@ -154,7 +165,7 @@ struct CommandPalette: View {
         .background(NK.Palette.overlay)
         .clipShape(RoundedRectangle(cornerRadius: NK.radius.xl))
         .overlay(RoundedRectangle(cornerRadius: NK.radius.xl).strokeBorder(NK.Palette.subtleBorder))
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 24, y: 8)
         .onAppear { focused = true }
         .onChange(of: query) { _, _ in highlighted = 0 }
         .accessibilityIdentifier("commandPalette")
@@ -327,6 +338,11 @@ struct CommandPalette: View {
         ]
         return [
             PaletteSectionData(title: "Tabs", entries: tabs.filter { matches($0.title) }),
+            PaletteSectionData(title: "Quick connect", entries: [
+                PaletteEntry(id: "jump:local", title: "Local Terminal", badge: .symbol("laptopcomputer"), shortcut: "⌘L") {
+                    sessions.openLocalTerminal()
+                }
+            ].filter { matches($0.title) }),
             PaletteSectionData(title: "Go to", entries: go.filter { matches($0.title) }),
             PaletteSectionData(title: "Actions", entries: actions.filter { matches($0.title) }),
         ].filter { !$0.entries.isEmpty }
