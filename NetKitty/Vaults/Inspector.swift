@@ -304,9 +304,13 @@ struct HostInspector: View {
     @State private var replacingCredentials = false
     private let connectWhenSaved: Bool
 
-    init(record: HostRecord, username: String?, connectWhenSaved: Bool, onClose: @escaping () -> Void) {
+    init(
+        record: HostRecord, username: String?, connectWhenSaved: Bool, showMore: Bool = false,
+        onClose: @escaping () -> Void
+    ) {
         self.onClose = onClose
         self.connectWhenSaved = connectWhenSaved
+        _showMore = State(initialValue: showMore)
         _record = State(initialValue: record)
         _port = State(initialValue: String(record.port))
         _keepalive = State(initialValue: record.keepaliveSecs.map(String.init) ?? "")

@@ -46,6 +46,28 @@ struct Snap {
                     HostInspector(record: .draft(), username: nil, connectWhenSaved: false) {}
                 }
             }, "02b-new-host-\(suffix)", size, dark)
+            // Show more open: keepalive, startup snippet, the host's theme and notes.
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.hosts))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    HostsScreen(groupId: .constant(nil), inspected: .constant(.host(host)))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    HostInspector(record: host, username: nil, connectWhenSaved: false, showMore: true) {}
+                }
+            }, "02c-show-more-\(suffix)", size, dark)
+            // A group opened, with its path, and the hosts as a list.
+            let production = app.vault.groups.first { $0.name == "Production" }?.id
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.hosts))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    HostsScreen(groupId: .constant(production), inspected: .constant(nil))
+                }
+            }, "01b-group-\(suffix)", size, dark)
+            UserDefaults.standard.set(HostsLayout.list.rawValue, forKey: "hostsLayout")
+            render(window(app, sessions, dark: dark) { MainView() }, "01c-hosts-list-\(suffix)", size, dark)
+            UserDefaults.standard.removeObject(forKey: "hostsLayout")
             render(window(app, sessions, dark: dark) {
                 ZStack(alignment: .top) {
                     MainView()
@@ -76,6 +98,13 @@ struct Snap {
                     KeychainScreen(inspected: .key(key))
                 }
             }, "12-keychain-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen(inspected: .newKey(importing: true))
+                }
+            }, "12b-new-key-\(suffix)", size, dark)
             let rule = app.vault.forwards.first!
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
