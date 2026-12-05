@@ -44,6 +44,10 @@ struct ForwardsView: View {
                                 .buttonStyle(NKPrimaryButtonStyle())
                         }
                     }
+                } else if forwards.isEmpty && editing == nil {
+                    NKEmptyState(
+                        symbol: "magnifyingglass", title: "No rules match",
+                        message: "Try another name, host or port.")
                 } else {
                     NKScrollView {
                         VStack(alignment: .leading, spacing: NK.space.md) {
@@ -438,6 +442,10 @@ struct KnownHostsView: View {
                     NKEmptyState(
                         symbol: "checkmark.shield", title: "No known hosts yet",
                         message: "When you trust a server’s key, it appears here, on all your devices.")
+                } else if KnownHostListing.filter(app.vault.knownHosts, query: search).isEmpty {
+                    NKEmptyState(
+                        symbol: "magnifyingglass", title: "No known hosts match",
+                        message: "Try another host name, address or key type.")
                 } else {
                     NKScrollView {
                         VStack(alignment: .leading, spacing: NK.space.md) {

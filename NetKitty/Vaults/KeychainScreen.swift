@@ -97,10 +97,9 @@ struct KeychainScreen: View {
                                     ForEach(identities, id: \.itemId) { identityCard($0) }
                                 }
                             }
-                            if keys.isEmpty && identities.isEmpty {
-                                Text("Nothing matches.")
-                                    .font(NK.Fonts.body)
-                                    .foregroundStyle(NK.Palette.secondaryText)
+                            if keys.isEmpty && identities.isEmpty && !isNewKey && !isNewIdentity {
+                                NKEmptyState(symbol: "magnifyingglass", title: "Nothing matches", message: "Try another key or identity name, or a username.")
+                                    .frame(maxWidth: .infinity, minHeight: 360)
                             }
                         }
                         .padding(NK.space.xl)

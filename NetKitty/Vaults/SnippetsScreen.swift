@@ -66,10 +66,9 @@ struct SnippetsScreen: View {
                                     }
                                 }
                             }
-                            if groups.isEmpty {
-                                Text("No snippets match.")
-                                    .font(NK.Fonts.body)
-                                    .foregroundStyle(NK.Palette.secondaryText)
+                            if groups.isEmpty && draft == nil {
+                                NKEmptyState(symbol: "magnifyingglass", title: "No snippets match", message: "Try another name, script, package or tag.")
+                                    .frame(maxWidth: .infinity, minHeight: 360)
                             }
                         }
                         .padding(NK.space.xl)
