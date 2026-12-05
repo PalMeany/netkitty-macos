@@ -305,7 +305,7 @@ struct SftpBrowserView: View {
             Button { Task { await model.goForward() } } label: { Image(systemName: "chevron.right") }
                 .disabled(!model.history.canGoForward)
                 .help("Forward")
-            ScrollView(.horizontal, showsIndicators: false) {
+            NKHorizontalScroll {
                 HStack(spacing: 2) {
                     // As the local pane and Termius: no root `/` once inside a folder.
                     let all = RemotePath.crumbs(of: model.path)
@@ -328,7 +328,7 @@ struct SftpBrowserView: View {
                             .font(NK.Fonts.body)
                             .foregroundStyle(NK.Palette.text)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CrumbButtonStyle())
                     }
                 }
             }
@@ -342,6 +342,10 @@ struct SftpBrowserView: View {
     @ViewBuilder
     private func menu(for paths: Set<String>) -> some View {
         let entries = model.entries.filter { paths.contains($0.rowId) && !$0.unsafeName }
+        if let entry = entries.first, entries.count == 1 {
+            Button("Open") { Task { await model.open(entry) } }
+            Divider()
+        }
         if !entries.isEmpty {
             if let localFolder {
                 Button("Download to Local") { download(entries, to: localFolder) }
@@ -459,19 +463,18 @@ private struct TransfersPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Transfers").font(.callout.weight(.semibold))
+                Text("Transfers").font(NK.Fonts.bodyMedium).foregroundStyle(NK.Palette.text)
                 Spacer()
                 Button("Clear") { model.clearFinishedTransfers() }
-                    .buttonStyle(.link)
-                    .font(.callout)
+                    .buttonStyle(NKChipButtonStyle())
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            ScrollView {
+            .padding(.horizontal, NK.space.md)
+            .padding(.top, NK.space.sm)
+            NKScrollView {
                 VStack(spacing: 6) {
                     ForEach(model.transfers) { TransferRow(item: $0) }
                 }
-                .padding(12)
+                .padding(NK.space.md)
             }
             .frame(maxHeight: 120)
         }
@@ -483,35 +486,54 @@ private struct TransferRow: View {
     let item: TransferItem
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: NK.space.sm) {
             Image(systemName: item.direction == .upload ? "arrow.up" : "arrow.down")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(NK.Palette.secondaryText)
             Text(verbatim: UntrustedText.visible(item.name))
+                .foregroundStyle(NK.Palette.text)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: 220, alignment: .leading)
             switch item.state {
             case .running:
-                ProgressView(value: item.fraction ?? 0)
+                TransferBar(fraction: item.fraction ?? 0)
                 Button {
                     item.cancel()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
+                .foregroundStyle(NK.Palette.tertiaryText)
                 .help("Cancel")
             case .finished:
                 Spacer()
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(NK.Palette.success)
             case .cancelled:
                 Spacer()
-                Text("Cancelled").foregroundStyle(.secondary)
+                Text("Cancelled").foregroundStyle(NK.Palette.secondaryText)
             case .failed(let message):
                 Spacer()
-                Text(verbatim: message).foregroundStyle(.red).lineLimit(1).help(message)
+                Text(verbatim: message).foregroundStyle(NK.Palette.danger).lineLimit(1).help(message)
             }
         }
-        .font(.callout)
+        .font(NK.Fonts.caption)
+    }
+}
+
+/// A transfer's progress in the accent, on the app's own track.
+private struct TransferBar: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(NK.Palette.selected)
+                Capsule().fill(NK.Palette.accentFill)
+                    .frame(width: proxy.size.width * min(max(fraction, 0), 1))
+            }
+        }
+        .frame(height: 4)
+        .accessibilityValue(Text("\(Int(fraction * 100)) percent"))
     }
 }
 

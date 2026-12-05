@@ -96,7 +96,7 @@ struct LocalPaneView: View {
             Button { model.goForward() } label: { Image(systemName: "chevron.right") }
                 .disabled(!model.history.canGoForward)
                 .help("Forward")
-            ScrollView(.horizontal, showsIndicators: false) {
+            NKHorizontalScroll {
                 HStack(spacing: 2) {
                     // Like Finder, start below the volume root unless that is where we are.
                     let crumbs = model.crumbs.count > 1 ? Array(model.crumbs.dropFirst()) : model.crumbs
@@ -117,7 +117,7 @@ struct LocalPaneView: View {
                             .font(NK.Fonts.body)
                             .foregroundStyle(NK.Palette.text)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CrumbButtonStyle())
                     }
                 }
             }
@@ -176,7 +176,7 @@ struct LocalPaneView: View {
             Button("New Folder…") { newFolder = true }
             Button("Refresh") { model.reload() }
             if !entries.isEmpty {
-                Divider().overlay(NK.Palette.subtleBorder)
+                Divider()
                 Button("Move to Trash", role: .destructive) { trashing = entries }
             }
         } primaryAction: { ids in

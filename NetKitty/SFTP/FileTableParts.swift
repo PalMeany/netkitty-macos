@@ -93,6 +93,7 @@ struct FilePaneHeader<Badge: View, Actions: View>: View {
     @ViewBuilder var badge: Badge
     @ViewBuilder var actions: Actions
     @State private var filtering = false
+    @State private var actionsHovering = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -144,14 +145,38 @@ struct FilePaneHeader<Badge: View, Actions: View>: View {
                 }
                 .font(NK.Fonts.body)
                 .foregroundStyle(NK.Palette.text)
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: NK.radius.md)
+                        .fill(actionsHovering ? NK.Palette.hover : .clear))
+                .contentShape(Rectangle())
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .onHover { actionsHovering = $0 }
         }
         .padding(.horizontal, NK.space.lg)
         .frame(height: 48)
         .background(NK.Palette.sidebar)
     }
 }
+
+/// A folder in a path bar: plain, lit under the pointer.
+struct CrumbButtonStyle: ButtonStyle {
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 5)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: NK.radius.sm)
+                    .fill(configuration.isPressed || hovering ? NK.Palette.hover : .clear))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
+

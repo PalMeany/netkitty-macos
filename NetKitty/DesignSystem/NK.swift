@@ -380,6 +380,37 @@ struct NKScrollView<Content: View>: View {
     }
 }
 
+/// A sideways `ScrollView` without indicators, as path bars use. It starts at its trailing
+/// end, so a long path shows the folder you are in. Offscreen renders, which cannot draw a
+/// sideways scroll view, draw the row's trailing end the same way.
+struct NKHorizontalScroll<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        #if DEBUG
+            if NKRendering.flat {
+                SwiftUI.Color.clear
+                    .overlay(alignment: .leading) {
+                        ViewThatFits(in: .horizontal) {
+                            content.fixedSize()
+                            SwiftUI.Color.clear.overlay(alignment: .trailing) { content.fixedSize() }
+                        }
+                    }
+                    .clipped()
+            } else {
+                scroll
+            }
+        #else
+            scroll
+        #endif
+    }
+
+    private var scroll: some View {
+        ScrollView(.horizontal, showsIndicators: false) { content }
+            .defaultScrollAnchor(.trailing)
+    }
+}
+
 #if DEBUG
     /// Set by the offscreen screen renderer, never by the app.
     @MainActor enum NKRendering {
