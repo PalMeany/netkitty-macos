@@ -31,14 +31,18 @@ struct Snap {
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.hosts))
+                    Divider().overlay(NK.Palette.subtleBorder)
                     HostsScreen(groupId: .constant(nil), inspected: .constant(.host(host)))
+                    Divider().overlay(NK.Palette.subtleBorder)
                     HostInspector(record: host, username: nil, connectWhenSaved: false) {}
                 }
             }, "02-inspector-\(suffix)", size, dark)
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.hosts))
+                    Divider().overlay(NK.Palette.subtleBorder)
                     HostsScreen(groupId: .constant(nil), inspected: .constant(.host(.draft())))
+                    Divider().overlay(NK.Palette.subtleBorder)
                     HostInspector(record: .draft(), username: nil, connectWhenSaved: false) {}
                 }
             }, "02b-new-host-\(suffix)", size, dark)
@@ -60,6 +64,7 @@ struct Snap {
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.snippets))
+                    Divider().overlay(NK.Palette.subtleBorder)
                     SnippetsScreen(editing: snippet)
                 }
             }, "11-snippets-\(suffix)", size, dark)
@@ -67,6 +72,7 @@ struct Snap {
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
                     KeychainScreen(inspected: .key(key))
                 }
             }, "12-keychain-\(suffix)", size, dark)
@@ -74,12 +80,14 @@ struct Snap {
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.forwards))
+                    Divider().overlay(NK.Palette.subtleBorder)
                     ForwardsView(editing: rule)
                 }
             }, "13-forwards-\(suffix)", size, dark)
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.knownHosts))
+                    Divider().overlay(NK.Palette.subtleBorder)
                     KnownHostsView()
                 }
             }, "14-known-hosts-\(suffix)", size, dark)

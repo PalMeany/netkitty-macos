@@ -105,6 +105,7 @@ struct VaultSidebar: View {
             SyncFooter()
         }
         .padding(.top, NK.space.md)
+        .padding(.bottom, NK.space.sm)
         .padding(.horizontal, NK.space.sm)
         .frame(width: NK.size.sidebarWidth)
         .frame(maxHeight: .infinity)

@@ -206,6 +206,7 @@ struct HostsScreen: View {
                 .pickerStyle(.inline)
             } label: {
                 Image(systemName: layout == .grid ? "square.grid.2x2" : "list.bullet")
+                    .foregroundStyle(NK.Palette.text)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -241,6 +242,7 @@ struct HostsScreen: View {
                 .pickerStyle(.inline)
             } label: {
                 Image(systemName: "arrow.up.arrow.down")
+                    .foregroundStyle(sort == .nameAscending ? NK.Palette.text : NK.Palette.accent)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)

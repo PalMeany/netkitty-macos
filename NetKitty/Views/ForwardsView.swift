@@ -5,6 +5,7 @@ struct ForwardsView: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @State private var editing: PortForwardRecord?
+    @State private var hovered: String?
 
     init(editing: PortForwardRecord? = nil) {
         _editing = State(initialValue: editing)
@@ -143,12 +144,17 @@ struct ForwardsView: View {
         }
         .padding(.horizontal, NK.space.md)
         .frame(height: NK.size.card + 8)
-        .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
+        .background(
+            RoundedRectangle(cornerRadius: NK.radius.lg)
+                .fill(hovered == record.itemId ? NK.Palette.hover : NK.Palette.surface))
         .overlay(
             RoundedRectangle(cornerRadius: NK.radius.lg)
                 .strokeBorder(editing?.id != nil && editing?.id == record.id ? NK.Palette.accent : .clear, lineWidth: 2)
         )
         .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { hovered = record.itemId } else if hovered == record.itemId { hovered = nil }
+        }
         .onTapGesture { editing = record }
         .contextMenu {
             Button("Edit", systemImage: "pencil") { editing = record }
@@ -264,16 +270,25 @@ struct ForwardInspector: View {
                     options: app.vault.hosts.map { ($0.itemId, $0.label) })
             }
             InspectorSection(title: kind == .remote ? "Listen on the server" : "Listen on this Mac") {
-                NKField(prompt: "Bind address", text: $record.bindAddress, identifier: "forwardBind")
-                NKField(prompt: kind == .remote ? "Remote port number *" : "Local port number *", text: $bindPort, identifier: "forwardPort")
+                FilledLabel(title: "Bind address", filled: !record.bindAddress.isEmpty) {
+                    NKField(symbol: "network", prompt: "Bind address", text: $record.bindAddress, identifier: "forwardBind")
+                }
+                let portTitle = kind == .remote ? "Remote port number" : "Local port number"
+                FilledLabel(title: portTitle, filled: !bindPort.isEmpty) {
+                    NKField(symbol: "number", prompt: portTitle + " *", text: $bindPort, identifier: "forwardPort")
+                }
             }
             if kind != .dynamic {
                 InspectorSection(title: kind == .remote ? "Forward to, from this Mac" : "Forward to, from the host") {
-                    NKField(
-                        prompt: "Destination address *",
-                        text: Binding(get: { record.destAddress ?? "" }, set: { record.destAddress = $0.isEmpty ? nil : $0 }),
-                        identifier: "forwardDest")
-                    NKField(prompt: "Destination port number *", text: $destPort, identifier: "forwardDestPort")
+                    FilledLabel(title: "Destination address", filled: !(record.destAddress ?? "").isEmpty) {
+                        NKField(
+                            symbol: "network", prompt: "Destination address *",
+                            text: Binding(get: { record.destAddress ?? "" }, set: { record.destAddress = $0.isEmpty ? nil : $0 }),
+                            identifier: "forwardDest")
+                    }
+                    FilledLabel(title: "Destination port number", filled: !destPort.isEmpty) {
+                        NKField(symbol: "number", prompt: "Destination port number *", text: $destPort, identifier: "forwardDestPort")
+                    }
                 }
             }
             if let problem, record.id != nil || !record.label.isEmpty {
@@ -507,3 +522,24 @@ struct KnownHostsView: View {
         }
     }
 }
+
+/// A field's name above it once it holds a value, as Termius does, so that a filled field
+/// still says what it is.
+private struct FilledLabel<Field: View>: View {
+    let title: String
+    let filled: Bool
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if filled {
+                Text(verbatim: title)
+                    .font(NK.Fonts.micro)
+                    .foregroundStyle(NK.Palette.secondaryText)
+                    .padding(.leading, 2)
+            }
+            field
+        }
+    }
+}
+
