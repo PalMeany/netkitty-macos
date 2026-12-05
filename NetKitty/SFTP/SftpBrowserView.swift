@@ -46,6 +46,8 @@ struct SftpBrowserView: View {
         return (parentRow.map { [$0] } ?? []) + sorted
     }
 
+    private var isReady: Bool { model.phase == .ready && model.connection?.state != .lost }
+
     private var selected: [RemoteEntry] {
         model.entries.filter { model.selection.contains($0.rowId) && !$0.unsafeName }
     }
@@ -54,13 +56,15 @@ struct SftpBrowserView: View {
         // The header stays while the pane connects or fails, as the local pane's does.
         VStack(spacing: 0) {
             paneHeader
+            // The path stays under the header in every phase, so both panes line up.
+            pathBar
+                .disabled(!isReady)
+            Divider().overlay(NK.Palette.subtleBorder)
             ZStack {
             VStack(spacing: 0) {
-                pathBar
-                Divider()
                 table
                 if !model.transfers.isEmpty {
-                    Divider()
+                    Divider().overlay(NK.Palette.subtleBorder)
                     TransfersPanel(model: model)
                 }
             }
@@ -268,22 +272,25 @@ struct SftpBrowserView: View {
 
     /// The pane's own header, as in Termius: the host, then Filter and Actions.
     private var paneHeader: some View {
-        FilePaneHeader(title: model.title, filter: $filter) {
+        FilePaneHeader(title: model.title, filter: $filter, canFilter: isReady) {
             OSBadge(hostLabel: model.title, tags: app.vault.host(model.hostId)?.tags ?? [], size: 22)
         } actions: {
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
-            Button("New Folder…", systemImage: "folder.badge.plus") { newFolderName = "" }
-            Toggle("Show Hidden Files", isOn: $showsHidden)
-            Divider()
-            Button("Upload…", systemImage: "square.and.arrow.up", action: chooseUpload)
-            if let localFolder {
-                Button("Download to Local", systemImage: "arrow.left") {
-                    download(selected, to: localFolder)
+            Group {
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                Button("New Folder…", systemImage: "folder.badge.plus") { newFolderName = "" }
+                Toggle("Show Hidden Files", isOn: $showsHidden)
+                Divider()
+                Button("Upload…", systemImage: "square.and.arrow.up", action: chooseUpload)
+                if let localFolder {
+                    Button("Download to Local", systemImage: "arrow.left") {
+                        download(selected, to: localFolder)
+                    }
+                    .disabled(selected.isEmpty)
                 }
-                .disabled(selected.isEmpty)
+                Button("Download…", systemImage: "square.and.arrow.down") { chooseDownload(selected) }
+                    .disabled(selected.isEmpty)
             }
-            Button("Download…", systemImage: "square.and.arrow.down") { chooseDownload(selected) }
-                .disabled(selected.isEmpty)
+            .disabled(!isReady)
             Divider()
             Button("Close and Pick Another Host", systemImage: "xmark", role: .destructive, action: onClose)
         }
@@ -302,7 +309,7 @@ struct SftpBrowserView: View {
                 HStack(spacing: 2) {
                     ForEach(Array(RemotePath.crumbs(of: model.path).enumerated()), id: \.offset) {
                         index, crumb in
-                        if index > 1 {
+                        if index > 0 {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(NK.Palette.tertiaryText)
@@ -347,6 +354,9 @@ struct SftpBrowserView: View {
             Divider()
             Button("Delete…", role: .destructive) { deleting = entries }
         }
+        Divider()
+        Button("New Folder…") { newFolderName = "" }
+        Button("Refresh") { Task { await model.refresh() } }
     }
 
     private func receive(_ urls: [URL]) {

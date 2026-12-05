@@ -32,7 +32,7 @@ struct LocalPaneView: View {
         VStack(spacing: 0) {
             header
             pathBar
-            Divider()
+            Divider().overlay(NK.Palette.subtleBorder)
             table
         }
         .background(NK.Palette.app)
@@ -166,10 +166,10 @@ struct LocalPaneView: View {
             if !entries.isEmpty {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(entries.map(\.url)) }
             }
-            Divider()
+            Divider().overlay(NK.Palette.subtleBorder)
             Button("New Folder…") { newFolder = true }
             if !entries.isEmpty {
-                Divider()
+                Divider().overlay(NK.Palette.subtleBorder)
                 Button("Move to Trash", role: .destructive) { trashing = entries }
             }
         } primaryAction: { ids in

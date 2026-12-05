@@ -87,6 +87,8 @@ struct FileNameCell: View {
 struct FilePaneHeader<Badge: View, Actions: View>: View {
     let title: String
     @Binding var filter: String
+    /// False while the pane has no listing to filter, as when it connects.
+    var canFilter = true
     @ViewBuilder var badge: Badge
     @ViewBuilder var actions: Actions
     @State private var filtering = false
@@ -100,7 +102,9 @@ struct FilePaneHeader<Badge: View, Actions: View>: View {
                 .foregroundStyle(NK.Palette.text)
                 .lineLimit(1)
             Spacer()
-            if filtering || !filter.isEmpty {
+            if !canFilter {
+                EmptyView()
+            } else if filtering || !filter.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass").foregroundStyle(NK.Palette.secondaryText)
                     TextField("Filter", text: $filter)
