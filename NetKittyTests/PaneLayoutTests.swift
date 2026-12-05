@@ -66,4 +66,39 @@ final class PaneLayoutTests: XCTestCase {
         // to a status query.
         XCTAssertEqual(layout.targets(forInputFrom: a), [a])
     }
+
+    func testMaximizeShowsOnePaneUntilToggledOrSplit() {
+        var layout = PaneLayout(first: a)
+        layout.toggleZoom(a)
+        XCTAssertNil(layout.zoomed, "one pane has nothing to zoom")
+        layout.split(adding: b, axis: .horizontal)
+        layout.toggleZoom(a)
+        XCTAssertEqual(layout.zoomed, a)
+        XCTAssertEqual(layout.focused, a)
+        layout.focus(b)
+        XCTAssertEqual(layout.zoomed, b, "moving focus while zoomed shows that pane")
+        layout.toggleZoom(b)
+        XCTAssertNil(layout.zoomed)
+        layout.toggleZoom(b)
+        layout.split(adding: c, axis: .horizontal)
+        XCTAssertNil(layout.zoomed, "a new pane brings the split back")
+        layout.toggleZoom(c)
+        layout.remove(c)
+        XCTAssertNil(layout.zoomed)
+    }
+
+    func testArrowsMoveAlongTheAxisOnly() {
+        var layout = PaneLayout(first: a)
+        layout.split(adding: b, axis: .horizontal)
+        layout.split(adding: c, axis: .horizontal)
+        layout.focus(.left)
+        XCTAssertEqual(layout.focused, b)
+        layout.focus(.left)
+        layout.focus(.left)
+        XCTAssertEqual(layout.focused, a, "the edge stops it")
+        layout.focus(.down)
+        XCTAssertEqual(layout.focused, a, "side by side, up and down do nothing")
+        layout.focus(.right)
+        XCTAssertEqual(layout.focused, b)
+    }
 }

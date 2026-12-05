@@ -50,6 +50,16 @@ final class SessionTab: Identifiable {
 
     func focus(_ paneId: UUID) { layout.focus(paneId) }
 
+    func toggleZoom(_ paneId: UUID) {
+        layout.toggleZoom(paneId)
+        terminal.view.window?.makeFirstResponder(terminal.view)
+    }
+
+    func focus(_ direction: PaneLayout.Direction) {
+        layout.focus(direction)
+        terminal.view.window?.makeFirstResponder(terminal.view)
+    }
+
     func focusNext() {
         layout.focusNext()
         terminal.view.window?.makeFirstResponder(terminal.view)

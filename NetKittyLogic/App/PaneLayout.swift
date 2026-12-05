@@ -20,6 +20,10 @@ struct PaneLayout: Equatable {
     var broadcast = false {
         didSet { if panes.count < 2 { broadcast = false } }
     }
+    /// One pane blown up to the whole tab (Maximize); the others keep running behind it.
+    private(set) var zoomed: UUID?
+
+    enum Direction { case left, right, up, down }
 
     init(first: UUID) {
         panes = [first]
@@ -38,6 +42,7 @@ struct PaneLayout: Equatable {
         let index = panes.firstIndex(of: focused) ?? panes.count - 1
         panes.insert(id, at: index + 1)
         focused = id
+        zoomed = nil
         return true
     }
 
@@ -47,12 +52,38 @@ struct PaneLayout: Equatable {
         guard panes.count > 1, let index = panes.firstIndex(of: id) else { return false }
         panes.remove(at: index)
         if focused == id { focused = panes[min(index, panes.count - 1)] }
+        if zoomed == id || panes.count < 2 { zoomed = nil }
         if panes.count < 2 { broadcast = false }
         return true
     }
 
     mutating func focus(_ id: UUID) {
-        if panes.contains(id) { focused = id }
+        guard panes.contains(id) else { return }
+        focused = id
+        if zoomed != nil { zoomed = id }
+    }
+
+    /// Maximize, or back to the split. Only a split tab has anything to zoom.
+    mutating func toggleZoom(_ id: UUID) {
+        guard isSplit, panes.contains(id) else { return }
+        zoomed = zoomed == id ? nil : id
+        focused = id
+    }
+
+    /// ⌥⌘ and an arrow: the neighbour that way, if the panes run that way.
+    mutating func focus(_ direction: Direction) {
+        switch (axis, direction) {
+        case (.horizontal, .left), (.vertical, .up): moveFocus(-1)
+        case (.horizontal, .right), (.vertical, .down): moveFocus(1)
+        default: break
+        }
+    }
+
+    private mutating func moveFocus(_ delta: Int) {
+        guard let index = panes.firstIndex(of: focused) else { return }
+        let next = index + delta
+        guard panes.indices.contains(next) else { return }
+        focus(panes[next])
     }
 
     mutating func focusNext() { step(1) }

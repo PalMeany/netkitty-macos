@@ -25,73 +25,111 @@ struct SessionPanesView: View {
     @ViewBuilder
     private var split: some View {
         let layout = tab.layout.axis == .horizontal
-            ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
+            ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
+        let shown = tab.layout.zoomed.map { id in tab.orderedPanes.filter { $0.model.id == id } }
+            ?? tab.orderedPanes
         layout {
-            ForEach(tab.orderedPanes, id: \.model.id) { pane in
+            ForEach(shown, id: \.model.id) { pane in
                 PaneView(
                     pane: pane, isFocused: tab.layout.focused == pane.model.id,
-                    broadcast: tab.broadcast
-                ) {
-                    sessions.closePane(pane.model.id, in: tab.id)
-                } onFocus: {
-                    tab.focus(pane.model.id)
-                    pane.view.window?.makeFirstResponder(pane.view)
-                }
+                    broadcast: tab.broadcast, isZoomed: tab.layout.zoomed == pane.model.id,
+                    onClose: { sessions.closePane(pane.model.id, in: tab.id) },
+                    onFocus: {
+                        tab.focus(pane.model.id)
+                        pane.view.window?.makeFirstResponder(pane.view)
+                    },
+                    onBroadcast: { sessions.toggleBroadcast() },
+                    onZoom: { tab.toggleZoom(pane.model.id) }
+                )
             }
         }
     }
 }
 
-/// One pane of a split tab: a thin header with the host and a close button, then the terminal.
+/// One pane of a split tab, as Termius draws it: a header with the host and the pane's
+/// buttons, then the terminal. The focused pane has a solid outline; while broadcasting,
+/// the panes that receive its keys have a dashed one.
 private struct PaneView: View {
     let pane: TerminalTab
     let isFocused: Bool
     let broadcast: Bool
+    let isZoomed: Bool
     let onClose: () -> Void
     let onFocus: () -> Void
+    let onBroadcast: () -> Void
+    let onZoom: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(\.chrome) private var chrome
+
+    private var host: HostRecord? { app.vault.host(pane.model.hostId) }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: broadcast ? "dot.radiowaves.left.and.right" : "apple.terminal")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(broadcast ? NK.Palette.warning : chrome.secondaryText)
+                if pane.model.isLocal {
+                    Image(systemName: "laptopcomputer")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(chrome.secondaryText)
+                        .frame(width: 18, height: 18)
+                } else {
+                    OSBadge(hostLabel: host?.label ?? pane.model.hostLabel, tags: host?.tags ?? [], size: 18)
+                }
                 Text(verbatim: pane.model.title)
                     .font(NK.Fonts.caption)
                     .foregroundStyle(isFocused ? chrome.text : chrome.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(chrome.secondaryText)
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
+                if isFocused {
+                    headerButton(
+                        "dot.radiowaves.left.and.right", help: broadcast ? "Stop Broadcast (⌘B)" : "Broadcast Input (⌘B)",
+                        highlighted: broadcast, action: onBroadcast)
+                    headerButton(
+                        isZoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        help: isZoomed ? "Show All Panes" : "Maximize Pane", highlighted: false, action: onZoom)
                 }
-                .buttonStyle(.plain)
-                .help("Close Pane")
+                headerButton("xmark", help: "Close Pane", highlighted: false, action: onClose)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 24)
-            .background(isFocused ? chrome.surface : chrome.background)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
             .contentShape(Rectangle())
             .onTapGesture(perform: onFocus)
             TerminalSessionView(tab: pane, onClose: onClose)
-                .padding(6)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
         }
         .background(chrome.terminal)
-        .clipShape(RoundedRectangle(cornerRadius: NK.radius.md))
-        .overlay(
-            RoundedRectangle(cornerRadius: NK.radius.md)
-                .strokeBorder(
-                    isFocused ? (broadcast ? NK.Palette.warning : chrome.accent) : chrome.surface,
-                    lineWidth: isFocused ? 1.5 : 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: NK.radius.xl))
+        .overlay(outline)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pane.model.title)
         .accessibilityAddTraits(isFocused ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var outline: some View {
+        let shape = RoundedRectangle(cornerRadius: NK.radius.xl)
+        if isFocused {
+            shape.strokeBorder(broadcast ? NK.Palette.warning : chrome.secondaryText.opacity(0.6), lineWidth: 1.5)
+        } else if broadcast {
+            shape.strokeBorder(NK.Palette.warning.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+        } else {
+            shape.strokeBorder(chrome.surface, lineWidth: 1)
+        }
+    }
+
+    private func headerButton(_ symbol: String, help: String, highlighted: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(highlighted ? NK.Palette.warning : chrome.secondaryText)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(highlighted ? chrome.selected : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 

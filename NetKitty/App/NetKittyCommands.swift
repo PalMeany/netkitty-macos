@@ -161,6 +161,22 @@ struct NetKittyCommands: Commands {
             Button("Next Pane") { sessions.activeTab?.focusNext() }
                 .keyboardShortcut("]")
                 .disabled(sessions.activeTab?.layout.isSplit != true)
+            Menu("Move Focus") {
+                Button("Left") { sessions.activeTab?.focus(.left) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                Button("Right") { sessions.activeTab?.focus(.right) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                Button("Up") { sessions.activeTab?.focus(.up) }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Button("Down") { sessions.activeTab?.focus(.down) }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            }
+            .disabled(sessions.activeTab?.layout.isSplit != true)
+            Button(sessions.activeTab?.layout.zoomed == nil ? "Maximize Pane" : "Show All Panes") {
+                if let tab = sessions.activeTab { tab.toggleZoom(tab.layout.focused) }
+            }
+            .keyboardShortcut(.return, modifiers: [.command, .shift])
+            .disabled(sessions.activeTab?.layout.isSplit != true)
             Toggle("Broadcast Input", isOn: Binding(
                 get: { sessions.activeTab?.broadcast == true },
                 set: { _ in sessions.toggleBroadcast() }

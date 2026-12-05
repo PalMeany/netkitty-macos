@@ -47,7 +47,7 @@ struct ConnectionProgressView: View {
             }
             buttons
         }
-        .frame(width: 520)
+        .frame(maxWidth: 520)
         .padding(NK.space.xxxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // The terminal's own background in a terminal tab, the app's elsewhere.
