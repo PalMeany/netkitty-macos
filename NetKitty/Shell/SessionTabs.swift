@@ -146,7 +146,8 @@ final class SessionManager {
 
     func openTerminal(hostId: String, startupInput: [UInt8]? = nil) {
         guard let terminal = makeTerminal(hostId: hostId) else { return }
-        terminal.model.startupInput = startupInput
+        // A snippet run on this host wins over the host's own startup snippet.
+        terminal.model.startupInput = startupInput ?? app.vault.startupInput(forHost: hostId)
         let tab = SessionTab(terminal: terminal)
         recent.record(hostId)
         tabs[tab.id] = tab

@@ -213,6 +213,17 @@ final class VaultModel {
     /// A reference may dangle, because items sync independently. That counts as unset.
     func identity(_ id: String?) -> IdentityRecord? { identities.first { $0.id == id } }
 
+    func snippet(_ id: String?) -> SnippetRecord? { snippets.first { $0.id == id } }
+
+    /// What a new shell on this host types first: its startup snippet, run. A snippet that
+    /// has gone, or holds only spaces, types nothing.
+    func startupInput(forHost hostId: String) -> [UInt8]? {
+        guard let script = snippet(host(hostId)?.startupSnippetId)?.script,
+            !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return SnippetText.bytes(for: script, run: true)
+    }
+
     /// The host's identity, or the nearest group default up the tree.
     func resolvedIdentity(for host: HostRecord) -> IdentityRecord? {
         if let own = identity(host.identityId) { return own }

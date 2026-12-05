@@ -337,11 +337,10 @@ struct HostsScreen: View {
                 // The new host's card, as Termius shows it while the inspector fills it in.
                 VaultCard(
                     title: "Enter IP or Hostname…", subtitle: "ssh", isSelected: true,
-                    showsEdit: false, onEdit: {}
+                    showsEdit: false, isPlaceholder: true, onEdit: {}
                 ) {
-                    OSBadge(os: .generic)
+                    SymbolBadge(symbol: "server.rack")
                 }
-                .opacity(0.8)
             }
             ForEach(hosts, id: \.itemId) { host in
                 Group {

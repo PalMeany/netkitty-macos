@@ -33,6 +33,8 @@ enum Inspected: Identifiable {
 struct InspectorPanel<Content: View, Footer: View, Menu: View>: View {
     let title: String
     let onClose: () -> Void
+    /// A draft has nothing to act on yet, so its ⋯ menu is left out rather than shown empty.
+    var showsMenu = true
     @ViewBuilder var menu: Menu
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
@@ -45,14 +47,16 @@ struct InspectorPanel<Content: View, Footer: View, Menu: View>: View {
                     .foregroundStyle(NK.Palette.text)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                SwiftUI.Menu {
-                    menu
-                } label: {
-                    Image(systemName: "ellipsis")
+                if showsMenu {
+                    SwiftUI.Menu {
+                        menu
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(width: 28)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 28)
                 Button(action: onClose) {
                     Image(systemName: "arrow.right.to.line")
                 }
@@ -320,7 +324,7 @@ struct HostInspector: View {
     }
 
     var body: some View {
-        InspectorPanel(title: record.id == nil ? "New Host" : "Host Details", onClose: close) {
+        InspectorPanel(title: record.id == nil ? "New Host" : "Host Details", onClose: close, showsMenu: record.id != nil) {
             Button("Connect") { connect() }.disabled(!canConnect)
             Button("Open in SFTP") { record.id.map { sessions.openFiles(hostId: $0) } }
                 .disabled(record.id == nil)
@@ -369,6 +373,11 @@ struct HostInspector: View {
                 if showMore {
                     Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
                     NKField(symbol: "heart", prompt: "Keepalive, seconds", text: $keepalive)
+                    NKPickerField(
+                        symbol: "curlybraces", prompt: "Startup snippet",
+                        selection: $record.startupSnippetId,
+                        options: app.vault.snippets.map { ($0.itemId, $0.label.isEmpty ? SnippetText.preview($0.script, limit: 40) : $0.label) })
+                        .help("Typed into every new shell on this host")
                     NKField(
                         symbol: "note.text", prompt: "Notes",
                         text: Binding(get: { record.notes ?? "" },
@@ -555,7 +564,7 @@ struct GroupInspector: View {
     }
 
     var body: some View {
-        InspectorPanel(title: record.id == nil ? "New Group" : "Group Details", onClose: close) {
+        InspectorPanel(title: record.id == nil ? "New Group" : "Group Details", onClose: close, showsMenu: record.id != nil) {
             Button("Remove Group", role: .destructive) { remove() }
                 .disabled(record.id == nil || record.readOnly)
         } content: {

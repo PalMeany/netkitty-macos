@@ -6,6 +6,10 @@ struct ForwardsView: View {
     @State private var search = ""
     @State private var editing: PortForwardRecord?
 
+    init(editing: PortForwardRecord? = nil) {
+        _editing = State(initialValue: editing)
+    }
+
     /// The forward whose attempt needs an answer, if any. One at a time is enough.
     private var asking: PortForwardRecord? {
         app.vault.forwards.first { record in
@@ -27,7 +31,7 @@ struct ForwardsView: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 toolbar
-                if app.vault.forwards.isEmpty {
+                if app.vault.forwards.isEmpty && editing == nil {
                     NKEmptyState(
                         symbol: "arrow.left.arrow.right", title: "Reach a service through a host",
                         message: app.vault.hosts.isEmpty
@@ -47,6 +51,9 @@ struct ForwardsView: View {
                                 columns: [GridItem(.adaptive(minimum: 300), spacing: NK.space.md)],
                                 spacing: NK.space.md
                             ) {
+                                if let editing, editing.id == nil {
+                                    draftCard(editing)
+                                }
                                 ForEach(forwards, id: \.itemId) { card($0) }
                             }
                         }
@@ -93,6 +100,25 @@ struct ForwardsView: View {
         .padding(.vertical, NK.space.md)
         .background(NK.Palette.sidebar)
         .overlay(alignment: .bottom) { Divider().overlay(NK.Palette.subtleBorder) }
+    }
+
+    /// The new rule's card while the inspector fills it in.
+    private func draftCard(_ record: PortForwardRecord) -> some View {
+        HStack(spacing: NK.space.md) {
+            Text(verbatim: ForwardForm.kind(of: record).letter)
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: NK.size.cardIcon, height: NK.size.cardIcon)
+                .background(RoundedRectangle(cornerRadius: NK.size.cardIcon * 0.22).fill(NK.Palette.group))
+            Text(record.label.isEmpty ? "New \(ForwardForm.kind(of: record).title) Rule" : record.label)
+                .font(NK.Fonts.body)
+                .foregroundStyle(NK.Palette.secondaryText)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, NK.space.md)
+        .frame(height: NK.size.card + 8)
+        .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: NK.radius.lg).strokeBorder(NK.Palette.accent, lineWidth: 2))
     }
 
     private func card(_ record: PortForwardRecord) -> some View {

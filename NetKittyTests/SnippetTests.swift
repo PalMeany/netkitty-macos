@@ -106,4 +106,21 @@ final class SnippetPackageTests: XCTestCase {
         try app.vault.save(snippet)
         XCTAssertEqual(app.vault.snippets.first?.package, "Deploy")
     }
+
+    func testAHostsStartupSnippetIsWhatItsShellTypesFirst() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        var snippet = SnippetRecord.draft()
+        snippet.label = "tmux"
+        snippet.script = "tmux attach || tmux\n"
+        let snippetId = try app.vault.save(snippet)
+        var host = HostRecord.draft()
+        host.label = "web"
+        host.address = "192.0.2.1"
+        host.startupSnippetId = snippetId
+        let hostId = try app.vault.save(host)
+        XCTAssertEqual(app.vault.startupInput(forHost: hostId), Array("tmux attach || tmux\r".utf8))
+        try app.vault.delete(snippetId)
+        XCTAssertNil(app.vault.startupInput(forHost: hostId), "a deleted snippet types nothing")
+    }
 }

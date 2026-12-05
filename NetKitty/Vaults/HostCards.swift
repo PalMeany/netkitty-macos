@@ -8,6 +8,8 @@ struct VaultCard<Badge: View>: View {
     var isSelected = false
     var showsEdit = true
     var locked = false
+    /// A draft's card: the title is a prompt, so it is drawn in the secondary color.
+    var isPlaceholder = false
     let onEdit: () -> Void
     @ViewBuilder var badge: Badge
     @State private var hovering = false
@@ -18,7 +20,7 @@ struct VaultCard<Badge: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: title)
                     .font(NK.Fonts.body)
-                    .foregroundStyle(NK.Palette.text)
+                    .foregroundStyle(isPlaceholder ? NK.Palette.secondaryText : NK.Palette.text)
                     .lineLimit(1)
                 Text(verbatim: subtitle)
                     .font(NK.Fonts.caption)

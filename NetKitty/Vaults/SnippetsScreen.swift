@@ -6,6 +6,11 @@ struct SnippetsScreen: View {
     @State private var search = ""
     @State private var editing: SnippetRecord?
 
+    /// `editing` opens with that snippet in the inspector.
+    init(editing: SnippetRecord? = nil) {
+        _editing = State(initialValue: editing)
+    }
+
     private var groups: [(package: String?, snippets: [SnippetRecord])] {
         SnippetText.grouped(SnippetText.filter(app.vault.snippets, query: search))
     }
@@ -14,7 +19,7 @@ struct SnippetsScreen: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 toolbar
-                if app.vault.snippets.isEmpty {
+                if app.vault.snippets.isEmpty && editing == nil {
                     NKEmptyState(
                         symbol: "curlybraces", title: "Create snippets from your commands",
                         message: "Keep the commands you use most, then paste or run them from a terminal’s side panel (⌘.) or on several hosts at once."
@@ -25,6 +30,19 @@ struct SnippetsScreen: View {
                 } else {
                     NKScrollView {
                         VStack(alignment: .leading, spacing: NK.space.md) {
+                            if let editing, editing.id == nil {
+                                // The new snippet's card, as Termius shows it while the inspector fills it.
+                                GridSectionTitle(title: editing.package ?? "Snippets")
+                                LazyVGrid(
+                                    columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
+                                    spacing: NK.space.md
+                                ) {
+                                    VaultCard(
+                                        title: "Set a Label or Script…", subtitle: "", isSelected: true,
+                                        showsEdit: false, isPlaceholder: true, onEdit: {}
+                                    ) { SymbolBadge(symbol: "curlybraces", color: NK.Palette.group) }
+                                }
+                            }
                             ForEach(groups, id: \.package) { group in
                                 GridSectionTitle(title: group.package ?? "Snippets")
                                 LazyVGrid(

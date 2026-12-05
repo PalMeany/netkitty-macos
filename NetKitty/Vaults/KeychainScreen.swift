@@ -1,15 +1,19 @@
 import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 
 /// What the Keychain inspector shows.
 enum KeychainItem: Equatable {
     case key(SshKeyRecord)
     case identity(IdentityRecord)
+    /// A key being made here, or brought in from a file.
+    case newKey(importing: Bool)
 
     var id: String {
         switch self {
         case .key(let key): "key:" + (key.id ?? "new")
         case .identity(let identity): "identity:" + (identity.id ?? "new")
+        case .newKey(let importing): importing ? "key:import" : "key:generate"
         }
     }
 
@@ -17,6 +21,7 @@ enum KeychainItem: Equatable {
         switch self {
         case .key(let key): key.id
         case .identity(let identity): identity.id
+        case .newKey: nil
         }
     }
 }
@@ -26,8 +31,20 @@ struct KeychainScreen: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @State private var inspected: KeychainItem?
-    @State private var generating = false
-    @State private var importing = false
+
+    init(inspected: KeychainItem? = nil) {
+        _inspected = State(initialValue: inspected)
+    }
+
+    private var isNewKey: Bool {
+        if case .newKey? = inspected { return true }
+        return false
+    }
+
+    private var isNewIdentity: Bool {
+        if case .identity(let draft)? = inspected { return draft.id == nil }
+        return false
+    }
 
     private var keys: [SshKeyRecord] { KeychainListing.keys(app.vault.sshKeys, matching: search) }
     private var identities: [IdentityRecord] {
@@ -38,30 +55,42 @@ struct KeychainScreen: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 toolbar
-                if app.vault.sshKeys.isEmpty && app.vault.identities.isEmpty {
+                if app.vault.sshKeys.isEmpty && app.vault.identities.isEmpty && inspected == nil {
                     NKEmptyState(
                         symbol: "key", title: "Keep your keys and identities here",
                         message: "Keys are encrypted in your vault and sync to your devices. An identity is a username with a key or a password."
                     ) {
                         HStack {
-                            Button("Generate Key") { generating = true }
+                            Button("Generate Key") { inspected = .newKey(importing: false) }
                                 .buttonStyle(NKPrimaryButtonStyle())
-                            Button("Import Key") { importing = true }
+                            Button("Import Key") { inspected = .newKey(importing: true) }
                                 .buttonStyle(NKToolbarButtonStyle(prominent: true))
                         }
                     }
                 } else {
                     NKScrollView {
                         VStack(alignment: .leading, spacing: NK.space.md) {
-                            if !keys.isEmpty {
+                            if !keys.isEmpty || isNewKey {
                                 GridSectionTitle(title: "Keys")
                                 grid {
+                                    if case .newKey(let importing)? = inspected {
+                                        VaultCard(
+                                            title: importing ? "Import a key…" : "Name the new key…", subtitle: "Type ED25519",
+                                            isSelected: true, showsEdit: false, isPlaceholder: true, onEdit: {}
+                                        ) { SymbolBadge(symbol: "key.fill") }
+                                    }
                                     ForEach(keys, id: \.itemId) { keyCard($0) }
                                 }
                             }
-                            if !identities.isEmpty {
+                            if !identities.isEmpty || isNewIdentity {
                                 GridSectionTitle(title: "Identities")
                                 grid {
+                                    if case .identity(let draft)? = inspected, draft.id == nil {
+                                        VaultCard(
+                                            title: "Set a Label…", subtitle: "username",
+                                            isSelected: true, showsEdit: false, isPlaceholder: true, onEdit: {}
+                                        ) { SymbolBadge(symbol: "person.text.rectangle.fill") }
+                                    }
                                     ForEach(identities, id: \.itemId) { identityCard($0) }
                                 }
                             }
@@ -82,6 +111,10 @@ struct KeychainScreen: View {
                     switch inspected {
                     case .key(let key): KeyInspector(record: key) { self.inspected = nil }
                     case .identity(let identity): IdentityInspector(record: identity) { self.inspected = nil }
+                    case .newKey(let importing):
+                        NewKeyInspector(importing: importing) { saved in
+                            self.inspected = saved.map(KeychainItem.key)
+                        }
                     }
                 }
                 .id(inspected.id)
@@ -90,8 +123,6 @@ struct KeychainScreen: View {
         }
         .background(NK.Palette.app)
         .animation(.easeOut(duration: NK.T.Motion.panel), value: inspected?.id)
-        .sheet(isPresented: $generating) { GenerateKeySheet() }
-        .sheet(isPresented: $importing) { ImportKeySheet() }
     }
 
     private func grid<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -103,10 +134,10 @@ struct KeychainScreen: View {
     private var toolbar: some View {
         HStack(spacing: NK.space.sm) {
             NKSplitButton(title: "New key", identifier: "addKey") {
-                generating = true
+                inspected = .newKey(importing: false)
             } menu: {
-                Button("Generate Key…", systemImage: "wand.and.stars") { generating = true }
-                Button("Import Key…", systemImage: "square.and.arrow.down") { importing = true }
+                Button("Generate Key…", systemImage: "wand.and.stars") { inspected = .newKey(importing: false) }
+                Button("Import Key…", systemImage: "square.and.arrow.down") { inspected = .newKey(importing: true) }
             }
             Button {
                 inspected = .identity(.draft())
@@ -349,5 +380,162 @@ struct IdentityInspector: View {
         } catch {
             self.error = error.displayMessage
         }
+    }
+}
+
+/// Making a key, or bringing one in, in the inspector rather than a sheet, as Termius does.
+/// The private key is read from a file dropped or chosen here, or pasted; it never leaves
+/// this view except into the vault.
+struct NewKeyInspector: View {
+    @State var importing: Bool
+    let onDone: (SshKeyRecord?) -> Void
+    @Environment(AppModel.self) private var app
+    @State private var label = ""
+    @State private var privateKey = ""
+    @State private var passphrase = ""
+    @State private var choosingFile = false
+    @State private var dropTarget = false
+    @State private var error: String?
+
+    init(importing: Bool, onDone: @escaping (SshKeyRecord?) -> Void) {
+        _importing = State(initialValue: importing)
+        self.onDone = onDone
+    }
+
+    private var facts: SshKeyFacts? {
+        guard importing, !privateKey.isEmpty else { return nil }
+        return try? inspectSshKey(privateOpenssh: privateKey, passphrase: passphrase.isEmpty ? nil : passphrase)
+    }
+
+    private var canSave: Bool {
+        !label.trimmingCharacters(in: .whitespaces).isEmpty && (!importing || facts != nil)
+    }
+
+    var body: some View {
+        InspectorPanel(title: importing ? "Import Key" : "New Key", onClose: close, showsMenu: false) {
+            EmptyView()
+        } content: {
+            InspectorSection {
+                HStack(spacing: 2) {
+                    modeButton("Generate", selected: !importing) { importing = false }
+                    modeButton("Import", selected: importing) { importing = true }
+                }
+                .padding(2)
+                .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
+                NKField(prompt: "Label", text: $label, identifier: "keyLabel")
+                if !importing {
+                    Text("NetKitty makes an Ed25519 key. It is encrypted in your vault and syncs to your devices.")
+                        .font(NK.Fonts.caption)
+                        .foregroundStyle(NK.Palette.secondaryText)
+                }
+            }
+            if importing {
+                InspectorSection(title: "Private key") {
+                    ZStack(alignment: .topLeading) {
+                        if privateKey.isEmpty {
+                            Text("Drop a key file here, or paste the key")
+                                .font(NK.Fonts.body)
+                                .foregroundStyle(NK.Palette.tertiaryText)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 8)
+                        }
+                        TextEditor(text: $privateKey)
+                            .font(.system(size: 11, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .autocorrectionDisabled()
+                            .padding(4)
+                            .accessibilityLabel("Private key")
+                            .accessibilityIdentifier("keyText")
+                    }
+                    .frame(height: 130)
+                    .background(
+                        RoundedRectangle(cornerRadius: NK.radius.md)
+                            .strokeBorder(dropTarget ? NK.Palette.accent : NK.Palette.border,
+                                          style: StrokeStyle(lineWidth: dropTarget ? 2 : 1, dash: privateKey.isEmpty ? [5, 4] : [])))
+                    .dropDestination(for: URL.self) { urls, _ in
+                        guard let url = urls.first(where: \.isFileURL) else { return false }
+                        read(url)
+                        return true
+                    } isTargeted: { dropTarget = $0 }
+                    Button("Choose File…") { choosingFile = true }
+                        .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                    NKField(symbol: "lock", prompt: "Passphrase, if it has one", text: $passphrase, secure: true)
+                    if let facts {
+                        Text(verbatim: "\(facts.algorithm)  \(facts.fingerprintSha256)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(NK.Palette.secondaryText)
+                            .textSelection(.enabled)
+                    } else if !privateKey.isEmpty {
+                        Text("Can’t read this key. Check the passphrase.")
+                            .font(NK.Fonts.caption)
+                            .foregroundStyle(NK.Palette.danger)
+                    }
+                }
+            }
+            FormError(message: error)
+        } footer: {
+            Button(importing ? "Import Key" : "Generate Key", action: save)
+                .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
+                .disabled(!canSave)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("saveKey")
+        }
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.data, .text]) { result in
+            if case .success(let url) = result { read(url) }
+        }
+    }
+
+    private func modeButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(NK.Fonts.body)
+                .foregroundStyle(selected ? NK.Palette.onAccent : NK.Palette.text)
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(selected ? NK.Palette.accentFill : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func read(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // Key files are small. Anything large is not one, and is not read into memory.
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 64 * 1024 {
+            error = "That file is too big to be a key."
+            return
+        }
+        if let text = try? String(contentsOf: url, encoding: .utf8) {
+            privateKey = text
+            if label.isEmpty { label = url.lastPathComponent }
+            error = nil
+        } else {
+            error = "That file is not a text key file."
+        }
+    }
+
+    private func save() {
+        let name = label.trimmingCharacters(in: .whitespaces)
+        do {
+            let id: String
+            if importing {
+                id = try app.vault.importKey(
+                    label: name, privateOpenssh: privateKey, passphrase: passphrase.isEmpty ? nil : passphrase)
+            } else {
+                id = try app.vault.generateKey(label: name)
+            }
+            privateKey = ""
+            passphrase = ""
+            onDone(app.vault.sshKey(id))
+        } catch {
+            self.error = error.displayMessage
+        }
+    }
+
+    private func close() {
+        privateKey = ""
+        passphrase = ""
+        onDone(nil)
     }
 }

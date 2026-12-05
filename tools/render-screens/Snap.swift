@@ -60,24 +60,21 @@ struct Snap {
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.snippets))
-                    SnippetsScreen()
-                    SnippetInspector(record: snippet) {}
+                    SnippetsScreen(editing: snippet)
                 }
             }, "11-snippets-\(suffix)", size, dark)
             let key = app.vault.sshKeys.first!
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.keychain))
-                    KeychainScreen()
-                    KeyInspector(record: key) {}
+                    KeychainScreen(inspected: .key(key))
                 }
             }, "12-keychain-\(suffix)", size, dark)
             let rule = app.vault.forwards.first!
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.forwards))
-                    ForwardsView()
-                    ForwardInspector(record: rule) {}
+                    ForwardsView(editing: rule)
                 }
             }, "13-forwards-\(suffix)", size, dark)
             render(window(app, sessions, dark: dark) {
@@ -214,6 +211,11 @@ struct Snap {
                 }
                 .frame(width: 70)
                 TabBarView(onNewTab: {})
+                // The window's toolbar buttons: the side panel's in a terminal tab, then Lock.
+                if chrome != .ui {
+                    Button {} label: { Image(systemName: "sidebar.right") }
+                        .buttonStyle(ChromeIconButtonStyle())
+                }
                 Image(systemName: "lock").foregroundStyle(chrome.secondaryText).padding(.trailing, 12)
             }
             .frame(height: 40)
