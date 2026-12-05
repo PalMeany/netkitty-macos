@@ -310,7 +310,8 @@ struct HostsScreen: View {
                     } else {
                         VaultRow(
                             title: group.name, subtitle: subtitle,
-                            isSelected: isMarked(group.id), onEdit: { inspected = .group(group) }
+                            isSelected: isMarked(group.id), locked: group.readOnly,
+                            onEdit: { inspected = .group(group) }
                         ) {
                             SymbolBadge(symbol: "square.grid.2x2.fill", size: NK.size.cardIcon)
                         }
@@ -354,7 +355,10 @@ struct HostsScreen: View {
                         SymbolBadge(symbol: "server.rack")
                     }
                 } else {
-                    VaultRow(title: "Enter IP or Hostname…", subtitle: "ssh", isSelected: true, onEdit: {}) {
+                    VaultRow(
+                        title: "Enter IP or Hostname…", subtitle: "ssh", isSelected: true,
+                        showsEdit: false, isPlaceholder: true, onEdit: {}
+                    ) {
                         SymbolBadge(symbol: "server.rack", size: NK.size.cardIcon)
                     }
                 }
@@ -373,7 +377,8 @@ struct HostsScreen: View {
                         VaultRow(
                             title: host.label, subtitle: app.vault.subtitle(for: host),
                             detail: host.tags.joined(separator: ", "),
-                            isSelected: isMarked(host.id), onEdit: { inspected = .host(host) }
+                            isSelected: isMarked(host.id), locked: host.readOnly,
+                            onEdit: { inspected = .host(host) }
                         ) {
                             OSBadge(hostLabel: host.label, tags: host.tags, size: NK.size.cardIcon)
                         }

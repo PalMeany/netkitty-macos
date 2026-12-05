@@ -63,6 +63,11 @@ struct VaultRow<Badge: View>: View {
     let subtitle: String
     var detail: String = ""
     var isSelected = false
+    /// As on the cards: no pencil on a draft, a lock on what a newer NetKitty wrote, and a
+    /// draft's title quiet.
+    var showsEdit = true
+    var locked = false
+    var isPlaceholder = false
     let onEdit: () -> Void
     @ViewBuilder var badge: Badge
     @State private var hovering = false
@@ -71,7 +76,8 @@ struct VaultRow<Badge: View>: View {
         HStack(spacing: NK.space.md) {
             badge
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title).font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
+                Text(verbatim: title).font(NK.Fonts.body)
+                    .foregroundStyle(isPlaceholder ? NK.Palette.secondaryText : NK.Palette.text)
                 Text(verbatim: subtitle).font(NK.Fonts.caption)
                     .foregroundStyle(NK.Palette.secondaryText)
             }
@@ -81,10 +87,18 @@ struct VaultRow<Badge: View>: View {
                 .font(NK.Fonts.caption)
                 .foregroundStyle(NK.Palette.tertiaryText)
                 .lineLimit(1)
-            Button(action: onEdit) { Image(systemName: "pencil") }
-                .buttonStyle(NKIconButtonStyle(tint: NK.Palette.text))
-                .opacity(hovering ? 1 : 0)
-                .help("Edit")
+            if locked {
+                Image(systemName: "lock")
+                    .font(.system(size: 11))
+                    .foregroundStyle(NK.Palette.tertiaryText)
+                    .frame(width: 28)
+                    .help("Written by a newer NetKitty. Update to edit it.")
+            } else if showsEdit {
+                Button(action: onEdit) { Image(systemName: "pencil") }
+                    .buttonStyle(NKIconButtonStyle(tint: NK.Palette.text))
+                    .opacity(hovering ? 1 : 0)
+                    .help("Edit")
+            }
         }
         // The badge sits near the section title's edge, as in Termius's list.
         .padding(.leading, NK.space.xs)
