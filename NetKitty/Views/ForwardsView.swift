@@ -250,7 +250,7 @@ struct ForwardInspector: View {
     }
 
     var body: some View {
-        InspectorPanel(title: record.id == nil ? "New Port Forwarding" : "Port Forwarding", onClose: close) {
+        InspectorPanel(title: record.id == nil ? "New Port Forwarding" : "Port Forwarding", onClose: close, showsMenu: record.id != nil) {
             Button("Delete Rule", role: .destructive) { remove() }
                 .disabled(record.id == nil || record.readOnly)
         } content: {
@@ -468,7 +468,7 @@ struct KnownHostsView: View {
                         }
                     }
                     InspectorSection(title: "Key") {
-                        LabeledContent("Type") { Text(verbatim: known.algorithm) }.font(NK.Fonts.body)
+                        NKDetailRow(title: "Type", value: known.algorithm)
                         Text(verbatim: known.fingerprintSha256)
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(NK.Palette.secondaryText)

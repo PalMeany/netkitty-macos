@@ -31,6 +31,9 @@ struct KeychainScreen: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @State private var inspected: KeychainItem?
+    /// A card whose Delete was picked from its menu, waiting for the answer.
+    @State private var deleting: KeychainItem?
+    @State private var deleteError: String?
 
     init(inspected: KeychainItem? = nil) {
         _inspected = State(initialValue: inspected)
@@ -123,6 +126,37 @@ struct KeychainScreen: View {
         }
         .background(NK.Palette.app)
         .animation(.easeOut(duration: NK.T.Motion.panel), value: inspected?.id)
+        .alert(
+            deleting.map { if case .identity = $0 { "Delete this identity?" } else { "Delete this key?" } } ?? "",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            presenting: deleting
+        ) { item in
+            Button("Delete", role: .destructive) { delete(item) }
+        } message: { item in
+            if case .identity = item {
+                Text("Hosts that use it will have no identity until you choose another.")
+            } else {
+                Text("Servers that trust only this key will stop accepting you.")
+            }
+        }
+        .alert(
+            "Could not delete",
+            isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(verbatim: deleteError ?? "")
+        }
+    }
+
+    private func delete(_ item: KeychainItem) {
+        guard let id = item.itemId else { return }
+        do {
+            try app.vault.delete(id)
+            if inspected?.itemId == id { inspected = nil }
+        } catch {
+            deleteError = error.displayMessage
+        }
     }
 
     private func grid<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -168,6 +202,9 @@ struct KeychainScreen: View {
         .contextMenu {
             Button("Copy Public Key", systemImage: "doc.on.doc") { copy(key.publicOpenssh) }
             Button("Edit", systemImage: "pencil") { inspected = .key(key) }
+            Divider()
+            Button("Delete…", systemImage: "trash", role: .destructive) { deleting = .key(key) }
+                .disabled(key.readOnly)
         }
     }
 
@@ -184,6 +221,9 @@ struct KeychainScreen: View {
         .onTapGesture { inspected = .identity(identity) }
         .contextMenu {
             Button("Edit", systemImage: "pencil") { inspected = .identity(identity) }
+            Divider()
+            Button("Delete…", systemImage: "trash", role: .destructive) { deleting = .identity(identity) }
+                .disabled(identity.readOnly)
         }
     }
 }
@@ -202,6 +242,7 @@ struct KeyInspector: View {
     @State private var error: String?
     @State private var deleting = false
     @State private var copied = false
+    @State private var pendingSave: Task<Void, Never>?
 
     init(record: SshKeyRecord, onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -218,10 +259,9 @@ struct KeyInspector: View {
                     SymbolBadge(symbol: "key.fill", size: 34)
                     NKField(prompt: "Label", text: $record.label, identifier: "keyLabel")
                 }
-                LabeledContent("Type") {
-                    Text(verbatim: KeychainListing.keySubtitle(record).replacingOccurrences(of: "Type ", with: ""))
-                }
-                .font(NK.Fonts.body)
+                NKDetailRow(
+                    title: "Type",
+                    value: KeychainListing.keySubtitle(record).replacingOccurrences(of: "Type ", with: ""))
             }
             InspectorSection(title: "Fingerprint") {
                 Text(verbatim: record.fingerprintSha256)
@@ -250,6 +290,9 @@ struct KeyInspector: View {
             .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
             .accessibilityIdentifier("copyPublicKey")
         }
+        // A new name is kept as it is typed, and when another card is picked.
+        .onChange(of: record.label) { _, _ in scheduleSave() }
+        .onDisappear { pendingSave?.cancel(); saveLabel() }
         .alert("Delete this key?", isPresented: $deleting) {
             Button("Delete", role: .destructive, action: remove)
         } message: {
@@ -257,23 +300,42 @@ struct KeyInspector: View {
         }
     }
 
-    private func close() {
-        let label = record.label.trimmingCharacters(in: .whitespaces)
-        if !record.readOnly, !label.isEmpty, let existing = app.vault.sshKey(record.id), existing.label != label {
-            var key = existing
-            key.label = label
-            do {
-                try app.vault.save(key)
-            } catch {
-                self.error = error.displayMessage
-                return
-            }
+    private func scheduleSave() {
+        guard !record.readOnly else { return }
+        pendingSave?.cancel()
+        pendingSave = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            saveLabel()
         }
-        onClose()
+    }
+
+    /// Saves the name if it changed. False when saving failed.
+    @discardableResult
+    private func saveLabel() -> Bool {
+        let label = record.label.trimmingCharacters(in: .whitespaces)
+        guard !record.readOnly, !label.isEmpty, let existing = app.vault.sshKey(record.id), existing.label != label
+        else { return true }
+        var key = existing
+        key.label = label
+        do {
+            try app.vault.save(key)
+            error = nil
+            return true
+        } catch {
+            self.error = error.displayMessage
+            return false
+        }
+    }
+
+    private func close() {
+        pendingSave?.cancel()
+        if saveLabel() { onClose() }
     }
 
     private func remove() {
         do {
+            pendingSave?.cancel()
             if let id = record.id { try app.vault.delete(id) }
             onClose()
         } catch {
@@ -300,7 +362,7 @@ struct IdentityInspector: View {
     }
 
     var body: some View {
-        InspectorPanel(title: record.id == nil ? "New Identity" : "Identity", onClose: close) {
+        InspectorPanel(title: record.id == nil ? "New Identity" : "Identity", onClose: close, showsMenu: record.id != nil) {
             Button("Delete Identity", role: .destructive) { deleting = true }
                 .disabled(record.id == nil || record.readOnly)
         } content: {

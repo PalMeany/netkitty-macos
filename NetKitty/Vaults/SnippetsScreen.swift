@@ -153,7 +153,7 @@ struct SnippetInspector: View {
     private var hasScript: Bool { !record.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        InspectorPanel(title: record.id == nil ? "New Snippet" : "Snippet", onClose: close) {
+        InspectorPanel(title: record.id == nil ? "New Snippet" : "Snippet", onClose: close, showsMenu: record.id != nil) {
             Button("Delete Snippet", role: .destructive) { remove() }
                 .disabled(record.id == nil || record.readOnly)
         } content: {

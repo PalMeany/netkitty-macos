@@ -324,6 +324,22 @@ extension NKEmptyState where Actions == EmptyView {
 
 // MARK: Keycaps
 
+/// A read-only fact in an inspector: the name quiet at the left, the value at the right.
+struct NKDetailRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: NK.space.sm) {
+            Text(verbatim: title).foregroundStyle(NK.Palette.secondaryText)
+            Spacer(minLength: NK.space.sm)
+            Text(verbatim: value).foregroundStyle(NK.Palette.text).textSelection(.enabled)
+        }
+        .font(NK.Fonts.body)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A shortcut shown as a chip, as menus and the palette show it.
 struct NKKeycap: View {
     let text: String
