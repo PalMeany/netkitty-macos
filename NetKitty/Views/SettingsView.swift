@@ -31,6 +31,13 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var page: SettingsPage
 
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "dev"
+        let build = info?["CFBundleVersion"] as? String
+        return build.map { "\(short) (\($0))" } ?? short
+    }
+
     init(page: SettingsPage = .terminal) {
         _page = State(initialValue: page)
     }
@@ -68,6 +75,11 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, NK.space.md)
                 Spacer()
+                Text(verbatim: "NetKitty \(Self.version)")
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.tertiaryText)
+                    .padding(.horizontal, NK.space.md)
+                    .accessibilityIdentifier("appVersion")
             }
             .padding(NK.space.md)
             .frame(width: 210)
@@ -334,11 +346,13 @@ private struct ShortcutsSettings: View {
         ]),
         ("Terminal", [
             ("Local terminal", "⌘L"), ("Side panel", "⌘."), ("Find", "⌘F"), ("Split right", "⌘D"),
-            ("Split down", "⌥⌘D"), ("Next pane", "⌘]"), ("Broadcast input", "⌘B"), ("Reconnect", "⌘R"),
-            ("Bigger / smaller text", "⌘+ / ⌘−"),
+            ("Split down", "⌥⌘D"), ("Next pane", "⌘]"), ("Move focus", "⌥⌘ ←→↑↓"),
+            ("Maximize pane", "⇧⌘↩"), ("Broadcast input", "⌘B"), ("Reconnect", "⌘R"),
+            ("Find next / previous", "⌘G / ⇧⌘G"), ("Bigger / smaller text", "⌘+ / ⌘−"), ("Actual size", "⌥⌘0"),
         ]),
         ("Vaults", [
-            ("New host", "⌘N"), ("New group", "⇧⌘N"), ("Open files", "⇧⌘O"), ("Lock NetKitty", "⌃⌘L"),
+            ("New host", "⌘N"), ("New group", "⇧⌘N"), ("Open files", "⇧⌘O"), ("Sync now", "⌥⌘S"),
+            ("Lock NetKitty", "⌃⌘L"),
         ]),
     ]
 
@@ -544,16 +558,10 @@ private struct AccountSettings: View {
     private var devicesSection: some View {
         SettingsCard(title: "Devices") {
             ForEach(devices, id: \.id) { device in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(verbatim: device.name)
-                        Text(verbatim: device.current ? "This Mac" : "\(device.platform)")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                SettingsRow(title: device.name, detail: device.current ? "This Mac" : "\(device.platform)") {
                     if !device.current {
                         Button("Sign Out…") { revoking = device }
+                            .buttonStyle(NKToolbarButtonStyle(prominent: true))
                     }
                 }
             }
@@ -602,23 +610,27 @@ private struct ServerRow: View {
     @State private var saved = false
 
     var body: some View {
-        TextField("URL", text: $form.url)
-            .textFieldStyle(.roundedBorder)
-            .autocorrectionDisabled()
-        Toggle("Allow plain HTTP on a trusted network", isOn: $form.allowInsecure)
-        HStack {
+        NKField(symbol: "server.rack", prompt: "Server URL", text: $form.url, identifier: "serverUrl")
+        SettingsRow(title: "Allow plain HTTP", detail: "Only on a network you trust.") {
+            Toggle("Allow plain HTTP on a trusted network", isOn: $form.allowInsecure)
+                .labelsHidden()
+                .toggleStyle(.switch)
+        }
+        HStack(spacing: NK.space.sm) {
             Button("Check and Use") {
                 Task { saved = await form.apply(to: app) }
             }
+            .buttonStyle(NKPrimaryButtonStyle())
             .disabled(form.trimmedUrl.isEmpty || form.isChecking)
             Button("Reset to Default") {
                 form.url = defaultServerUrl()
                 form.allowInsecure = false
             }
+            .buttonStyle(NKToolbarButtonStyle(prominent: true))
             if form.isChecking {
-                ProgressView().controlSize(.small)
+                Text("Checking…").font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
             } else if saved, let info = form.info {
-                Text(verbatim: "Using \(info.name)").foregroundStyle(.secondary)
+                Text(verbatim: "Using \(info.name)").font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
             }
         }
         if form.error != nil { FormError(message: form.error) }
