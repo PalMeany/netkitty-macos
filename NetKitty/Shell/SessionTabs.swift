@@ -17,6 +17,12 @@ final class SessionTab: Identifiable {
         attach(terminal)
     }
 
+    /// A tab made of panes that already exist, as a saved workspace opens.
+    init(layout: PaneLayout, panes: [TerminalTab]) {
+        self.layout = layout
+        panes.forEach(attach)
+    }
+
     /// The focused pane. Menus, the side panel and the tab's title act on it.
     var terminal: TerminalTab { panes[layout.focused]! }
     var orderedPanes: [TerminalTab] { layout.panes.compactMap { panes[$0] } }
@@ -48,6 +54,36 @@ final class SessionTab: Identifiable {
     }
 
     func focus(_ paneId: UUID) { layout.focus(paneId) }
+
+    // MARK: Moving panes
+
+    /// Takes a pane out without ending it, for a tab of its own. Not the last one.
+    func detach(_ paneId: UUID) -> TerminalTab? {
+        guard panes[paneId] != nil, layout.remove(paneId) else { return nil }
+        return panes.removeValue(forKey: paneId)
+    }
+
+    /// Takes every pane of another tab, as it is laid out, beside one of this tab's panes.
+    /// Their sessions keep running. Broadcast stops, so that no host joins it unseen.
+    func absorb(_ other: SessionTab, beside paneId: UUID, on side: PaneLayout.Direction) -> Bool {
+        guard other !== self,
+            layout.insert(other.layout.root, beside: paneId, on: side, focus: other.layout.focused)
+        else { return false }
+        other.panes.values.forEach(attach)
+        other.panes = [:]
+        layout.broadcast = false
+        return true
+    }
+
+    func move(_ paneId: UUID, beside target: UUID, on side: PaneLayout.Direction) -> Bool {
+        layout.move(paneId, beside: target, on: side)
+    }
+
+    func swap(_ a: UUID, _ b: UUID) -> Bool {
+        layout.swap(a, b)
+    }
+
+    func contains(_ paneId: UUID) -> Bool { panes[paneId] != nil }
 
     func toggleZoom(_ paneId: UUID) {
         layout.toggleZoom(paneId)
@@ -257,6 +293,67 @@ final class SessionManager {
         if pane?.model.isLive == true, !confirmClose(count: 1) { return }
         _ = tab.remove(paneId)
         DispatchQueue.main.async { tab.terminal.view.window?.makeFirstResponder(tab.terminal.view) }
+    }
+
+    // MARK: Drag to split
+
+    /// What is being dragged inside the window, set when the drag starts. A drop checks the
+    /// item it gets against this, so a stale value after a cancelled drag does no harm.
+    @ObservationIgnored var dragging: PaneDragPayload?
+
+    /// Whether a drag can land on a tab's terminals.
+    func accepts(_ payload: PaneDragPayload, on tabId: UUID) -> Bool {
+        guard let tab = tabs[tabId] else { return false }
+        switch payload {
+        case .tab(let source):
+            guard source != tabId, let other = tabs[source] else { return false }
+            return tab.layout.panes.count + other.layout.panes.count <= PaneLayout.maxPanes
+        case .pane(let pane):
+            return tab.contains(pane) && tab.layout.isSplit
+        }
+    }
+
+    /// Drops a tab or a pane next to a pane of a tab. A tab leaves the strip and its
+    /// sessions move into the split as they are, still connected.
+    @discardableResult
+    func drop(_ payload: PaneDragPayload, on tabId: UUID, at paneId: UUID, target: PaneDropTarget) -> Bool {
+        dragging = nil
+        guard accepts(payload, on: tabId), let tab = tabs[tabId] else { return false }
+        let moved: Bool
+        switch (payload, target) {
+        case (.tab(let source), .edge(let side)):
+            guard let other = tabs[source], tab.absorb(other, beside: paneId, on: side) else { return false }
+            tabs[source] = nil
+            strip.remove(source)
+            strip.select(.session(tabId))
+            moved = true
+        case (.tab, .center):
+            moved = false
+        case (.pane(let pane), .edge(let side)):
+            moved = tab.move(pane, beside: paneId, on: side)
+        case (.pane(let pane), .center):
+            moved = tab.swap(pane, paneId)
+        }
+        if moved { DispatchQueue.main.async { tab.terminal.view.window?.makeFirstResponder(tab.terminal.view) } }
+        return moved
+    }
+
+    /// A pane of a split tab goes to a tab of its own, after its tab or at `index` in the
+    /// strip, and shows. Its session keeps running.
+    func moveToNewTab(_ paneId: UUID, from tabId: UUID, at index: Int? = nil) {
+        dragging = nil
+        guard let tab = tabs[tabId], let pane = tab.detach(paneId) else { return }
+        let new = SessionTab(terminal: pane)
+        tabs[new.id] = new
+        strip.select(.session(tabId))
+        strip.add(new.id)
+        if let index { strip.move(new.id, to: index) }
+        DispatchQueue.main.async { pane.view.window?.makeFirstResponder(pane.view) }
+    }
+
+    /// The tab that holds a pane.
+    func tab(holding paneId: UUID) -> SessionTab? {
+        tabs.values.first { $0.contains(paneId) }
     }
 
     func toggleBroadcast() {

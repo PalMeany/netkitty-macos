@@ -17,13 +17,13 @@ struct TabBarView: View {
                     tab: tab, isSelected: sessions.strip.selection == .session(tab.id)
                 )
                 .contextMenu { menu(for: tab) }
-                .draggable(tab.id.uuidString)
-                .dropDestination(for: String.self) { items, _ in
-                    guard let raw = items.first, let id = UUID(uuidString: raw),
-                        let target = sessions.strip.sessions.firstIndex(of: tab.id)
-                    else { return false }
-                    sessions.strip.move(id, to: target)
-                    return true
+                // Onto another tab to reorder, or onto the terminals to split.
+                .onDrag {
+                    sessions.dragging = .tab(tab.id)
+                    return NSItemProvider(object: PaneDragPayload.tab(tab.id).text as NSString)
+                }
+                .onDrop(of: [.utf8PlainText, .plainText], isTargeted: nil) { providers in
+                    dropOnTab(providers, at: tab.id)
                 }
             }
         }
@@ -85,6 +85,30 @@ struct TabBarView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    /// A tab dropped on a tab takes its place; a pane dragged out of a split becomes a tab
+    /// there.
+    private func dropOnTab(_ providers: [NSItemProvider], at target: UUID) -> Bool {
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+            let text = (object as? NSString).map { String($0) }
+            DispatchQueue.main.async {
+                guard let text, let payload = PaneDragPayload(text: text),
+                    let index = sessions.strip.sessions.firstIndex(of: target)
+                else { return }
+                sessions.dragging = nil
+                switch payload {
+                case .tab(let id):
+                    sessions.strip.move(id, to: index)
+                case .pane(let pane):
+                    if let source = sessions.tab(holding: pane), source.layout.isSplit {
+                        sessions.moveToNewTab(pane, from: source.id, at: index)
+                    }
+                }
+            }
+        }
+        return true
     }
 
     @ViewBuilder

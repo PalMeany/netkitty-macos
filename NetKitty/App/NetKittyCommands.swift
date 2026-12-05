@@ -234,6 +234,10 @@ struct NetKittyCommands: Commands {
                     .shortcut(.focusPane, at: 3)
             }
             .disabled(sessions.activeTab?.layout.isSplit != true)
+            Button("Move Pane to New Tab") {
+                if let tab = sessions.activeTab { sessions.moveToNewTab(tab.layout.focused, from: tab.id) }
+            }
+            .disabled(sessions.activeTab?.layout.isSplit != true)
             Button(sessions.activeTab?.layout.zoomed == nil ? "Maximize Pane" : "Show All Panes") {
                 if let tab = sessions.activeTab { tab.toggleZoom(tab.layout.focused) }
             }

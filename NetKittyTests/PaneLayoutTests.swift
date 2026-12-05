@@ -404,6 +404,24 @@ final class PaneLayoutTests: XCTestCase {
     }
 }
 
+final class PaneDragPayloadTests: XCTestCase {
+    func testRoundTripsAsText() {
+        let id = UUID()
+        for payload in [PaneDragPayload.tab(id), .pane(id)] {
+            XCTAssertEqual(PaneDragPayload(text: payload.text), payload)
+        }
+        XCTAssertEqual(PaneDragPayload(text: " \(PaneDragPayload.tab(id).text)\n"), .tab(id))
+        XCTAssertTrue(PaneDragPayload.pane(id).allowsCenter)
+        XCTAssertFalse(PaneDragPayload.tab(id).allowsCenter)
+    }
+
+    func testOtherTextIsNotAPayload() {
+        for text in ["", "hello", UUID().uuidString, "netkitty-tab:", "netkitty-pane:not-a-uuid", "netkitty-window:\(UUID())"] {
+            XCTAssertNil(PaneDragPayload(text: text), text)
+        }
+    }
+}
+
 final class SplitTreeTests: XCTestCase {
     func testCompactMapGivesTheRoomToTheSibling() {
         let tree: SplitNode<String> = .split(

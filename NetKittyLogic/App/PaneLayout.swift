@@ -263,3 +263,39 @@ enum PaneDropTarget: Equatable, Sendable {
         }
     }
 }
+
+/// What a drag inside the window carries: a session tab from the strip, or a pane by its
+/// header. Sent as text, so that it rides the system's drag and drop.
+enum PaneDragPayload: Equatable, Hashable, Sendable {
+    case tab(UUID)
+    case pane(UUID)
+
+    private static let tabPrefix = "netkitty-tab:"
+    private static let panePrefix = "netkitty-pane:"
+
+    var text: String {
+        switch self {
+        case .tab(let id): Self.tabPrefix + id.uuidString
+        case .pane(let id): Self.panePrefix + id.uuidString
+        }
+    }
+
+    init?(text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix(Self.tabPrefix), let id = UUID(uuidString: String(text.dropFirst(Self.tabPrefix.count))) {
+            self = .tab(id)
+        } else if text.hasPrefix(Self.panePrefix),
+            let id = UUID(uuidString: String(text.dropFirst(Self.panePrefix.count)))
+        {
+            self = .pane(id)
+        } else {
+            return nil
+        }
+    }
+
+    /// A pane can trade places with another one; a whole tab only goes beside one.
+    var allowsCenter: Bool {
+        if case .pane = self { return true }
+        return false
+    }
+}

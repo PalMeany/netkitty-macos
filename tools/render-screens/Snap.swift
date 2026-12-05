@@ -307,6 +307,26 @@ struct Snap {
                 SessionPanesView(tab: sessions.activeTab!).background(splitChrome.terminal)
             }, "09b-split-grid", CGSize(width: 1400, height: 760), true)
 
+        // A tab dragged over the grid's top right pane, on its right edge; and over a single
+        // pane, on its bottom edge.
+        if let tab = sessions.activeTab {
+            let target = tab.layout.panes[2]
+            render(
+                window(app, sessions, dark: true, chrome: splitChrome) {
+                    SessionPanesView(tab: tab, dropPreview: PaneDrop(pane: target, target: .edge(.right)))
+                        .background(splitChrome.terminal)
+                }, "09c-drop-zone-split", CGSize(width: 1400, height: 760), true)
+        }
+        if let single = sessions.orderedTabs.first(where: { !$0.layout.isSplit }) {
+            render(
+                window(app, sessions, dark: true, chrome: splitChrome) {
+                    SessionPanesView(
+                        tab: single, dropPreview: PaneDrop(pane: single.layout.focused, target: .edge(.down))
+                    )
+                    .background(splitChrome.terminal)
+                }, "09d-drop-zone-single", CGSize(width: 1400, height: 760), true)
+        }
+
         print("rendered to \(out.path)")
 
         func render<V: View>(_ view: V, _ name: String, _ size: CGSize, _ dark: Bool) {

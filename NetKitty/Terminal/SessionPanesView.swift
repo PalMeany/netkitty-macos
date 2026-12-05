@@ -1,71 +1,213 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A session tab's terminals: one, or several in nested splits with dividers that drag,
-/// with the focused one outlined and a bar while keys go to all of them.
+/// with the focused one outlined and a bar while keys go to all of them. A session tab
+/// dragged from the strip, or a pane by its header, drops onto an edge of a pane to split.
 struct SessionPanesView: View {
     let tab: SessionTab
     @Environment(SessionManager.self) private var sessions
     @Environment(\.chrome) private var chrome
+    /// The pane and the part of it a drag is over.
+    @State private var drop: PaneDrop?
 
     /// The gap between panes, which is also where a divider is grabbed.
     static let spacing: CGFloat = 8
     /// No pane gets smaller than this by dragging a divider: a header and a few lines.
     static let minimumPane = CGSize(width: 180, height: 110)
 
+    init(tab: SessionTab, dropPreview: PaneDrop? = nil) {
+        self.tab = tab
+        _drop = State(initialValue: dropPreview)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if tab.broadcast {
                 BroadcastBar(count: tab.layout.panes.count) { sessions.toggleBroadcast() }
             }
-            if tab.layout.isSplit {
-                split
-                    .padding(6)
-            } else {
-                TerminalSessionView(tab: tab.terminal) { sessions.close(tab.id) }
-                    .padding(10)
+            GeometryReader { proxy in
+                let area = CGRect(origin: .zero, size: proxy.size)
+                let frames = paneFrames(in: area)
+                ZStack(alignment: .topLeading) {
+                    if tab.layout.isSplit {
+                        split(in: area, frames: frames)
+                    } else {
+                        TerminalSessionView(tab: tab.terminal) { sessions.close(tab.id) }
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
+                    if let drop, let frame = frames[drop.pane] {
+                        DropZoneHighlight(target: drop.target, frame: drop.target.highlight(in: frame))
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                .coordinateSpace(name: SplitDividerHandle.space)
+                .onDrop(
+                    of: [.utf8PlainText, .plainText],
+                    delegate: PaneDropDelegate(tab: tab, sessions: sessions, frames: frames, drop: $drop))
+                .onAppear { tab.paneArea = proxy.size }
+                .onChange(of: proxy.size) { _, size in tab.paneArea = size }
             }
+            .padding(tab.layout.isSplit ? 6 : 10)
         }
     }
 
-    private var split: some View {
-        GeometryReader { proxy in
-            let area = CGRect(origin: .zero, size: proxy.size)
-            let layout = tab.layout
-            let frames = layout.frames(in: area, spacing: Self.spacing)
-            let shown = layout.zoomed.map { id in tab.orderedPanes.filter { $0.model.id == id } } ?? tab.orderedPanes
-            ZStack(alignment: .topLeading) {
-                ForEach(shown, id: \.model.id) { pane in
-                    let frame = layout.zoomed == nil ? frames[pane.model.id] ?? area : area
-                    paneView(pane)
-                        .frame(width: max(0, frame.width), height: max(0, frame.height))
-                        .position(x: frame.midX, y: frame.midY)
-                }
-                if layout.zoomed == nil {
-                    ForEach(layout.dividers(in: area, spacing: Self.spacing), id: \.path) { divider in
-                        SplitDividerHandle(tab: tab, divider: divider)
-                    }
-                }
+    /// Where each shown pane is: the zoomed one takes everything.
+    private func paneFrames(in area: CGRect) -> [UUID: CGRect] {
+        if let zoomed = tab.layout.zoomed { return [zoomed: area] }
+        if !tab.layout.isSplit { return [tab.layout.focused: area] }
+        return tab.layout.frames(in: area, spacing: Self.spacing)
+    }
+
+    @ViewBuilder
+    private func split(in area: CGRect, frames: [UUID: CGRect]) -> some View {
+        let layout = tab.layout
+        let shown = layout.zoomed.map { id in tab.orderedPanes.filter { $0.model.id == id } } ?? tab.orderedPanes
+        ForEach(shown, id: \.model.id) { pane in
+            let frame = frames[pane.model.id] ?? area
+            paneView(pane)
+                .frame(width: max(0, frame.width), height: max(0, frame.height))
+                .position(x: frame.midX, y: frame.midY)
+        }
+        if layout.zoomed == nil {
+            ForEach(layout.dividers(in: area, spacing: Self.spacing), id: \.path) { divider in
+                SplitDividerHandle(tab: tab, divider: divider)
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-            .coordinateSpace(name: SplitDividerHandle.space)
-            .onAppear { tab.paneArea = proxy.size }
-            .onChange(of: proxy.size) { _, size in tab.paneArea = size }
         }
     }
 
     private func paneView(_ pane: TerminalTab) -> some View {
-        PaneView(
-            pane: pane, isFocused: tab.layout.focused == pane.model.id,
-            broadcast: tab.broadcast, isZoomed: tab.layout.zoomed == pane.model.id,
-            onClose: { sessions.closePane(pane.model.id, in: tab.id) },
-            onFocus: {
-                tab.focus(pane.model.id)
-                pane.view.window?.makeFirstResponder(pane.view)
-            },
-            onBroadcast: { sessions.toggleBroadcast() },
-            onZoom: { tab.toggleZoom(pane.model.id) }
+        let id = pane.model.id
+        return PaneView(
+            pane: pane, isFocused: tab.layout.focused == id,
+            broadcast: tab.broadcast, isZoomed: tab.layout.zoomed == id,
+            canSplit: tab.layout.canSplit,
+            actions: PaneActions(
+                close: { sessions.closePane(id, in: tab.id) },
+                focus: {
+                    tab.focus(id)
+                    pane.view.window?.makeFirstResponder(pane.view)
+                },
+                broadcast: { sessions.toggleBroadcast() },
+                zoom: { tab.toggleZoom(id) },
+                split: { axis in
+                    sessions.strip.select(.session(tab.id))
+                    tab.focus(id)
+                    sessions.split(axis)
+                },
+                moveToNewTab: { sessions.moveToNewTab(id, from: tab.id) },
+                startDrag: {
+                    sessions.dragging = .pane(id)
+                    return NSItemProvider(object: PaneDragPayload.pane(id).text as NSString)
+                }
+            )
         )
+    }
+}
+
+/// A drag over a pane, and where it would land.
+struct PaneDrop: Equatable {
+    var pane: UUID
+    var target: PaneDropTarget
+}
+
+/// Follows a drag over the terminals, lights the zone under the pointer, and on drop moves
+/// the tab or pane there. Only drags this window started count.
+private struct PaneDropDelegate: DropDelegate {
+    let tab: SessionTab
+    let sessions: SessionManager
+    let frames: [UUID: CGRect]
+    @Binding var drop: PaneDrop?
+
+    private var payload: PaneDragPayload? {
+        guard let payload = sessions.dragging, sessions.accepts(payload, on: tab.id) else { return nil }
+        return payload
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        payload != nil && info.hasItemsConforming(to: [.utf8PlainText, .plainText])
+    }
+
+    func dropEntered(info: DropInfo) { update(info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        update(info)
+        return DropProposal(operation: drop == nil ? .forbidden : .move)
+    }
+
+    func dropExited(info: DropInfo) { drop = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        update(info)
+        guard let expected = payload, let landing = drop,
+            let provider = info.itemProviders(for: [.utf8PlainText, .plainText]).first
+        else {
+            drop = nil
+            return false
+        }
+        drop = nil
+        let tabId = tab.id
+        let sessions = sessions
+        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+            let text = (object as? NSString).map { String($0) }
+            DispatchQueue.main.async {
+                // The item has to be the drag this window started, not text from elsewhere.
+                guard let text, PaneDragPayload(text: text) == expected else { return }
+                sessions.drop(expected, on: tabId, at: landing.pane, target: landing.target)
+            }
+        }
+        return true
+    }
+
+    private func update(_ info: DropInfo) {
+        guard let payload else { return drop = nil }
+        guard let hit = frames.first(where: { $0.value.contains(info.location) }), payload != .pane(hit.key),
+            let target = PaneDropTarget.at(info.location, in: hit.value, allowsCenter: payload.allowsCenter)
+        else { return drop = nil }
+        let new = PaneDrop(pane: hit.key, target: target)
+        if drop != new { drop = new }
+    }
+}
+
+/// The part of a pane a drop would take, lit in the accent, with what it does.
+private struct DropZoneHighlight: View {
+    let target: PaneDropTarget
+    let frame: CGRect
+    @Environment(\.chrome) private var chrome
+
+    private var label: (title: String, symbol: String) {
+        switch target {
+        case .edge(.left): ("Split Left", "rectangle.lefthalf.filled")
+        case .edge(.right): ("Split Right", "rectangle.righthalf.filled")
+        case .edge(.up): ("Split Up", "rectangle.tophalf.filled")
+        case .edge(.down): ("Split Down", "rectangle.bottomhalf.filled")
+        case .center: ("Swap Panes", "arrow.left.arrow.right")
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: NK.radius.xl)
+        shape
+            .fill(chrome.accent.opacity(0.18))
+            .overlay(shape.strokeBorder(chrome.accent, lineWidth: 2))
+            .overlay {
+                HStack(spacing: 6) {
+                    Image(systemName: label.symbol)
+                    Text(verbatim: label.title)
+                }
+                .font(NK.Fonts.bodyMedium)
+                .foregroundStyle(chrome.onAccent)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(Capsule().fill(chrome.accent))
+            }
+            .frame(width: max(0, frame.width), height: max(0, frame.height))
+            .position(x: frame.midX, y: frame.midY)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+            .animation(.easeOut(duration: 0.12), value: frame)
+            .accessibilityHidden(true)
     }
 }
 
@@ -126,18 +268,28 @@ private struct SplitDividerHandle: View {
     }
 }
 
-/// One pane of a split tab, as Termius draws it: a header with the host and the pane's
-/// buttons, then the terminal. The focused pane has a solid outline; while broadcasting,
-/// the panes that receive its keys have a dashed one.
+/// What a pane's header can do.
+private struct PaneActions {
+    let close: () -> Void
+    let focus: () -> Void
+    let broadcast: () -> Void
+    let zoom: () -> Void
+    let split: (PaneLayout.Axis) -> Void
+    let moveToNewTab: () -> Void
+    /// Dragging the header moves the pane: onto another pane's edge, or onto the tab strip.
+    let startDrag: () -> NSItemProvider
+}
+
+/// One pane of a split tab, as Termius draws it: a header with the host, a menu and the
+/// pane's buttons, then the terminal. The focused pane has a solid outline; while
+/// broadcasting, the panes that receive its keys have a dashed one.
 private struct PaneView: View {
     let pane: TerminalTab
     let isFocused: Bool
     let broadcast: Bool
     let isZoomed: Bool
-    let onClose: () -> Void
-    let onFocus: () -> Void
-    let onBroadcast: () -> Void
-    let onZoom: () -> Void
+    let canSplit: Bool
+    let actions: PaneActions
     @Environment(AppModel.self) private var app
     @Environment(\.chrome) private var chrome
 
@@ -159,20 +311,23 @@ private struct PaneView: View {
                     .foregroundStyle(isFocused ? chrome.text : chrome.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                paneMenu
                 Spacer(minLength: 4)
                 if isFocused {
-                    BroadcastPill(isOn: broadcast, action: onBroadcast)
+                    BroadcastPill(isOn: broadcast, action: actions.broadcast)
                     headerButton(
                         isZoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                        help: isZoomed ? "Show All Panes" : "Maximize Pane", highlighted: false, action: onZoom)
+                        help: isZoomed ? "Show All Panes" : "Maximize Pane", highlighted: false, action: actions.zoom)
                 }
-                headerButton("xmark", help: "Close Pane", highlighted: false, action: onClose)
+                headerButton("xmark", help: "Close Pane", highlighted: false, action: actions.close)
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
             .contentShape(Rectangle())
-            .onTapGesture(perform: onFocus)
-            TerminalSessionView(tab: pane, onClose: onClose)
+            .onTapGesture(perform: actions.focus)
+            .onDrag(actions.startDrag)
+            .help("Drag to move this pane")
+            TerminalSessionView(tab: pane, onClose: actions.close)
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
         }
@@ -182,6 +337,32 @@ private struct PaneView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pane.model.title)
         .accessibilityAddTraits(isFocused ? .isSelected : [])
+    }
+
+    /// The ⌄ after the host's name, as in Termius.
+    private var paneMenu: some View {
+        Menu {
+            Button("Split Right") { actions.split(.horizontal) }
+                .disabled(!canSplit)
+            Button("Split Down") { actions.split(.vertical) }
+                .disabled(!canSplit)
+            Divider()
+            Button("Move to New Tab", action: actions.moveToNewTab)
+            Button(isZoomed ? "Show All Panes" : "Maximize Pane", action: actions.zoom)
+            Divider()
+            Button("Close Pane", action: actions.close)
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(chrome.secondaryText)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Pane Actions")
+        .accessibilityLabel("Pane Actions")
     }
 
     @ViewBuilder
