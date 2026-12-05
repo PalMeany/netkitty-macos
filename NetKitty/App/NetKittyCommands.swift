@@ -168,7 +168,7 @@ struct NetKittyCommands: Commands {
                 sessions.toggleSidePanel()
             }
             .keyboardShortcut(".")
-            .disabled(sessions.activeTab == nil)
+            .disabled(sessions.activeTab?.isLive != true)
             Divider()
         }
 

@@ -36,7 +36,9 @@ struct MainShell: View {
                         .frame(width: max(240, width - 210), alignment: .leading)
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    if sessions.activeTab != nil {
+                    // Only beside a working shell, as in Termius: there is nothing to paste
+                    // into or search while a tab connects or after it failed.
+                    if sessions.activeTab?.isLive == true {
                         Button {
                             sessions.toggleSidePanel()
                         } label: {
@@ -81,7 +83,7 @@ struct MainShell: View {
                 HStack(spacing: 0) {
                     SessionPanesView(tab: tab)
                         .id(tab.id)
-                    if sessions.sidePanel != nil {
+                    if sessions.sidePanel != nil, tab.isLive {
                         TerminalSidePanel(tab: tab)
                             .padding([.top, .bottom, .trailing], NK.space.sm)
                             .transition(.move(edge: .trailing).combined(with: .opacity))

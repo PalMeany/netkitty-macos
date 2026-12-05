@@ -138,6 +138,8 @@ struct Snap {
         // web-1 is drawn as a working shell, as its terminal text says.
         let webTab = sessions.orderedTabs.first { $0.title == "web-1" }
         webTab?.terminal.model.setPhaseForRendering(.running)
+        // Its tab is the one on screen, so the tab bar matches the terminal text.
+        if let webTab { sessions.strip.select(.session(webTab.id)) }
         for themeId in ["netkitty-dark", "netkitty-light", "kanagawa-wave", "rose-pine-dawn"] {
             app.terminalSettings.themeId = themeId
             let theme = TerminalTheme.named(themeId)!
@@ -280,7 +282,7 @@ struct Snap {
                 .frame(width: 70)
                 TabBarView(onNewTab: {})
                 // The window's toolbar buttons: the side panel's in a terminal tab, then Lock.
-                if chrome != .ui {
+                if chrome != .ui, sessions.activeTab?.isLive == true {
                     Button {} label: { Image(systemName: "sidebar.right") }
                         .buttonStyle(ChromeIconButtonStyle(isActive: sessions.sidePanel != nil))
                 }
