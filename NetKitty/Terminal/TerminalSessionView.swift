@@ -31,8 +31,13 @@ struct TerminalSessionView: View {
                     error: keyError, onReplace: replaceKey,
                     onClose: onClose
                 )
-            } else if connection?.state == .connecting || isOpening {
-                ConnectingCard(title: model.hostLabel) { model.cancelConnecting() }
+            } else if model.phase == .connecting || failure != nil {
+                ConnectionProgressView(
+                    hostId: model.hostId, title: model.hostLabel,
+                    log: connection?.log ?? ConnectionLog(), failure: failure,
+                    onCancel: { model.cancelConnecting() }, onClose: onClose,
+                    onRetry: { Task { await model.start() } }
+                )
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -50,8 +55,9 @@ struct TerminalSessionView: View {
             + "\(settings.optionAsMeta)|\(settings.scrollback)"
     }
 
-    private var isOpening: Bool {
-        model.phase == .connecting && connection?.state == .connected
+    private var failure: String? {
+        if case .failed(let message) = model.phase { return message }
+        return nil
     }
 
     private var endedLine: String? {
@@ -63,8 +69,9 @@ struct TerminalSessionView: View {
             return "Disconnected."
         case .lost:
             return "The connection dropped."
-        case .failed(let message):
-            return message
+        case .failed:
+            // The connection screen shows it, with the log.
+            return nil
         }
     }
 

@@ -46,11 +46,28 @@ struct MainView: View {
                 section = requested
             }
         }
+        .onChange(of: MainWindowRequests.shared.editHost) { _, hostId in
+            if let hostId { edit(hostId) }
+        }
         .onAppear {
             if let requested = MainWindowRequests.shared.section {
                 MainWindowRequests.shared.section = nil
                 section = requested
             }
+            if let hostId = MainWindowRequests.shared.editHost { edit(hostId) }
+        }
+    }
+
+    /// Opens a host in the inspector. Changing the section clears the inspector, so that
+    /// waits for the change to land.
+    private func edit(_ hostId: String) {
+        MainWindowRequests.shared.editHost = nil
+        guard let host = app.vault.host(hostId) else { return }
+        if section != .hosts {
+            section = .hosts
+            Task { @MainActor in inspected = .host(host) }
+        } else {
+            inspected = .host(host)
         }
     }
 

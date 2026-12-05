@@ -43,17 +43,18 @@ struct SftpBrowserView: View {
                         onClose: onClose
                     )
                 } else {
-                    ConnectingCard(title: model.title) { model.cancelConnecting() }
+                    ConnectionProgressView(
+                        hostId: model.hostId, title: model.title,
+                        log: model.connection?.log ?? ConnectionLog(), failure: nil,
+                        onCancel: { model.cancelConnecting() }
+                    )
                 }
             case .failed(let message):
-                ContentUnavailableView {
-                    Label("Can’t open files", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(verbatim: message)
-                } actions: {
-                    Button("Try Again") { Task { await model.start() } }
-                }
-                .background(Color(nsColor: .windowBackgroundColor))
+                ConnectionProgressView(
+                    hostId: model.hostId, title: model.title,
+                    log: model.connection?.log ?? ConnectionLog(), failure: message,
+                    onClose: onClose, onRetry: { Task { await model.start() } }
+                )
             case .closed:
                 ContentUnavailableView {
                     Label("Disconnected", systemImage: "bolt.horizontal.circle")

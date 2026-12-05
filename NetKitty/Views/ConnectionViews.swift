@@ -261,22 +261,3 @@ private struct ConnectionPromptsModifier: ViewModifier {
         }
     }
 }
-
-/// While a connection is being made: what is happening, and always a way out, because a
-/// silent server would otherwise wait forever.
-struct ConnectingCard: View {
-    let title: String
-    let onCancel: () -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text(verbatim: "Connecting to \(title)…")
-            Button("Cancel", action: onCancel)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("cancelConnect")
-        }
-        .padding(22)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-}

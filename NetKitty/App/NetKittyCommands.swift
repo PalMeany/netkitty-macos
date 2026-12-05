@@ -16,6 +16,8 @@ final class MainWindowRequests {
     var quickConnect: QuickConnectTarget?
     /// A Vaults section chosen in the palette.
     var section: VaultSection?
+    /// A host to open in the inspector, from the connection screen.
+    var editHost: String?
 }
 
 struct NetKittyCommands: Commands {

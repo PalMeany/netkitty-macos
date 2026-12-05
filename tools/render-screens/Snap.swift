@@ -56,6 +56,23 @@ struct Snap {
                     CommandPalette(mode: .jump) {}.padding(.top, 130)
                 }
             }, "04-jump-\(suffix)", size, dark)
+            // The connection screen, half way and failed.
+            let web = app.vault.hosts.first { $0.label == "web-1" }!
+            let start = Date(timeIntervalSince1970: 1_780_000_000)
+            var log = ConnectionLog()
+            log.begin(target: ConnectionPool.target(web), now: start)
+            log.newHostKey(fingerprint: "SHA256:q3Xc2pVu9k1Lr7mN0bT4yH6sDfG8aZeW5", now: start + 1)
+            log.hostKeyAnswered(trusted: true, now: start + 4)
+            log.authPrompt(asking: "a password", now: start + 4)
+            render(window(app, sessions, dark: dark) {
+                ConnectionProgressView(hostId: web.itemId, title: "web-1", log: log, failure: nil)
+            }, "06-connecting-\(suffix)", size, dark)
+            log.fail("Permission denied (publickey, password).", now: start + 9)
+            render(window(app, sessions, dark: dark) {
+                ConnectionProgressView(
+                    hostId: web.itemId, title: "web-1", log: log,
+                    failure: "Permission denied (publickey, password).")
+            }, "07-connection-failed-\(suffix)", size, dark)
         }
 
         // Terminal tabs: the chrome takes the theme's colors.

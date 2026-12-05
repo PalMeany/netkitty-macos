@@ -144,13 +144,16 @@ final class SftpBrowserModel: Identifiable {
         let cancel = CancelHandle()
         openCancel = cancel
         defer { if openCancel === cancel { openCancel = nil } }
+        connection?.noteOpening("SFTP")
         do {
             let opened = try await ssh.openSftp(cancel: cancel)
             guard current == attempt else { return }
+            connection?.noteOpened("SFTP")
             await attach(sftp: opened)
         } catch {
             guard current == attempt else { return }
             phase = error.isUserChoice ? .closed : .failed(error.displayMessage)
+            if !error.isUserChoice { connection?.noteFailed(error.displayMessage) }
         }
     }
 

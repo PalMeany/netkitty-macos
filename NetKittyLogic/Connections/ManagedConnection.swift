@@ -40,6 +40,10 @@ final class ManagedConnection: Identifiable {
     /// Who shows `prompt`, so that two windows on one host do not both raise a sheet.
     private(set) var presenter: UUID?
     private(set) var ssh: SshConnection?
+    /// The steps of the current or last attempt, for the connection screen.
+    private(set) var log = ConnectionLog()
+    /// `user@address:port`, for the log. Set by the pool from the vault.
+    @ObservationIgnored var target: String?
 
     @ObservationIgnored private let core: NetKittyCore
     @ObservationIgnored private var holders: Set<UUID> = []
@@ -88,6 +92,7 @@ final class ManagedConnection: Identifiable {
         let cancel = CancelHandle()
         cancelHandle = cancel
         state = .connecting
+        log.begin(target: target)
         let bridge = ConnectionBridge(owner: self)
         Task { [core, hostId] in
             do {
@@ -120,6 +125,7 @@ final class ManagedConnection: Identifiable {
         }
         self.ssh = ssh
         state = .connected
+        log.connected()
         resolveWaiters(ssh)
         watch(ssh)
     }
@@ -132,10 +138,13 @@ final class ManagedConnection: Identifiable {
             state = .failed(
                 .hostKeyChanged(host: host, port: port, trusted: trusted, presented: presented)
             )
+            log.fail("The host key has changed since it was trusted")
         case _ where error.isUserChoice:
             state = .idle
+            log.cancelled()
         default:
             state = .failed(.message(error.displayMessage))
+            log.fail(error.displayMessage)
         }
         resolveWaiters(nil)
     }
@@ -189,6 +198,13 @@ final class ManagedConnection: Identifiable {
         }
     }
 
+    // MARK: Log
+
+    /// A tab opening its channel on the connection: a shell or SFTP.
+    func noteOpening(_ what: String) { log.opening(what) }
+    func noteOpened(_ what: String) { log.opened(what) }
+    func noteFailed(_ message: String) { log.fail(message) }
+
     // MARK: Prompts
 
     // The cancelled checks close a race. The bridge's cancellation handler answers an open
@@ -196,6 +212,7 @@ final class ManagedConnection: Identifiable {
 
     fileprivate func askHostKey(_ key: PresentedHostKey) async -> Bool {
         guard state == .connecting, !Task.isCancelled else { return false }
+        log.newHostKey(fingerprint: key.fingerprintSha256)
         return await withCheckedContinuation { continuation in
             hostKeyReply = continuation
             prompt = .newHostKey(key)
@@ -204,6 +221,7 @@ final class ManagedConnection: Identifiable {
 
     fileprivate func askAuth(_ request: AuthPromptRequest) async -> AuthPromptResponse {
         guard state == .connecting, !Task.isCancelled else { return .cancelled }
+        log.authPrompt(asking: request.kind == .password ? "a password" : "answers to its questions")
         return await withCheckedContinuation { continuation in
             authReply = continuation
             prompt = .auth(request)
@@ -211,6 +229,7 @@ final class ManagedConnection: Identifiable {
     }
 
     func answerHostKey(trust: Bool) {
+        if hostKeyReply != nil, state == .connecting { log.hostKeyAnswered(trusted: trust) }
         prompt = nil
         hostKeyReply?.resume(returning: trust)
         hostKeyReply = nil
@@ -277,9 +296,16 @@ final class ConnectionPool {
     func acquire(hostId: String, holder: UUID) -> ManagedConnection? {
         guard let core else { return nil }
         let connection = connections[hostId] ?? ManagedConnection(hostId: hostId, core: core)
+        connection.target = vault?.host(hostId).map(Self.target)
         connections[hostId] = connection
         connection.retain(holder)
         return connection
+    }
+
+    /// What the log calls the host.
+    static func target(_ host: HostRecord) -> String {
+        let port = host.port == 22 ? "" : ":\(host.port)"
+        return "\(host.address)\(port)"
     }
 
     func release(hostId: String, holder: UUID) {

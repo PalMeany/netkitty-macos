@@ -116,6 +116,7 @@ final class TerminalSessionModel: Identifiable {
         let cancel = CancelHandle()
         openCancel = cancel
         defer { if openCancel === cancel { openCancel = nil } }
+        connection?.noteOpening("a shell")
         do {
             let session = try await ssh.openTerminal(
                 cols: UInt32(opened.cols), rows: UInt32(opened.rows), term: "xterm-256color",
@@ -129,6 +130,7 @@ final class TerminalSessionModel: Identifiable {
             self.session = session
             startInputLoop(session)
             phase = .running
+            connection?.noteOpened("The shell")
             // The window may have been resized while the shell was opening.
             if size != opened {
                 input?.yield(.resize(cols: UInt32(size.cols), rows: UInt32(size.rows)))
@@ -137,6 +139,7 @@ final class TerminalSessionModel: Identifiable {
             pump.stop()
             guard current == generation else { return }
             phase = error.isUserChoice ? .ended(exitStatus: nil) : .failed(error.displayMessage)
+            if !error.isUserChoice { connection?.noteFailed(error.displayMessage) }
         }
     }
 
