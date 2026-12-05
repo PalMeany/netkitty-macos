@@ -15,6 +15,18 @@ struct SnippetsScreen: View {
         SnippetText.grouped(SnippetText.filter(app.vault.snippets, query: search))
     }
 
+    private var draft: SnippetRecord? {
+        guard let editing, editing.id == nil else { return nil }
+        return editing
+    }
+
+    private var draftCard: some View {
+        VaultCard(
+            title: "Set a Label or Script…", subtitle: "", isSelected: true,
+            showsEdit: false, isPlaceholder: true, onEdit: {}
+        ) { SymbolBadge(symbol: "curlybraces", color: NK.Palette.group) }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -30,17 +42,16 @@ struct SnippetsScreen: View {
                 } else {
                     NKScrollView {
                         VStack(alignment: .leading, spacing: NK.space.md) {
-                            if let editing, editing.id == nil {
-                                // The new snippet's card, as Termius shows it while the inspector fills it.
-                                GridSectionTitle(title: editing.package ?? "Snippets")
+                            // The new snippet's card goes into its package's section, as Termius
+                            // shows it while the inspector fills it; a package of its own only when
+                            // no snippet is in that package yet.
+                            if let draft, !groups.contains(where: { $0.package == draft.package }) {
+                                GridSectionTitle(title: draft.package ?? "Snippets")
                                 LazyVGrid(
                                     columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
                                     spacing: NK.space.md
                                 ) {
-                                    VaultCard(
-                                        title: "Set a Label or Script…", subtitle: "", isSelected: true,
-                                        showsEdit: false, isPlaceholder: true, onEdit: {}
-                                    ) { SymbolBadge(symbol: "curlybraces", color: NK.Palette.group) }
+                                    draftCard
                                 }
                             }
                             ForEach(groups, id: \.package) { group in
@@ -49,6 +60,7 @@ struct SnippetsScreen: View {
                                     columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
                                     spacing: NK.space.md
                                 ) {
+                                    if let draft, draft.package == group.package { draftCard }
                                     ForEach(group.snippets, id: \.itemId) { snippet in
                                         card(snippet)
                                     }
@@ -169,10 +181,13 @@ struct SnippetInspector: View {
                             }
                         } label: {
                             Image(systemName: "chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(NK.Palette.secondaryText)
                         }
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
-                        .frame(width: 28)
+                        .frame(width: NK.size.field, height: NK.size.field)
+                        .background(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
                         .help("Existing packages")
                     }
                 }

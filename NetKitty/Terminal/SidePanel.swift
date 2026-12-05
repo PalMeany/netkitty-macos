@@ -472,11 +472,13 @@ private struct SnippetEditor: View {
     @State var record: SnippetRecord
     let onDone: (SnippetRecord?) -> Void
     @State private var tags = ""
+    @State private var package = ""
     @Environment(\.chrome) private var chrome
 
     init(record: SnippetRecord, onDone: @escaping (SnippetRecord?) -> Void) {
         _record = State(initialValue: record)
         _tags = State(initialValue: record.tags.joined(separator: ", "))
+        _package = State(initialValue: record.package ?? "")
         self.onDone = onDone
     }
 
@@ -484,6 +486,7 @@ private struct SnippetEditor: View {
         VStack(alignment: .leading, spacing: NK.space.md) {
             PanelSectionTitle(title: record.id == nil ? "New Snippet" : "Edit Snippet")
             PanelField(prompt: "Name", text: $record.label)
+            PanelField(prompt: "Package", text: $package, symbol: "shippingbox")
             TextEditor(text: $record.script)
                 .font(.system(size: 12, design: .monospaced))
                 .scrollContentBackground(.hidden)
@@ -502,6 +505,7 @@ private struct SnippetEditor: View {
                     record.tags = tags.split(separator: ",")
                         .map { $0.trimmingCharacters(in: .whitespaces) }
                         .filter { !$0.isEmpty }
+                    record.package = package
                     onDone(record)
                 }
                 .buttonStyle(NKPrimaryButtonStyle())
