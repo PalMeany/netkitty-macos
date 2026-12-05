@@ -166,7 +166,8 @@ private struct SessionTabButton: View {
     private var state: (color: Color?, help: String) {
         switch tab.terminal.model.phase {
         case .running: (nil, "Connected")
-        case .connecting: (NK.Palette.warning, "Connecting…")
+        // Connecting is not a warning: the glyph stays quiet until something goes wrong.
+        case .connecting: (chrome.secondaryText, "Connecting…")
         case .ended, .lost: (chrome.secondaryText.opacity(0.6), "Disconnected")
         case .failed: (NK.Palette.danger, "Failed")
         }
@@ -191,7 +192,9 @@ private struct SessionTabButton: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
-            Image(systemName: "apple.terminal")
+            Image(systemName: tab.layout.isSplit
+                ? (tab.layout.axis == .horizontal ? "square.split.2x1" : "square.split.1x2")
+                : (tab.terminal.model.isLocal ? "laptopcomputer" : "apple.terminal"))
                 .font(.system(size: 12))
                 .foregroundStyle(state.color ?? (isSelected ? chrome.activeTabText : chrome.secondaryText))
                 .help(state.help)

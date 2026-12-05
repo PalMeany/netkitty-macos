@@ -116,12 +116,19 @@ struct NetKittyCommands: Commands {
 
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button("Find…") { sendFind(.showFindInterface) }
-                .keyboardShortcut("f")
-            Button("Find Next") { sendFind(.nextMatch) }
-                .keyboardShortcut("g")
-            Button("Find Previous") { sendFind(.previousMatch) }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
+            // In a terminal tab, Find is the side panel's Search page, as in Termius.
+            Button("Find…") {
+                if sessions.activeTab != nil { sessions.openSearch() } else { sendFind(.showFindInterface) }
+            }
+            .keyboardShortcut("f")
+            Button("Find Next") {
+                if sessions.activeTab != nil { sessions.findNext() } else { sendFind(.nextMatch) }
+            }
+            .keyboardShortcut("g")
+            Button("Find Previous") {
+                if sessions.activeTab != nil { sessions.findPrevious() } else { sendFind(.previousMatch) }
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
         }
 
         CommandGroup(after: .toolbar) {

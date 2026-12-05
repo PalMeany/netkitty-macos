@@ -69,7 +69,7 @@ struct TerminalSidePanel: View {
 
             Group {
                 switch sessions.sidePanel ?? .snippets {
-                case .search: PanelSearch(view: tab.terminal.view)
+                case .search: PanelSearch()
                 case .snippets: PanelSnippets()
                 case .history: PanelHistory()
                 case .appearance: PanelAppearance()
@@ -152,42 +152,109 @@ private struct PanelEmpty: View {
 // MARK: Search
 
 /// Finds text in the scrollback, with SwiftTerm's own search.
-private struct PanelSearch: View {
-    let view: NetKittyTerminalView
-    @State private var query = ""
-    @State private var caseSensitive = false
-    @State private var regex = false
-    @State private var summary: (index: Int, total: Int) = (0, 0)
-    @Environment(\.chrome) private var chrome
+/// What the Search page looks for. It lives on the session manager, so that ⌘F, ⌘G and
+/// ⇧⌘G reach it from the menu bar.
+struct TerminalSearchState: Equatable {
+    var query = ""
+    var caseSensitive = false
+    var regex = false
+    var index = 0
+    var total = 0
+    /// Bumped by ⌘F to put the cursor in the field.
+    var focusRequest = 0
+}
 
-    private var options: SearchOptions {
-        SearchOptions(caseSensitive: caseSensitive, regex: regex, wholeWord: false)
+extension SessionManager {
+    private var searchOptions: SearchOptions {
+        SearchOptions(caseSensitive: search.caseSensitive, regex: search.regex, wholeWord: false)
     }
 
+    /// ⌘F in a terminal tab: the side panel's Search page, with the cursor in its field.
+    func openSearch() {
+        sidePanel = .search
+        search.focusRequest += 1
+    }
+
+    func findNext() { step(forward: true) }
+    func findPrevious() { step(forward: false) }
+
+    /// Runs the search again after the query or an option changed, from the first match.
+    func refreshSearch() {
+        guard let view = activeTab?.terminal.view else { return }
+        guard !search.query.isEmpty else {
+            view.clearSearch()
+            (search.index, search.total) = (0, 0)
+            return
+        }
+        _ = view.findNext(search.query, options: searchOptions)
+        (search.index, search.total) = view.searchMatchSummary(search.query, options: searchOptions)
+    }
+
+    func clearSearch() {
+        activeTab?.terminal.view.clearSearch()
+    }
+
+    private func step(forward: Bool) {
+        guard let view = activeTab?.terminal.view, !search.query.isEmpty else { return }
+        if forward {
+            _ = view.findNext(search.query, options: searchOptions)
+        } else {
+            _ = view.findPrevious(search.query, options: searchOptions)
+        }
+        (search.index, search.total) = view.searchMatchSummary(search.query, options: searchOptions)
+    }
+}
+
+/// Finds text in the scrollback, with SwiftTerm's own search. The arrows sit in the field,
+/// as Termius has them.
+private struct PanelSearch: View {
+    @Environment(SessionManager.self) private var sessions
+    @Environment(\.chrome) private var chrome
+    @FocusState private var focused: Bool
+
     var body: some View {
+        @Bindable var sessions = sessions
         VStack(alignment: .leading, spacing: NK.space.md) {
-            PanelField(prompt: "Find in terminal", text: $query, symbol: "magnifyingglass") { next() }
-            HStack(spacing: 6) {
-                Text(verbatim: query.isEmpty ? "" : (summary.total == 0 ? "No matches" : "\(summary.index) of \(summary.total)"))
-                    .font(NK.Fonts.caption)
+            HStack(spacing: 4) {
+                Image(systemName: "magnifyingglass").foregroundStyle(chrome.secondaryText)
+                TextField("Search terminal · ⌘F", text: $sessions.search.query)
+                    .textFieldStyle(.plain)
+                    .foregroundStyle(chrome.text)
+                    .focused($focused)
+                    .onSubmit { sessions.findNext() }
+                    .accessibilityIdentifier("terminalSearchField")
+                Button { sessions.findPrevious() } label: { Image(systemName: "chevron.up") }
+                    .buttonStyle(.plain)
                     .foregroundStyle(chrome.secondaryText)
-                Spacer()
-                Button { previous() } label: { Image(systemName: "chevron.up") }
-                    .buttonStyle(ChromeIconButtonStyle())
+                    .frame(width: 22, height: 22)
                     .help("Find Previous (⇧⌘G)")
-                Button { next() } label: { Image(systemName: "chevron.down") }
-                    .buttonStyle(ChromeIconButtonStyle())
+                Button { sessions.findNext() } label: { Image(systemName: "chevron.down") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(chrome.secondaryText)
+                    .frame(width: 22, height: 22)
                     .help("Find Next (⌘G)")
             }
-            .disabled(query.isEmpty)
-            toggle("Match case", isOn: $caseSensitive)
-            toggle("Regular expression", isOn: $regex)
+            .disabled(false)
+            .font(NK.Fonts.body)
+            .padding(.leading, 10)
+            .padding(.trailing, 4)
+            .frame(height: NK.size.field)
+            .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(chrome.surface))
+            if !sessions.search.query.isEmpty {
+                Text(verbatim: sessions.search.total == 0 ? "No matches" : "\(sessions.search.index) of \(sessions.search.total)")
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(chrome.secondaryText)
+            }
+            toggle("Match case", isOn: $sessions.search.caseSensitive)
+            toggle("Regular expression", isOn: $sessions.search.regex)
         }
         .padding(.horizontal, NK.space.md)
-        .onChange(of: query) { _, _ in refresh(jump: true) }
-        .onChange(of: caseSensitive) { _, _ in refresh(jump: true) }
-        .onChange(of: regex) { _, _ in refresh(jump: true) }
-        .onDisappear { view.clearSearch() }
+        .onChange(of: sessions.search.query) { _, _ in sessions.refreshSearch() }
+        .onChange(of: sessions.search.caseSensitive) { _, _ in sessions.refreshSearch() }
+        .onChange(of: sessions.search.regex) { _, _ in sessions.refreshSearch() }
+        .onChange(of: sessions.search.focusRequest) { _, _ in focused = true }
+        .onAppear { focused = true }
+        .onDisappear { sessions.clearSearch() }
     }
 
     private func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
@@ -203,28 +270,6 @@ private struct PanelSearch: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func refresh(jump: Bool) {
-        guard !query.isEmpty else {
-            view.clearSearch()
-            summary = (0, 0)
-            return
-        }
-        if jump { _ = view.findNext(query, options: options) }
-        summary = view.searchMatchSummary(query, options: options)
-    }
-
-    private func next() {
-        guard !query.isEmpty else { return }
-        _ = view.findNext(query, options: options)
-        summary = view.searchMatchSummary(query, options: options)
-    }
-
-    private func previous() {
-        guard !query.isEmpty else { return }
-        _ = view.findPrevious(query, options: options)
-        summary = view.searchMatchSummary(query, options: options)
     }
 }
 
@@ -295,19 +340,13 @@ private struct PanelSnippets: View {
                 PanelEmpty(symbol: "magnifyingglass", title: "No snippets match", message: "")
             } else {
                 NKScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(snippets, id: \.itemId) { snippet in
-                            SnippetRow(snippet: snippet, canSend: sessions.activeTab?.isLive == true) { run in
-                                sessions.send(snippet.script, run: run)
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(SnippetText.grouped(snippets), id: \.package) { group in
+                            if let package = group.package {
+                                PackageHeader(name: package, count: group.snippets.count)
                             }
-                            .contextMenu {
-                                Button("Paste") { sessions.send(snippet.script, run: false) }
-                                Button("Run") { sessions.send(snippet.script, run: true) }
-                                Divider()
-                                Button("Edit…") { editing = snippet }
-                                    .disabled(snippet.readOnly)
-                                Button("Delete", role: .destructive) { delete(snippet) }
-                                    .disabled(snippet.readOnly)
+                            ForEach(group.snippets, id: \.itemId) { snippet in
+                                row(snippet)
                             }
                         }
                     }
@@ -315,6 +354,21 @@ private struct PanelSnippets: View {
             }
         }
         .padding(.horizontal, NK.space.md)
+    }
+
+    private func row(_ snippet: SnippetRecord) -> some View {
+        SnippetRow(snippet: snippet, canSend: sessions.activeTab?.isLive == true) { run in
+            sessions.send(snippet.script, run: run)
+        }
+        .contextMenu {
+            Button("Paste") { sessions.send(snippet.script, run: false) }
+            Button("Run") { sessions.send(snippet.script, run: true) }
+            Divider()
+            Button("Edit…") { editing = snippet }
+                .disabled(snippet.readOnly)
+            Button("Delete", role: .destructive) { delete(snippet) }
+                .disabled(snippet.readOnly)
+        }
     }
 
     private func delete(_ snippet: SnippetRecord) {
@@ -336,6 +390,11 @@ private struct SnippetRow: View {
 
     var body: some View {
         HStack(spacing: NK.space.sm) {
+            Image(systemName: "curlybraces")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(chrome.secondaryText)
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(chrome.surface))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: snippet.label.isEmpty ? "Untitled" : snippet.label)
                     .font(NK.Fonts.bodyMedium)
@@ -348,11 +407,11 @@ private struct SnippetRow: View {
             }
             Spacer(minLength: 0)
             if hovering, canSend {
-                Button { onSend(false) } label: { Image(systemName: "doc.on.clipboard") }
-                    .buttonStyle(ChromeIconButtonStyle())
+                Button("Paste") { onSend(false) }
+                    .buttonStyle(ChromeChipButtonStyle())
                     .help("Paste into the terminal")
-                Button { onSend(true) } label: { Image(systemName: "play.fill") }
-                    .buttonStyle(ChromeIconButtonStyle())
+                Button("Run") { onSend(true) }
+                    .buttonStyle(ChromeChipButtonStyle(prominent: true))
                     .help("Run in the terminal")
             }
         }
@@ -365,6 +424,46 @@ private struct SnippetRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: "Run") { onSend(true) }
         .accessibilityAction(named: "Paste") { onSend(false) }
+    }
+}
+
+/// A package's name and how many snippets are in it, above them.
+private struct PackageHeader: View {
+    let name: String
+    let count: Int
+    @Environment(\.chrome) private var chrome
+
+    var body: some View {
+        HStack(spacing: NK.space.sm) {
+            Image(systemName: "shippingbox").foregroundStyle(chrome.secondaryText)
+            Text(verbatim: name).font(NK.Fonts.bodyMedium).foregroundStyle(chrome.text)
+            Text(verbatim: count == 1 ? "1 snippet" : "\(count) snippets")
+                .font(NK.Fonts.caption)
+                .foregroundStyle(chrome.secondaryText)
+        }
+        .padding(.horizontal, NK.space.sm)
+        .padding(.top, NK.space.md)
+        .padding(.bottom, 2)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A small text button in the chrome's colors: Paste, or Run with the accent.
+struct ChromeChipButtonStyle: ButtonStyle {
+    var prominent = false
+    @Environment(\.chrome) private var chrome
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(NK.Fonts.caption.weight(.medium))
+            .foregroundStyle(prominent ? chrome.onAccent : chrome.text)
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: NK.radius.sm)
+                    .fill(prominent ? chrome.accent : chrome.selected)
+                    .opacity(configuration.isPressed ? 0.8 : 1))
+            .contentShape(Rectangle())
     }
 }
 
@@ -489,6 +588,8 @@ private struct HistoryRow: View {
 /// The font, its size and the theme, applied live.
 private struct PanelAppearance: View {
     @Environment(AppModel.self) private var app
+    /// Folded by default, as in Termius, so that the themes start near the top.
+    @State private var fontExpanded = false
     @Environment(\.chrome) private var chrome
     @Environment(\.colorScheme) private var scheme
 
@@ -496,7 +597,27 @@ private struct PanelAppearance: View {
         @Bindable var settings = app.terminalSettings
         NKScrollView {
             VStack(alignment: .leading, spacing: NK.space.md) {
-                PanelSectionTitle(title: "Font")
+                Button {
+                    fontExpanded.toggle()
+                } label: {
+                    HStack {
+                        Text("Font").font(NK.Fonts.bodyMedium).foregroundStyle(chrome.text)
+                        Spacer()
+                        if !fontExpanded {
+                            Text(verbatim: "\(settings.fontName.isEmpty ? "System" : settings.fontName) · \(Int(settings.fontSize))")
+                                .font(NK.Fonts.caption)
+                                .foregroundStyle(chrome.secondaryText)
+                                .lineLimit(1)
+                        }
+                        Image(systemName: fontExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(chrome.secondaryText)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(fontExpanded ? "Hide font settings" : "Show font settings")
+                if fontExpanded {
                 Menu {
                     Button("System Monospaced") { settings.fontName = "" }
                     Divider()
@@ -529,6 +650,7 @@ private struct PanelAppearance: View {
                         .frame(width: 42, height: 30)
                         .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(chrome.surface))
                     stepButton("plus") { settings.increaseFont() }
+                }
                 }
                 Rectangle().fill(chrome.surface).frame(height: 1)
                 PanelSectionTitle(title: "Themes")
