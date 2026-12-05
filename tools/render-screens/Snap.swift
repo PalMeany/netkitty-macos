@@ -22,6 +22,19 @@ struct Snap {
         try await app.createLocalVault()
         try seed(app)
         let sessions = SessionManager(app: app)
+        // A saved workspace, for the palette's Workspaces section.
+        // No local shell in it: opening one here would start a real shell.
+        if let web = app.vault.hosts.first(where: { $0.label == "web-1" }),
+            let db = app.vault.hosts.first(where: { $0.label == "db" }),
+            let edge = app.vault.hosts.first(where: { $0.label == "edge" })
+        {
+            sessions.workspaces.save(
+                name: "Production",
+                root: .split(
+                    .horizontal, ratio: 0.5, .leaf(WorkspacePane(hostId: web.itemId)),
+                    .split(.vertical, ratio: 0.5, .leaf(WorkspacePane(hostId: db.itemId)),
+                           .leaf(WorkspacePane(hostId: edge.itemId)))))
+        }
 
         let size = CGSize(width: 1400, height: 860)
         for dark in [true, false] {
@@ -128,7 +141,7 @@ struct Snap {
                 }
             }, "14-known-hosts-\(suffix)", size, dark)
             for (page, name) in [(SettingsPage.terminal, "15-settings"), (.shortcuts, "15b-settings-shortcuts"),
-                                 (.account, "15c-settings-account")] {
+                                 (.account, "15c-settings-account"), (.security, "15d-settings-security")] {
                 render(
                     SettingsView(page: page).environment(app).environment(sessions)
                         .environment(\.colorScheme, dark ? .dark : .light),
@@ -325,6 +338,19 @@ struct Snap {
                     )
                     .background(splitChrome.terminal)
                 }, "09d-drop-zone-single", CGSize(width: 1400, height: 760), true)
+        }
+
+        // A workspace whose third host was deleted: two panes open, with a note.
+        if let workspace = sessions.workspaces.workspaces.first {
+            let gone = WorkspaceTree.split(
+                .vertical, ratio: 0.5, workspace.root, .leaf(WorkspacePane(hostId: "deleted-host")))
+            if let tab = sessions.openSaved(SavedTab(title: workspace.name, root: gone), title: workspace.name) {
+                tab.orderedPanes.forEach { $0.model.setPhaseForRendering(.running) }
+                render(
+                    window(app, sessions, dark: true, chrome: splitChrome) {
+                        SessionPanesView(tab: tab).background(splitChrome.terminal)
+                    }, "09e-workspace-note", CGSize(width: 1400, height: 760), true)
+            }
         }
 
         print("rendered to \(out.path)")

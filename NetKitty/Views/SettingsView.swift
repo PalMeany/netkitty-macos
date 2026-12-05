@@ -197,6 +197,26 @@ private struct SecuritySettings: View {
         SettingsCard(title: "Keys") {
             SettingsRow(title: "Where keys are kept", detail: keychainLine) { EmptyView() }
         }
+        ReopenTabsCard()
+    }
+}
+
+/// Reopen tabs on launch: which hosts were open and how they were split, never what was on
+/// screen. Here because the list of hosts waits for the vault to unlock.
+private struct ReopenTabsCard: View {
+    @Environment(SessionManager.self) private var sessions
+
+    var body: some View {
+        @Bindable var store = sessions.workspaces
+        SettingsCard(title: "Tabs") {
+            SettingsRow(
+                title: "Reopen tabs on launch",
+                detail: "After you unlock, the tabs and splits you had open come back and connect. "
+                    + "Only hosts and layouts are kept, never what was on screen."
+            ) {
+                Toggle("", isOn: $store.reopenTabs).toggleStyle(.switch).labelsHidden().tint(NK.Palette.accentFill)
+            }
+        }
     }
 }
 

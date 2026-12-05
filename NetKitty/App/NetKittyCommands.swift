@@ -95,6 +95,11 @@ struct NetKittyCommands: Commands {
                 sessions.closeActive()
             }
             .shortcut(.closeTab)
+            Button("Save Workspace…") {
+                if let id = sessions.strip.selectedSession { WorkspaceRequests.shared.naming = .save(tab: id) }
+            }
+            .shortcut(.saveWorkspace)
+            .disabled(app.isLocked || sessions.activeTab.map(sessions.canSaveWorkspace) != true)
         }
 
         CommandGroup(before: .windowList) {
@@ -237,6 +242,7 @@ struct NetKittyCommands: Commands {
             Button("Move Pane to New Tab") {
                 if let tab = sessions.activeTab { sessions.moveToNewTab(tab.layout.focused, from: tab.id) }
             }
+            .shortcut(.movePaneToNewTab)
             .disabled(sessions.activeTab?.layout.isSplit != true)
             Button(sessions.activeTab?.layout.zoomed == nil ? "Maximize Pane" : "Show All Panes") {
                 if let tab = sessions.activeTab { tab.toggleZoom(tab.layout.focused) }

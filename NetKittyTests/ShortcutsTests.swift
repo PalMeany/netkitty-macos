@@ -63,7 +63,7 @@ final class ShortcutsTests: XCTestCase {
             (.newTab, "⌘T"), (.newLocalTerminal, "⌘L"), (.closeTab, "⌘W"), (.nextTab, "⇧⌘]"),
             (.previousTab, "⇧⌘["), (.showPortForwarding, "⌘P"), (.commandPalette, "⌘K"),
             (.jumpTo, "⌘J"), (.find, "⌘F"), (.sidePanel, "⌘."), (.broadcast, "⌘B"),
-            (.showSnippets, "⇧⌘S"), (.copy, "⌘C"), (.paste, "⌘V"), (.selectAll, "⌘A"),
+            (.showSnippets, "⇧⌘S"), (.saveWorkspace, "⌘S"), (.copy, "⌘C"), (.paste, "⌘V"), (.selectAll, "⌘A"),
         ]
         for (action, text) in expected {
             XCTAssertEqual(Shortcuts.combo(action)?.text, text, "\(action)")

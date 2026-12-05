@@ -70,6 +70,9 @@ struct MainShell: View {
             .environment(\.chrome, chrome)
             .environment(\.colorScheme, chrome.colorScheme ?? systemScheme)
             .overlay(alignment: .top) { palette }
+            .workspaceNaming()
+            // Reopen the tabs of the last run once the vault is open, then keep a record.
+            .onAppear { sessions.reopenTabsOnce() }
             .onChange(of: sessions.strip.selection) { _, _ in focusActive() }
             .onChange(of: MainWindowRequests.shared.palette == nil) { _, closed in
                 // A palette closed without a pick must not turn the next one into a split.

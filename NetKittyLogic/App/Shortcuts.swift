@@ -86,7 +86,7 @@ enum ShortcutAction: String, CaseIterable, Sendable {
     case sidePanel, reconnect, disconnect
     // Split
     case splitRight, splitDown, splitWithHost, nextPane, previousPane, focusPane, maximizePane
-    case broadcast
+    case movePaneToNewTab, broadcast, saveWorkspace
     // SFTP
     case openFiles, showSFTP
     // Navigation
@@ -197,7 +197,9 @@ enum Shortcuts {
             [.leftArrow, .rightArrow, .upArrow, .downArrow].map { KeyCombo($0, [.option, .command]) },
             family: "arrows"),
         entry(.maximizePane, "Maximize pane", .split, [KeyCombo(.returnKey, [.shift, .command])]),
+        entry(.movePaneToNewTab, "Move pane to new tab", .split, []),
         entry(.broadcast, "Broadcast input", .split, [KeyCombo("b")]),
+        entry(.saveWorkspace, "Save workspace", .split, [KeyCombo("s")]),
 
         entry(.openFiles, "Open SFTP for this host", .sftp, [KeyCombo("o", [.shift, .command])]),
         entry(.showSFTP, "Show SFTP", .sftp, []),

@@ -19,6 +19,8 @@ private struct PaletteEntry: Identifiable {
     var subtitle: String = ""
     let badge: Badge
     var shortcut: String?
+    /// A saved workspace's row, which can also be renamed or deleted.
+    var workspace: Workspace?
     let action: () -> Void
 }
 
@@ -153,6 +155,7 @@ struct CommandPalette: View {
                                         activate(flat)
                                     }
                                     .accessibilityIdentifier("paletteRow")
+                                    .contextMenu { workspaceMenu(entry) }
                             }
                         }
                     }
@@ -218,6 +221,23 @@ struct CommandPalette: View {
         .contentShape(Rectangle())
     }
 
+    /// Open, Rename and Delete on a workspace's row.
+    @ViewBuilder
+    private func workspaceMenu(_ entry: PaletteEntry) -> some View {
+        if let workspace = entry.workspace {
+            Button("Open") {
+                onDismiss()
+                sessions.openWorkspace(workspace)
+            }
+            Button("Rename…") {
+                onDismiss()
+                WorkspaceRequests.shared.naming = .rename(workspace.id)
+            }
+            Divider()
+            Button("Delete…", role: .destructive) { sessions.confirmDeleteWorkspace(workspace) }
+        }
+    }
+
     private func switchMode(_ new: PaletteMode) {
         mode = new
         query = ""
@@ -272,6 +292,21 @@ struct CommandPalette: View {
             if !recent.isEmpty {
                 result.append(PaletteSectionData(title: "Recent connections", entries: recent))
             }
+        }
+        // Saved layouts, as in Termius's new tab: open one and every pane connects.
+        if MainWindowRequests.shared.splitAxis == nil {
+            let saved = sessions.workspaces.workspaces
+                .filter { query.isEmpty || PaletteSearch.score(query, in: $0.name) != nil }
+                .map { workspace in
+                    PaletteEntry(
+                        id: "workspace:\(workspace.id)", title: workspace.name,
+                        subtitle: workspace.paneCount == 1 ? "1 pane" : "\(workspace.paneCount) panes",
+                        badge: .symbol("square.grid.2x2"), workspace: workspace
+                    ) {
+                        sessions.openWorkspace(workspace)
+                    }
+                }
+            if !saved.isEmpty { result.append(PaletteSectionData(title: "Workspaces", entries: saved)) }
         }
         let hosts = app.vault.hosts
             .compactMap { host -> (HostRecord, Int)? in
@@ -361,6 +396,14 @@ struct CommandPalette: View {
                 MainWindowRequests.shared.section = .hosts
                 MainWindowRequests.shared.newGroup = true
             },
+            PaletteEntry(
+                id: "save-workspace", title: "Save Workspace…", badge: .symbol("square.grid.2x2"),
+                shortcut: Shortcuts.combo(.saveWorkspace)?.text
+            ) {
+                if let tab = sessions.activeTab, sessions.canSaveWorkspace(tab) {
+                    WorkspaceRequests.shared.naming = .save(tab: tab.id)
+                }
+            },
             PaletteEntry(id: "lock", title: "Lock NetKitty", badge: .symbol("lock"), shortcut: "⌃⌘L") {
                 app.lock()
             },
@@ -373,7 +416,10 @@ struct CommandPalette: View {
                 }
             ].filter { matches($0.title) }),
             PaletteSectionData(title: "Go to", entries: go.filter { matches($0.title) }),
-            PaletteSectionData(title: "Actions", entries: actions.filter { matches($0.title) }),
+            PaletteSectionData(title: "Actions", entries: actions.filter { entry in
+                matches(entry.title)
+                    && (entry.id != "save-workspace" || sessions.activeTab.map(sessions.canSaveWorkspace) == true)
+            }),
         ].filter { !$0.entries.isEmpty }
     }
 }

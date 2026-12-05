@@ -9,8 +9,10 @@ final class SessionTab: Identifiable {
     let id = UUID()
     private(set) var layout: PaneLayout
     private var panes: [UUID: TerminalTab] = [:]
-    /// Set by Rename. Otherwise the tab shows the host's name.
+    /// Set by Rename, or the workspace's name. Otherwise the tab shows the host's name.
     var customTitle: String?
+    /// A line above the panes, such as which panes of a workspace could not open.
+    var note: String?
 
     init(terminal: TerminalTab) {
         layout = PaneLayout(first: terminal.model.id)
@@ -84,6 +86,9 @@ final class SessionTab: Identifiable {
     }
 
     func contains(_ paneId: UUID) -> Bool { panes[paneId] != nil }
+
+    /// The host behind a pane, for saving the layout.
+    func hostId(of paneId: UUID) -> String? { panes[paneId]?.model.hostId }
 
     func toggleZoom(_ paneId: UUID) {
         layout.toggleZoom(paneId)
@@ -170,11 +175,17 @@ final class SessionManager {
     let recent = RecentHosts()
     /// Tabs closed this run, for Reopen Closed Tab.
     private(set) var closedTabs = ClosedTabs()
+    /// Saved workspaces, and the tabs to reopen at the next launch.
+    let workspaces: WorkspaceStore
+    /// Reopen runs once a run, at the first unlock; then what is open gets recorded.
+    @ObservationIgnored var reopenDone = false
+    @ObservationIgnored var recordTask: Task<Void, Never>?
 
-    @ObservationIgnored private let app: AppModel
+    @ObservationIgnored let app: AppModel
 
     init(app: AppModel) {
         self.app = app
+        workspaces = WorkspaceStore(directory: app.environment.dataDirectory, defaults: app.environment.defaults)
         app.onVaultRemoved = { [weak self] in self?.closeAll() }
     }
 
@@ -295,6 +306,119 @@ final class SessionManager {
         DispatchQueue.main.async { tab.terminal.view.window?.makeFirstResponder(tab.terminal.view) }
     }
 
+    // MARK: Workspaces and reopening
+
+    /// A tab's layout and hosts, as a workspace or Reopen keeps them.
+    func savedLayout(of tab: SessionTab) -> SavedTab? {
+        SavedTab(title: tab.customTitle, layout: tab.layout) { tab.hostId(of: $0) }
+    }
+
+    /// Quick connects aside, a tab has something to save.
+    func canSaveWorkspace(_ tab: SessionTab) -> Bool { savedLayout(of: tab) != nil }
+
+    /// ⌘S: saves the tab's layout under a name, and the tab takes the name.
+    @discardableResult
+    func saveWorkspace(of tabId: UUID, name: String) -> Workspace? {
+        guard let tab = tabs[tabId], let saved = savedLayout(of: tab),
+            let workspace = workspaces.save(name: name, root: saved.root)
+        else { return nil }
+        tab.customTitle = workspace.name
+        return workspace
+    }
+
+    /// Opens a workspace in a new tab and connects every pane.
+    func openWorkspace(_ workspace: Workspace) {
+        guard openSaved(SavedTab(title: workspace.name, root: workspace.root), title: workspace.name) == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Nothing to open"
+        alert.informativeText = "The hosts of “\(workspace.name)” are no longer in the vault."
+        alert.runModal()
+    }
+
+    /// A tab on a saved layout, each pane connecting. Panes whose host left the vault are
+    /// left out, with a note in the tab; `nil` when none is left.
+    @discardableResult
+    func openSaved(_ saved: SavedTab, title: String?) -> SessionTab? {
+        let (root, dropped) = Workspace.resolve(saved.root) { [app] hostId in
+            app.vault.host(hostId) != nil || app.pool.directLabel(hostId) != nil
+        }
+        guard let root else { return nil }
+        var terminals: [TerminalTab] = []
+        let ids = root.compactMap { pane -> UUID? in
+            guard let terminal = makeTerminal(hostId: pane.hostId) else { return nil }
+            if !terminal.model.isLocal {
+                terminal.model.startupInput = app.vault.startupInput(forHost: pane.hostId)
+            }
+            terminals.append(terminal)
+            return terminal.model.id
+        }
+        let focus = dropped == 0 ? ids.flatMap { ids in ids.leaves.indices.contains(saved.focused) ? ids.leaves[saved.focused] : nil } : nil
+        guard let ids, let layout = PaneLayout(root: ids, focused: focus) else {
+            terminals.forEach { $0.close() }
+            return nil
+        }
+        let tab = SessionTab(layout: layout, panes: terminals)
+        tab.customTitle = title
+        if dropped > 0 {
+            tab.note = dropped == 1
+                ? "1 pane was left out: its host is no longer in the vault."
+                : "\(dropped) panes were left out: their hosts are no longer in the vault."
+        }
+        tabs[tab.id] = tab
+        strip.add(tab.id)
+        for terminal in terminals {
+            let hostId = terminal.model.hostId
+            if !terminal.model.isLocal, !hostId.hasPrefix(ConnectionPool.directPrefix) { recent.record(hostId) }
+            Task { await terminal.model.start() }
+        }
+        return tab
+    }
+
+    /// At the first unlock of a run: the tabs open when NetKitty last quit, if Reopen is on.
+    /// From then on, what is open is recorded for the next launch.
+    func reopenTabsOnce() {
+        guard !reopenDone else { return }
+        reopenDone = true
+        if tabs.isEmpty, let open = workspaces.openTabsToRestore() {
+            let opened = open.tabs.map { openSaved($0, title: $0.title)?.id }
+            if let index = open.selected, opened.indices.contains(index), let id = opened[index] {
+                strip.select(.session(id))
+            } else {
+                strip.select(.vaults)
+            }
+        }
+        recordOpenTabs()
+    }
+
+    /// The session tabs as Reopen keeps them: hosts and layouts, never what was on screen.
+    private func openTabsSnapshot() -> OpenTabs {
+        var saved: [SavedTab] = []
+        var selected: Int?
+        for tab in orderedTabs {
+            guard let layout = savedLayout(of: tab) else { continue }
+            if strip.selection == .session(tab.id) { selected = saved.count }
+            saved.append(layout)
+        }
+        return OpenTabs(tabs: saved, selected: selected)
+    }
+
+    /// Writes the open tabs, and again shortly after anything about them changes.
+    private func recordOpenTabs() {
+        let snapshot = withObservationTracking { openTabsSnapshot() } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.scheduleOpenTabsRecord() }
+        }
+        workspaces.recordOpenTabs(snapshot)
+    }
+
+    private func scheduleOpenTabsRecord() {
+        guard recordTask == nil else { return }
+        recordTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            self?.recordTask = nil
+            self?.recordOpenTabs()
+        }
+    }
+
     // MARK: Drag to split
 
     /// What is being dragged inside the window, set when the drag starts. A drop checks the
@@ -361,7 +485,7 @@ final class SessionManager {
         tab.broadcast.toggle()
     }
 
-    private func makeTerminal(hostId: String) -> TerminalTab? {
+    func makeTerminal(hostId: String) -> TerminalTab? {
         if hostId == TerminalSessionModel.localHostId {
             return TerminalTab(localWith: app.pool, settings: app.terminalSettings)
         }
@@ -437,6 +561,10 @@ final class SessionManager {
     /// ⇧⌘T: the last tab closed, on the same hosts, split the same way.
     func reopenClosedTab() {
         guard let closed = closedTabs.popLast(), let first = closed.hostIds.first else { return }
+        if let layout = closed.layout {
+            openSaved(layout, title: closed.customTitle)
+            return
+        }
         let before = strip.selectedSession
         if first == TerminalSessionModel.localHostId {
             openLocalTerminal()
@@ -458,7 +586,10 @@ final class SessionManager {
             closedTabs.record(
                 ClosedTab(
                     hostIds: panes.map(\.model.hostId), sideBySide: tab.layout.shape != .rows,
-                    customTitle: tab.customTitle))
+                    customTitle: tab.customTitle,
+                    layout: tab.layout.root.compactMap { tab.hostId(of: $0).map(WorkspacePane.init) }.map {
+                        SavedTab(title: tab.customTitle, root: $0, focused: tab.layout.panes.firstIndex(of: focused) ?? 0)
+                    }))
         }
         tabs[id]?.closeAll()
         tabs[id] = nil
@@ -471,6 +602,7 @@ final class SessionManager {
         closedTabs.forgetAll()
         closeFiles()
         recent.forget()
+        workspaces.forgetAll()
         strip.select(.vaults)
     }
 

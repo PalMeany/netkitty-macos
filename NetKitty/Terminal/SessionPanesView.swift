@@ -27,6 +27,9 @@ struct SessionPanesView: View {
             if tab.broadcast {
                 BroadcastBar(count: tab.layout.panes.count) { sessions.toggleBroadcast() }
             }
+            if let note = tab.note {
+                TabNoteBar(text: note) { tab.note = nil }
+            }
             GeometryReader { proxy in
                 let area = CGRect(origin: .zero, size: proxy.size)
                 let frames = paneFrames(in: area)

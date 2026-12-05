@@ -8,6 +8,8 @@ struct ClosedTab: Equatable, Sendable {
     /// True when the panes sat side by side, false when stacked.
     var sideBySide: Bool
     var customTitle: String?
+    /// The whole layout, splits and sizes, when the tab had one.
+    var layout: SavedTab? = nil
 }
 
 /// Reopen Closed Tab (⇧⌘T): the last tabs closed, newest last. Only for this run, and only
