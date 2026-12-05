@@ -145,7 +145,7 @@ struct CommandPalette: View {
                     // Room under the last row for the fade, so that a list that fits is not cut.
                     .padding(.bottom, 18)
                 }
-                .frame(maxHeight: 360, alignment: .top)
+                .frame(maxHeight: 440, alignment: .top)
                 .clipped()
                 // A row cut by the edge fades out, so that it reads as "more below".
                 .mask {
@@ -276,8 +276,8 @@ struct CommandPalette: View {
         if query.isEmpty || "local terminal".contains(query.lowercased()) {
             result.append(PaletteSectionData(title: "Local", entries: [
                 PaletteEntry(
-                    id: "local", title: "Local Terminal", subtitle: "A shell on this Mac  ⌘L",
-                    badge: .symbol("apple.terminal")
+                    id: "local", title: "Local Terminal", subtitle: "A shell on this Mac",
+                    badge: .symbol("apple.terminal"), shortcut: "⌘L"
                 ) {
                     if let axis = MainWindowRequests.shared.splitAxis {
                         MainWindowRequests.shared.splitAxis = nil
