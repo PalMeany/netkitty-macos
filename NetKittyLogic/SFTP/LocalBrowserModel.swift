@@ -61,11 +61,24 @@ final class LocalBrowserModel {
 
     @ObservationIgnored private let files: FileManager
 
-    init(folder: URL = FileManager.default.homeDirectoryForCurrentUser, files: FileManager = .default) {
+    /// `loadsNow: false` leaves the listing empty until `reloadInBackground()`: the app makes
+    /// this model at launch, and reading a folder there once hung the launch with no window.
+    init(
+        folder: URL = FileManager.default.homeDirectoryForCurrentUser, files: FileManager = .default,
+        loadsNow: Bool = true
+    ) {
         self.folder = folder.standardizedFileURL
         self.files = files
-        reload()
+        loadsInBackground = !loadsNow
+        if loadsNow { reload() }
     }
+
+    /// The app's model reads every folder off the main thread; tests read in place.
+    @ObservationIgnored private let loadsInBackground: Bool
+
+    /// Bumped by each reload, so that a slow background read cannot overwrite a newer one.
+    @ObservationIgnored private var generation = 0
+    private(set) var isLoading = false
 
     var canGoUp: Bool { folder.path != "/" }
 
@@ -83,29 +96,60 @@ final class LocalBrowserModel {
     }
 
     func reload() {
-        do {
-            let keys: [URLResourceKey] = [
-                .isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .isHiddenKey,
-            ]
-            let urls = try files.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: keys, options: []
-            )
-            let all = urls.map { url -> LocalEntry in
-                let values = try? url.resourceValues(forKeys: Set(keys))
-                let mode = (try? files.attributesOfItem(atPath: url.path))?[.posixPermissions] as? NSNumber
-                return LocalEntry(
-                    url: url, name: url.lastPathComponent,
-                    isDirectory: values?.isDirectory ?? false,
-                    size: values?.fileSize.map(Int64.init), modified: values?.contentModificationDate,
-                    isHidden: values?.isHidden ?? url.lastPathComponent.hasPrefix("."),
-                    permissions: mode.map { $0.uint32Value & 0o777 }
-                )
+        if loadsInBackground { return reloadInBackground() }
+        generation += 1
+        apply(Result { try Self.read(folder) })
+    }
+
+    /// Reads the folder off the main thread. A folder on a stalled network volume, or one
+    /// macOS asks about, then holds up only this pane, not the app.
+    func reloadInBackground() {
+        generation += 1
+        let wanted = generation
+        let folder = folder
+        isLoading = true
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try Self.read(folder) }
+            await MainActor.run { [weak self] in
+                guard let self, self.generation == wanted else { return }
+                self.apply(result)
             }
+        }
+    }
+
+    private func apply(_ result: Result<[LocalEntry], Error>) {
+        isLoading = false
+        switch result {
+        case .success(let all):
+            errorMessage = nil
             entries = Self.sorted(all.filter { showsHidden || !$0.isHidden })
             selection = selection.filter { id in entries.contains { $0.id == id } }
-        } catch {
+        case .failure(let error):
             entries = []
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// The folder's entries. The mode comes from `lstat`, which reads no extended attributes:
+    /// `attributesOfItem` does, and one such read once blocked for good.
+    nonisolated static func read(_ folder: URL) throws -> [LocalEntry] {
+        let keys: [URLResourceKey] = [
+            .isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .isHiddenKey,
+        ]
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: keys, options: []
+        )
+        return urls.map { url -> LocalEntry in
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            var info = stat()
+            let mode: UInt32? = lstat(url.path, &info) == 0 ? UInt32(info.st_mode) & 0o777 : nil
+            return LocalEntry(
+                url: url, name: url.lastPathComponent,
+                isDirectory: values?.isDirectory ?? false,
+                size: values?.fileSize.map(Int64.init), modified: values?.contentModificationDate,
+                isHidden: values?.isHidden ?? url.lastPathComponent.hasPrefix("."),
+                permissions: mode
+            )
         }
     }
 

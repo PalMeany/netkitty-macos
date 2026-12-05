@@ -168,7 +168,8 @@ final class SessionManager {
     /// The side panel's Search page, kept here so that the Find menu items reach it.
     var search = TerminalSearchState()
     /// The local pane of the SFTP tab. It keeps its folder while other tabs are shown.
-    let local = LocalBrowserModel()
+    // Read when the SFTP tab first shows it, off the main thread: never at launch.
+    let local = LocalBrowserModel(loadsNow: false)
     /// Files the local pane sends to the remote pane.
     var uploadRequest: [URL] = []
     /// For the palette's Recent connections.

@@ -80,6 +80,8 @@ struct LocalPaneView: View {
         } message: {
             Text(verbatim: model.collisions(copying: pendingCopy).joined(separator: ", "))
         }
+        // The first look at this pane lists the folder; nothing reads it at launch.
+        .onAppear { if model.entries.isEmpty && !model.isLoading { model.reload() } }
     }
 
     private var header: some View {
