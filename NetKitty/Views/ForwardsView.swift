@@ -45,7 +45,8 @@ struct ForwardsView: View {
                                 .buttonStyle(NKPrimaryButtonStyle())
                         }
                     }
-                } else if forwards.isEmpty && editing == nil {
+                } else if forwards.isEmpty && editing?.id != nil || forwards.isEmpty && editing == nil {
+                    // Nothing matches, also while a rule is open; a new rule's card still shows.
                     NKEmptyState(
                         symbol: "magnifyingglass", title: "No rules match",
                         message: "Try another name, host or port.")
@@ -217,14 +218,17 @@ private struct ForwardStatusControl: View {
 private struct ForwardFooterButton: View {
     let record: PortForwardRecord
     let isComplete: Bool
+    /// Saves what is typed and starts the rule, so a new rule starts without waiting for
+    /// its autosave.
+    let onStart: () -> Void
     @Environment(AppModel.self) private var app
 
     var body: some View {
         switch app.forwards.status(of: record.itemId) {
         case .stopped:
-            Button("Start") { app.forwards.start(record) }
+            Button("Start", action: onStart)
                 .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
-                .disabled(record.id == nil || !isComplete || record.readOnly)
+                .disabled(!isComplete || record.readOnly)
         case .connecting:
             Button("Cancel") { app.forwards.cancel(record) }
                 .buttonStyle(NKNeutralWideButtonStyle())
@@ -316,7 +320,13 @@ struct ForwardInspector: View {
             }
             FormError(message: error)
         } footer: {
-            ForwardFooterButton(record: record, isComplete: problem == nil)
+            ForwardFooterButton(record: record, isComplete: problem == nil) {
+                pendingSave?.cancel()
+                saveNow()
+                if let id = record.id, let saved = app.vault.forwards.first(where: { $0.id == id }) {
+                    app.forwards.start(saved)
+                }
+            }
         }
         .onChange(of: record) { _, _ in scheduleSave() }
         .onChange(of: bindPort) { _, _ in scheduleSave() }
