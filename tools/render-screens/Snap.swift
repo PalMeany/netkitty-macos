@@ -96,6 +96,34 @@ struct Snap {
                     }
                 }, "05-terminal-\(themeId)", CGSize(width: 1100, height: 420), theme.isDark)
         }
+
+        // The side panel, on its pages.
+        sessions.history.record("sudo systemctl restart nginx", hostLabel: "web-1")
+        sessions.history.record("df -h", hostLabel: "db")
+        for (page, themeId) in [
+            (TerminalPanelPage.appearance, "kanagawa-wave"), (.snippets, "netkitty-dark"),
+            (.history, "netkitty-light"), (.search, "netkitty-dark"),
+        ] {
+            app.terminalSettings.themeId = themeId
+            sessions.sidePanel = page
+            let theme = TerminalTheme.named(themeId)!
+            let chrome = Chrome(ChromePalette.derive(from: theme))
+            render(
+                window(app, sessions, dark: theme.isDark, chrome: chrome) {
+                    HStack(spacing: 0) {
+                        ZStack(alignment: .topLeading) {
+                            chrome.terminal
+                            Text(verbatim: "ubuntu@web-1:~$ ls\nbin  etc  home  srv  var\nubuntu@web-1:~$ ▍")
+                                .font(.system(size: 14, design: .monospaced))
+                                .foregroundStyle(Color(rgb: theme.foreground))
+                                .padding(14)
+                        }
+                        TerminalSidePanel(tab: sessions.activeTab!)
+                            .padding([.top, .bottom, .trailing], 8)
+                    }
+                    .background(chrome.terminal)
+                }, "08-panel-\(page.rawValue)", CGSize(width: 1200, height: 760), theme.isDark)
+        }
         print("rendered to \(out.path)")
 
         func render<V: View>(_ view: V, _ name: String, _ size: CGSize, _ dark: Bool) {
@@ -181,5 +209,17 @@ struct Snap {
         try host("api-eu-2", group: eu, tags: ["ubuntu"])
         try host("web-staging", group: staging, tags: ["ubuntu"])
         try host("web-prod", group: prod, tags: ["ubuntu"])
+
+        for (label, script, tags) in [
+            ("Disk usage", "df -h", ["ops"]),
+            ("Restart nginx", "sudo systemctl restart nginx\nsudo systemctl status nginx", ["web"]),
+            ("Tail syslog", "sudo journalctl -f -n 100", []),
+        ] {
+            var snippet = SnippetRecord.draft()
+            snippet.label = label
+            snippet.script = script
+            snippet.tags = tags
+            try app.vault.save(snippet)
+        }
     }
 }

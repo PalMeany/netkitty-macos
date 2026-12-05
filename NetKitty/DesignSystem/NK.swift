@@ -260,9 +260,12 @@ struct NKScrollView<Content: View>: View {
     var body: some View {
         #if DEBUG
             if NKRendering.flat {
-                content
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                // An overlay does not size its parent, so long content is cut off instead
+                // of growing the window.
+                SwiftUI.Color.clear
+                    .overlay(alignment: .top) {
+                        content.fixedSize(horizontal: false, vertical: true)
+                    }
                     .clipped()
             } else {
                 ScrollView { content }

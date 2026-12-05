@@ -30,7 +30,19 @@ struct MainShell: View {
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     TabBarView(onNewTab: newTab)
-                        .frame(width: max(240, width - 170), alignment: .leading)
+                        .frame(width: max(240, width - 210), alignment: .leading)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    if sessions.activeTab != nil {
+                        Button {
+                            sessions.toggleSidePanel()
+                        } label: {
+                            Image(systemName: "sidebar.right")
+                        }
+                        .buttonStyle(ChromeIconButtonStyle())
+                        .help("Side Panel (⌘.)")
+                        .accessibilityIdentifier("toggleSidePanel")
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -59,10 +71,18 @@ struct MainShell: View {
             SftpTabView()
         case .session:
             if let tab = sessions.activeTab {
-                TerminalSessionView(tab: tab.terminal) { sessions.close(tab.id) }
-                    .padding(10)
-                    .background(chrome.terminal)
-                    .id(tab.id)
+                HStack(spacing: 0) {
+                    TerminalSessionView(tab: tab.terminal) { sessions.close(tab.id) }
+                        .padding(10)
+                        .id(tab.id)
+                    if sessions.sidePanel != nil {
+                        TerminalSidePanel(tab: tab)
+                            .padding([.top, .bottom, .trailing], NK.space.sm)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .background(chrome.terminal)
+                .animation(.easeOut(duration: NK.T.Motion.panel), value: sessions.sidePanel == nil)
             }
         }
     }

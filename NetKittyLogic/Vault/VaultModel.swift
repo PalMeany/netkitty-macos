@@ -16,6 +16,7 @@ extension IdentityRecord: VaultItem {}
 extension SshKeyRecord: VaultItem {}
 extension KnownHostRecord: VaultItem {}
 extension PortForwardRecord: VaultItem {}
+extension SnippetRecord: VaultItem {}
 
 /// A table row for a saved item, whose selection is a set of plain item IDs.
 struct ItemRow<Value: VaultItem>: Identifiable {
@@ -55,6 +56,12 @@ extension GroupRecord {
     }
 }
 
+extension SnippetRecord {
+    static func draft() -> SnippetRecord {
+        SnippetRecord(id: nil, label: "", script: "", tags: [], readOnly: false, extraJson: "")
+    }
+}
+
 extension PortForwardRecord {
     static func draft(hostId: String) -> PortForwardRecord {
         PortForwardRecord(
@@ -76,6 +83,7 @@ final class VaultModel {
     private(set) var sshKeys: [SshKeyRecord] = []
     private(set) var knownHosts: [KnownHostRecord] = []
     private(set) var forwards: [PortForwardRecord] = []
+    private(set) var snippets: [SnippetRecord] = []
     private(set) var conflicts: [ConflictEntry] = []
 
     @ObservationIgnored var core: NetKittyCore?
@@ -90,6 +98,7 @@ final class VaultModel {
         sshKeys = try core.listSshKeys().sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
         knownHosts = try core.listKnownHosts().sorted { $0.host < $1.host }
         forwards = try core.listPortForwards().sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        snippets = try core.listSnippets().sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
         conflicts = try core.listConflicts().sorted { $0.recordedAtMs > $1.recordedAtMs }
     }
 
@@ -100,6 +109,7 @@ final class VaultModel {
         sshKeys = []
         knownHosts = []
         forwards = []
+        snippets = []
         conflicts = []
     }
 
@@ -147,6 +157,13 @@ final class VaultModel {
     @discardableResult
     func save(_ record: PortForwardRecord) throws -> String {
         let id = try requireCore().savePortForward(record: record)
+        try changed()
+        return id
+    }
+
+    @discardableResult
+    func save(_ record: SnippetRecord) throws -> String {
+        let id = try requireCore().saveSnippet(record: record)
         try changed()
         return id
     }

@@ -122,6 +122,11 @@ struct NetKittyCommands: Commands {
                 .keyboardShortcut("-")
             Button("Actual Size") { app.terminalSettings.resetFont() }
                 .keyboardShortcut("0", modifiers: [.command, .option])
+            Button(sessions.sidePanel == nil ? "Show Side Panel" : "Hide Side Panel") {
+                sessions.toggleSidePanel()
+            }
+            .keyboardShortcut(".")
+            .disabled(sessions.activeTab == nil)
             Divider()
         }
 

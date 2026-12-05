@@ -30,6 +30,10 @@ final class SessionManager {
     private(set) var tabs: [UUID: SessionTab] = [:]
     /// What the pinned SFTP tab browses. One remote pane until the two-pane browser lands.
     private(set) var files: SftpBrowserModel?
+    /// The side panel of terminal tabs (⌘.), and the page it shows. `nil` hides it.
+    var sidePanel: TerminalPanelPage?
+    /// What the side panel sent to terminals, newest first. Kept for this run only.
+    var history = CommandHistory()
     /// For the palette's Recent connections.
     let recent = RecentHosts()
 
@@ -45,6 +49,19 @@ final class SessionManager {
     var activeTab: SessionTab? { strip.selectedSession.flatMap { tabs[$0] } }
 
     var activeTerminal: TerminalSessionModel? { activeTab?.terminal.model }
+
+    func toggleSidePanel() {
+        sidePanel = sidePanel == nil ? .snippets : nil
+    }
+
+    /// Pastes or runs text in the active terminal, and remembers it.
+    func send(_ script: String, run: Bool) {
+        guard let tab = activeTab, tab.isLive else { return }
+        tab.terminal.model.send(SnippetText.bytes(for: script, run: run))
+        history.record(script, hostLabel: tab.title)
+        let view = tab.terminal.view
+        view.window?.makeFirstResponder(view)
+    }
 
     /// The host behind what is showing, for Open Files and New Tab.
     var activeHostId: String? {
