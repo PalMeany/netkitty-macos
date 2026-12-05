@@ -135,7 +135,7 @@ struct SessionEndedBar: View {
             }
             Button(countingDown ? "Reconnect Now" : "Reconnect", action: onReconnect)
                 .buttonStyle(ChromeChipButtonStyle(prominent: true))
-                .keyboardShortcut("r")
+                .shortcut(.reconnect)
                 .accessibilityIdentifier("reconnect")
         }
         .padding(.horizontal, NK.space.md)

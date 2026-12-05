@@ -36,7 +36,7 @@ struct NetKittyCommands: Commands {
                 MainWindowRequests.shared.section = .hosts
                 MainWindowRequests.shared.newHost = true
             }
-            .keyboardShortcut("n")
+            .shortcut(.newHost)
             .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("New Group…") {
@@ -45,49 +45,56 @@ struct NetKittyCommands: Commands {
                 MainWindowRequests.shared.section = .hosts
                 MainWindowRequests.shared.newGroup = true
             }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .shortcut(.newGroup)
             .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("New Tab…") {
                 openWindow(id: "main")
                 MainWindowRequests.shared.palette = .hosts
             }
-            .keyboardShortcut("t")
+            .shortcut(.newTab)
             .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("New Local Terminal") {
                 openWindow(id: "main")
                 sessions.openLocalTerminal()
             }
-            .keyboardShortcut("l")
+            .shortcut(.newLocalTerminal)
             .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("Command Palette…") {
                 openWindow(id: "main")
                 MainWindowRequests.shared.palette = .hosts
             }
-            .keyboardShortcut("k")
+            .shortcut(.commandPalette)
             .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("Jump To…") {
                 openWindow(id: "main")
                 MainWindowRequests.shared.palette = .jump
             }
-            .keyboardShortcut("j")
+            .shortcut(.jumpTo)
             .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("Duplicate Tab") {
                 if let id = sessions.strip.selectedSession { sessions.duplicate(id) }
             }
-            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .shortcut(.duplicateTab)
             .disabled(app.isLocked || sessions.activeTab == nil)
+
+            Button("Reopen Closed Tab") {
+                openWindow(id: "main")
+                sessions.reopenClosedTab()
+            }
+            .shortcut(.reopenClosedTab)
+            .disabled(app.isLocked || app.awaitingFirstVault || sessions.closedTabs.isEmpty)
         }
 
         CommandGroup(replacing: .saveItem) {
             Button(sessions.activeTab == nil ? "Close Window" : "Close Tab") {
                 sessions.closeActive()
             }
-            .keyboardShortcut("w")
+            .shortcut(.closeTab)
         }
 
         CommandGroup(before: .windowList) {
@@ -95,33 +102,40 @@ struct NetKittyCommands: Commands {
                 openWindow(id: "main")
                 sessions.strip.select(.vaults)
             }
-            .keyboardShortcut("0")
+            .shortcut(.showVaults)
             Button("Show Port Forwarding") {
                 openWindow(id: "main")
                 sessions.strip.select(.vaults)
                 MainWindowRequests.shared.section = .forwards
             }
-            .keyboardShortcut("p")
+            .shortcut(.showPortForwarding)
             .disabled(app.isLocked)
             Button("Show Snippets") {
                 openWindow(id: "main")
                 sessions.strip.select(.vaults)
                 MainWindowRequests.shared.section = .snippets
             }
-            .keyboardShortcut("s", modifiers: [.command, .shift])
+            .shortcut(.showSnippets)
             .disabled(app.isLocked)
             Button("Show SFTP") { sessions.strip.select(.sftp) }
+                .shortcut(.showSFTP)
                 .disabled(app.isLocked)
             Divider()
             Button("Next Tab") { sessions.strip.selectNext() }
-                .keyboardShortcut("]", modifiers: [.command, .shift])
+                .shortcut(.nextTab)
             Button("Previous Tab") { sessions.strip.selectPrevious() }
-                .keyboardShortcut("[", modifiers: [.command, .shift])
+                .shortcut(.previousTab)
+            Button("Move Tab Left") { sessions.strip.moveSelected(by: -1) }
+                .shortcut(.moveTabLeft)
+                .disabled(sessions.activeTab == nil)
+            Button("Move Tab Right") { sessions.strip.moveSelected(by: 1) }
+                .shortcut(.moveTabRight)
+                .disabled(sessions.activeTab == nil)
             ForEach(1..<10) { number in
                 Button(number == 9 ? "Last Tab" : "Tab \(number)") {
                     sessions.strip.select(number: number)
                 }
-                .keyboardShortcut(KeyEquivalent(Character("\(number)")))
+                .shortcut(.selectTab, at: number - 1)
             }
             Divider()
         }
@@ -129,7 +143,7 @@ struct NetKittyCommands: Commands {
         CommandGroup(after: .newItem) {
             Divider()
             Button("Lock NetKitty") { app.lock() }
-                .keyboardShortcut("l", modifiers: [.command, .control])
+                .shortcut(.lock)
                 .disabled(app.isLocked)
         }
 
@@ -146,77 +160,100 @@ struct NetKittyCommands: Commands {
                     sendFind(.showFindInterface)
                 }
             }
-            .keyboardShortcut("f")
+            .shortcut(.find)
             Button("Find Next") {
                 if sessions.activeTab != nil { sessions.findNext() } else { sendFind(.nextMatch) }
             }
-            .keyboardShortcut("g")
+            .shortcut(.findNext)
             Button("Find Previous") {
                 if sessions.activeTab != nil { sessions.findPrevious() } else { sendFind(.previousMatch) }
             }
-            .keyboardShortcut("g", modifiers: [.command, .shift])
+            .shortcut(.findPrevious)
+            Divider()
+            Button("Clear Screen") { sessions.activeTab?.terminal.clearScreen() }
+                .shortcut(.clearScreen)
+                .disabled(sessions.activeTab == nil)
         }
 
         CommandGroup(after: .toolbar) {
             Button("Bigger") { app.terminalSettings.increaseFont() }
-                .keyboardShortcut("+")
+                .shortcut(.biggerText)
             Button("Smaller") { app.terminalSettings.decreaseFont() }
-                .keyboardShortcut("-")
+                .shortcut(.smallerText)
             Button("Actual Size") { app.terminalSettings.resetFont() }
-                .keyboardShortcut("0", modifiers: [.command, .option])
+                .shortcut(.actualSize)
+            Divider()
+            Button("Scroll to Top") { sessions.activeTab?.terminal.view.scrollToTop() }
+                .shortcut(.scrollToTop)
+                .disabled(sessions.activeTab == nil)
+            Button("Scroll to Bottom") { sessions.activeTab?.terminal.view.scrollToBottom() }
+                .shortcut(.scrollToBottom)
+                .disabled(sessions.activeTab == nil)
+            Button("Page Up") { sessions.activeTab?.terminal.view.pageUp() }
+                .shortcut(.pageUp)
+                .disabled(sessions.activeTab == nil)
+            Button("Page Down") { sessions.activeTab?.terminal.view.pageDown() }
+                .shortcut(.pageDown)
+                .disabled(sessions.activeTab == nil)
+            Divider()
             Button(sessions.sidePanel == nil ? "Show Side Panel" : "Hide Side Panel") {
                 sessions.toggleSidePanel()
             }
-            .keyboardShortcut(".")
+            .shortcut(.sidePanel)
             .disabled(sessions.activeTab?.isLive != true)
             Divider()
         }
 
         CommandMenu("Session") {
             Button("Split Right") { sessions.split(.horizontal) }
-                .keyboardShortcut("d")
+                .shortcut(.splitRight)
                 .disabled(sessions.activeTab?.layout.canSplit != true)
             Button("Split Down") { sessions.split(.vertical) }
-                .keyboardShortcut("d", modifiers: [.command, .option])
+                .shortcut(.splitDown)
                 .disabled(sessions.activeTab?.layout.canSplit != true)
             Button("Split with Host…") {
                 MainWindowRequests.shared.splitAxis = .horizontal
                 MainWindowRequests.shared.palette = .hosts
             }
+            .shortcut(.splitWithHost)
             .disabled(sessions.activeTab?.layout.canSplit != true)
             Button("Next Pane") { sessions.activeTab?.focusNext() }
-                .keyboardShortcut("]")
+                .shortcut(.nextPane)
+                .disabled(sessions.activeTab?.layout.isSplit != true)
+            Button("Previous Pane") { sessions.activeTab?.focusPrevious() }
+                .shortcut(.previousPane)
                 .disabled(sessions.activeTab?.layout.isSplit != true)
             Menu("Move Focus") {
                 Button("Left") { sessions.activeTab?.focus(.left) }
-                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                    .shortcut(.focusPane, at: 0)
                 Button("Right") { sessions.activeTab?.focus(.right) }
-                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                    .shortcut(.focusPane, at: 1)
                 Button("Up") { sessions.activeTab?.focus(.up) }
-                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                    .shortcut(.focusPane, at: 2)
                 Button("Down") { sessions.activeTab?.focus(.down) }
-                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                    .shortcut(.focusPane, at: 3)
             }
             .disabled(sessions.activeTab?.layout.isSplit != true)
             Button(sessions.activeTab?.layout.zoomed == nil ? "Maximize Pane" : "Show All Panes") {
                 if let tab = sessions.activeTab { tab.toggleZoom(tab.layout.focused) }
             }
-            .keyboardShortcut(.return, modifiers: [.command, .shift])
+            .shortcut(.maximizePane)
             .disabled(sessions.activeTab?.layout.isSplit != true)
             Toggle("Broadcast Input", isOn: Binding(
                 get: { sessions.activeTab?.broadcast == true },
                 set: { _ in sessions.toggleBroadcast() }
             ))
-            .keyboardShortcut("b")
+            .shortcut(.broadcast)
             .disabled(sessions.activeTab?.layout.isSplit != true)
             Divider()
             Button("Reconnect") { sessions.activeTerminal?.reconnect() }
-                .keyboardShortcut("r")
+                .shortcut(.reconnect)
                 .disabled(
                     app.isLocked || sessions.activeTerminal == nil
                         || sessions.activeTerminal?.isLive == true
                 )
             Button("Disconnect") { sessions.activeTerminal?.disconnect() }
+                .shortcut(.disconnect)
                 .disabled(sessions.activeTerminal?.isLive != true)
             Divider()
             Button("Open Files") {
@@ -224,11 +261,11 @@ struct NetKittyCommands: Commands {
                     sessions.openFiles(hostId: hostId)
                 }
             }
-            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .shortcut(.openFiles)
             .disabled(app.isLocked || sessions.activeHostId == nil)
             Divider()
             Button("Sync Now") { Task { await app.syncNow() } }
-                .keyboardShortcut("s", modifiers: [.command, .option])
+                .shortcut(.syncNow)
                 .disabled(app.isLocked || app.status?.signedIn != true)
         }
     }

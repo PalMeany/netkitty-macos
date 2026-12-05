@@ -48,7 +48,7 @@ struct MainShell: View {
                                 Image(systemName: "sidebar.right")
                             }
                             .buttonStyle(ChromeIconButtonStyle(isActive: sessions.sidePanel != nil))
-                            .help("Side Panel (⌘.)")
+                            .help(Shortcuts.help("Side Panel", .sidePanel))
                             .accessibilityLabel("Side Panel")
                             .accessibilityIdentifier("toggleSidePanel")
                         }
@@ -58,7 +58,7 @@ struct MainShell: View {
                             Image(systemName: "lock")
                         }
                         .buttonStyle(ChromeIconButtonStyle())
-                        .help("Lock NetKitty (⌃⌘L)")
+                        .help(Shortcuts.help("Lock NetKitty", .lock))
                     }
                     // The toolbar keeps an item at the width it first had, so the slot is fixed
                     // and the lock keeps to its right edge whether the panel button shows or not.

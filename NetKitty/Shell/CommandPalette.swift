@@ -66,7 +66,7 @@ struct CommandPalette: View {
                             .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(NK.Palette.accentSoft))
                     }
                     .buttonStyle(.plain)
-                    .help("Back to hosts (⌘K)")
+                    .help(Shortcuts.help("Back to hosts", .commandPalette))
                 }
                 TextField(
                     MainWindowRequests.shared.splitAxis != nil

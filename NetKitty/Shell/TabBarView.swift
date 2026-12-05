@@ -67,7 +67,7 @@ struct TabBarView: View {
                 Image(systemName: "plus")
             }
             .buttonStyle(ChromeIconButtonStyle())
-            .help("New Tab (⌘T)")
+            .help(Shortcuts.help("New Tab", .newTab))
             .accessibilityLabel("New Tab")
             .accessibilityIdentifier("newTab")
             Spacer(minLength: 0)
@@ -215,7 +215,7 @@ private struct SessionTabButton: View {
             }
             .buttonStyle(.plain)
             .opacity(isSelected ? 0.9 : (hovering ? 0.85 : 0.35))
-            .help("Close Tab (⌘W)")
+            .help(Shortcuts.help("Close Tab", .closeTab))
             .accessibilityIdentifier("closeTab")
             // A split tab keeps its split glyph before the title in every state.
             if tab.layout.isSplit {

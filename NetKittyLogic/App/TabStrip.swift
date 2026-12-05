@@ -69,6 +69,15 @@ final class TabStrip {
         sessions.insert(id, at: max(0, min(index, sessions.count)))
     }
 
+    /// Move Tab Left and Right: the shown session tab swaps with its neighbour. Session tabs
+    /// stay after the pinned ones, and the ends do not wrap.
+    func moveSelected(by offset: Int) {
+        guard let id = selectedSession, let index = sessions.firstIndex(of: id) else { return }
+        let target = index + offset
+        guard sessions.indices.contains(target) else { return }
+        move(id, to: target)
+    }
+
     /// ⌘1 to ⌘8 pick a tab by position, and ⌘9 the last one.
     func select(number: Int) {
         let tabs = all

@@ -134,6 +134,14 @@ struct Snap {
                         .environment(\.colorScheme, dark ? .dark : .light),
                     "\(name)-\(suffix)", CGSize(width: 980, height: 640), dark)
             }
+            // The whole shortcuts table, which is taller than the Settings window.
+            render(
+                VStack(spacing: NK.space.lg) { ShortcutsSettings() }
+                    .frame(width: 560)
+                    .padding(NK.space.xxl)
+                    .background(NK.Palette.app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "15d-shortcuts-table-\(suffix)", CGSize(width: 608, height: 2700), dark)
         }
 
         // Terminal tabs: the chrome takes the theme's colors.

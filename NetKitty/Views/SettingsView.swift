@@ -422,70 +422,72 @@ private struct ThemeCard: View {
     }
 }
 
-/// A shortcut as separate keys, as Termius draws them: ⇧⌘] is three caps, and "⇧⌘] / ⇧⌘["
-/// keeps the slash between two groups of caps.
+/// A shortcut as separate keycaps, as Termius draws them: ⇧⌘] is three caps. A family of
+/// keys reads "⌘ + 1…9"; an action with no key says None.
 private struct ShortcutKeys: View {
-    let text: String
-
-    private var parts: [String] {
-        text.components(separatedBy: " ").filter { !$0.isEmpty }
-    }
+    let shortcut: Shortcut
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                if part == "/" || part == "…" || part == "+" {
-                    Text(verbatim: part).font(NK.Fonts.caption).foregroundStyle(NK.Palette.tertiaryText)
-                        .padding(.horizontal, 2)
+        HStack(spacing: 4) {
+            if let first = shortcut.combos.first {
+                if let family = shortcut.familyKey {
+                    ForEach(first.modifierCaps, id: \.self) { ShortcutCap(text: $0) }
+                    Text(verbatim: "+").foregroundStyle(NK.Palette.tertiaryText).padding(.horizontal, 2)
+                    Text(verbatim: family).foregroundStyle(NK.Palette.secondaryText)
                 } else {
-                    ForEach(Array(part.map(String.init).enumerated()), id: \.offset) { _, key in
-                        NKKeycap(text: key).frame(minWidth: 20)
-                    }
+                    ForEach(Array(first.caps.enumerated()), id: \.offset) { _, cap in ShortcutCap(text: cap) }
                 }
+            } else {
+                Text("None").foregroundStyle(NK.Palette.tertiaryText)
             }
         }
+        .font(NK.Fonts.body)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        guard let first = shortcut.combos.first else { return "None" }
+        if let family = shortcut.familyKey { return first.modifierCaps.joined() + " " + family }
+        return first.text
     }
 }
 
-private struct ShortcutsSettings: View {
-    private let groups: [(String, [(String, String)])] = [
-        ("Tabs", [
-            ("New tab", "⌘T"), ("Command palette", "⌘K"), ("Jump to", "⌘J"), ("Close tab or pane", "⌘W"),
-            ("Duplicate tab", "⇧⌘D"), ("Next / previous tab", "⇧⌘] / ⇧⌘["), ("Go to tab 1–9", "⌘1 … ⌘9"),
-            ("Show Vaults", "⌘0"),
-        ]),
-        ("Terminal", [
-            ("Local terminal", "⌘L"), ("Side panel", "⌘."), ("Find", "⌘F"), ("Split right", "⌘D"),
-            ("Split down", "⌥⌘D"), ("Next pane", "⌘]"), ("Move focus", "⌥⌘ + ←→↑↓"),
-            ("Maximize pane", "⇧⌘↩"), ("Broadcast input", "⌘B"), ("Reconnect", "⌘R"),
-            ("Find next / previous", "⌘G / ⇧⌘G"), ("Bigger / smaller text", "⌘+ / ⌘−"), ("Actual size", "⌥⌘0"),
-        ]),
-        ("Vaults", [
-            ("New host", "⌘N"), ("New group", "⇧⌘N"), ("Open files", "⇧⌘O"), ("Sync now", "⌥⌘S"),
-            ("Port Forwarding", "⌘P"), ("Snippets", "⇧⌘S"), ("Connect to the selected host", "↩"),
-            ("Edit the selected card", "E"), ("Remove the selected card", "⌫"), ("Lock NetKitty", "⌃⌘L"),
-        ]),
-    ]
+/// One key of a shortcut.
+private struct ShortcutCap: View {
+    let text: String
 
     var body: some View {
-        ForEach(groups, id: \.0) { group in
-            SettingsCard(title: group.0) {
-                HStack {
-                    Text("Shortcut").frame(width: 200, alignment: .leading)
+        Text(verbatim: text)
+            .font(NK.Fonts.bodyMedium)
+            .foregroundStyle(NK.Palette.text)
+            .frame(minWidth: 24, minHeight: 24)
+            .padding(.horizontal, text.count > 1 ? 4 : 0)
+            .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(NK.Palette.selected))
+    }
+}
+
+/// Every key of the app, from the same list the menus take theirs from.
+struct ShortcutsSettings: View {
+    var body: some View {
+        ForEach(Shortcuts.groups, id: \.group) { section in
+            SettingsCard(title: section.group.title) {
+                HStack(spacing: NK.space.md) {
+                    Text("Shortcut").frame(width: 180, alignment: .leading)
                     Text("Action")
                     Spacer()
                 }
-                .font(NK.Fonts.micro)
+                .font(NK.Fonts.caption)
                 .foregroundStyle(NK.Palette.tertiaryText)
-                ForEach(group.1, id: \.0) { item in
-                    HStack {
-                        ShortcutKeys(text: item.1).frame(width: 200, alignment: .leading)
-                        Text(verbatim: item.0).font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
+                ForEach(section.shortcuts) { shortcut in
+                    HStack(spacing: NK.space.md) {
+                        ShortcutKeys(shortcut: shortcut).frame(width: 180, alignment: .leading)
+                        Text(verbatim: shortcut.title).font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
                         Spacer()
                     }
-                    .frame(minHeight: 26)
+                    .frame(minHeight: 30)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("shortcut-\(shortcut.action.rawValue)")
                 }
             }
         }

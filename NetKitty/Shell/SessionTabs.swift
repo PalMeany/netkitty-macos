@@ -65,6 +65,11 @@ final class SessionTab: Identifiable {
         terminal.view.window?.makeFirstResponder(terminal.view)
     }
 
+    func focusPrevious() {
+        layout.focusPrevious()
+        terminal.view.window?.makeFirstResponder(terminal.view)
+    }
+
     /// Ends every pane. The panes stay, so that a view drawn once more still finds them.
     func closeAll() {
         panes.values.forEach { $0.close() }
@@ -115,6 +120,8 @@ final class SessionManager {
     var uploadRequest: [URL] = []
     /// For the palette's Recent connections.
     let recent = RecentHosts()
+    /// Tabs closed this run, for Reopen Closed Tab.
+    private(set) var closedTabs = ClosedTabs()
 
     @ObservationIgnored private let app: AppModel
 
@@ -318,7 +325,32 @@ final class SessionManager {
         others.forEach(discard)
     }
 
+    /// ⇧⌘T: the last tab closed, on the same hosts, split the same way.
+    func reopenClosedTab() {
+        guard let closed = closedTabs.popLast(), let first = closed.hostIds.first else { return }
+        let before = strip.selectedSession
+        if first == TerminalSessionModel.localHostId {
+            openLocalTerminal()
+        } else {
+            openTerminal(hostId: first)
+        }
+        // The host may have left the vault since.
+        guard let tab = activeTab, tab.id != before else { return }
+        tab.customTitle = closed.customTitle
+        for hostId in closed.hostIds.dropFirst() {
+            split(closed.sideBySide ? .horizontal : .vertical, hostId: hostId)
+        }
+    }
+
     private func discard(_ id: UUID) {
+        if let tab = tabs[id] {
+            let focused = tab.terminal.model.id
+            let panes = [tab.terminal] + tab.orderedPanes.filter { $0.model.id != focused }
+            closedTabs.record(
+                ClosedTab(
+                    hostIds: panes.map(\.model.hostId), sideBySide: tab.layout.axis == .horizontal,
+                    customTitle: tab.customTitle))
+        }
         tabs[id]?.closeAll()
         tabs[id] = nil
         strip.remove(id)
@@ -327,6 +359,7 @@ final class SessionManager {
     /// The vault these sessions came from has left this Mac.
     private func closeAll() {
         strip.sessions.forEach(discard)
+        closedTabs.forgetAll()
         closeFiles()
         recent.forget()
         strip.select(.vaults)

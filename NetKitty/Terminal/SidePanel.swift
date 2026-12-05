@@ -220,13 +220,13 @@ private struct PanelSearch: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(chrome.secondaryText)
                     .frame(width: 22, height: 22)
-                    .help("Find Previous (⇧⌘G)")
+                    .help(Shortcuts.help("Find Previous", .findPrevious))
                     .disabled(sessions.search.query.isEmpty)
                 Button { sessions.findNext() } label: { Image(systemName: "chevron.down") }
                     .buttonStyle(.plain)
                     .foregroundStyle(chrome.secondaryText)
                     .frame(width: 22, height: 22)
-                    .help("Find Next (⌘G)")
+                    .help(Shortcuts.help("Find Next", .findNext))
                     .disabled(sessions.search.query.isEmpty)
             }
             .font(NK.Fonts.body)
