@@ -162,6 +162,15 @@ struct ForwardsView: View {
         .onTapGesture { editing = record }
         .contextMenu {
             Button("Edit", systemImage: "pencil") { editing = record }
+            switch app.forwards.status(of: record.itemId) {
+            case .stopped, .failed:
+                Button("Start", systemImage: "play") { app.forwards.start(record) }
+                    .disabled(record.readOnly)
+            case .connecting:
+                Button("Cancel", systemImage: "xmark") { app.forwards.cancel(record) }
+            case .running:
+                Button("Stop", systemImage: "stop") { app.forwards.stop(record.itemId) }
+            }
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) {
                 app.forwards.stop(record.itemId)
@@ -267,7 +276,9 @@ struct ForwardInspector: View {
             InspectorSection {
                 KindPicker(kind: Binding(get: { kind }, set: { record.kind = $0.rawValue }))
                 RouteDiagram(kind: kind)
-                NKField(prompt: "Label", text: $record.label, identifier: "forwardLabel")
+                FilledLabel(title: "Label", filled: !record.label.isEmpty) {
+                    NKField(prompt: "Label", text: $record.label, identifier: "forwardLabel")
+                }
                 NKPickerField(
                     symbol: "server.rack", prompt: "Host to forward through",
                     selection: Binding(get: { record.hostId.isEmpty ? nil : record.hostId }, set: { record.hostId = $0 ?? "" }),

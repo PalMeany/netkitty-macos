@@ -166,7 +166,12 @@ struct NKPickerField<Value: Hashable>: View {
         options.first { $0.0 == selection }?.1
     }
 
+    /// A chosen value keeps its field's name above it, as the text fields do.
     var body: some View {
+        FilledLabel(title: prompt.replacingOccurrences(of: " *", with: ""), filled: current != nil) { menu }
+    }
+
+    private var menu: some View {
         Menu {
             Button(noneTitle) { selection = nil }
             Divider()
@@ -649,7 +654,9 @@ struct GroupInspector: View {
                 .disabled(record.id == nil || record.readOnly)
         } content: {
             InspectorSection(title: "General") {
-                NKField(symbol: "square.grid.2x2", prompt: "Name", text: $record.name, identifier: "groupName")
+                FilledLabel(title: "Name", filled: !record.name.isEmpty) {
+                    NKField(symbol: "square.grid.2x2", prompt: "Name", text: $record.name, identifier: "groupName")
+                }
                 NKPickerField(
                     symbol: "arrow.turn.left.up", prompt: "Parent Group", selection: $record.parentId,
                     options: app.vault.groups.filter { $0.id != record.id }.map { ($0.itemId, $0.name) })

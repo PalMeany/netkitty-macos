@@ -285,6 +285,10 @@ struct KeyInspector: View {
             Button(copied ? "Copied" : "Copy Public Key") {
                 copy(record.publicOpenssh)
                 copied = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    copied = false
+                }
             }
             .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
             .accessibilityIdentifier("copyPublicKey")
@@ -369,7 +373,9 @@ struct IdentityInspector: View {
                 FilledLabel(title: "Label", filled: !record.label.isEmpty) {
                     NKField(prompt: "Label", text: $record.label, identifier: "identityLabel")
                 }
-                NKField(symbol: "person", prompt: "Username", text: $record.username, identifier: "identityUsername")
+                FilledLabel(title: "Username", filled: !record.username.isEmpty) {
+                    NKField(symbol: "person", prompt: "Username", text: $record.username, identifier: "identityUsername")
+                }
                 NKField(symbol: "lock", prompt: "Password, or leave it to be asked", text: $password,
                         secure: true, identifier: "identityPassword")
                 NKPickerField(
@@ -521,7 +527,7 @@ struct NewKeyInspector: View {
                         return true
                     } isTargeted: { dropTarget = $0 }
                     Button("Choose File…") { choosingFile = true }
-                        .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                        .buttonStyle(NKNeutralWideButtonStyle())
                     NKField(symbol: "lock", prompt: "Passphrase, if it has one", text: $passphrase, secure: true)
                     if let facts {
                         Text(verbatim: "\(facts.algorithm)  \(facts.fingerprintSha256)")

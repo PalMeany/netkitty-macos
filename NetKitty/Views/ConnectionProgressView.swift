@@ -75,6 +75,10 @@ struct ConnectionProgressView: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(log.plainText(), forType: .string)
                     copied = true
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        copied = false
+                    }
                 }
                 .buttonStyle(NKToolbarButtonStyle(prominent: true))
                 .accessibilityIdentifier("copyLogs")

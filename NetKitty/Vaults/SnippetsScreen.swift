@@ -165,6 +165,14 @@ struct SnippetInspector: View {
 
     var body: some View {
         InspectorPanel(title: record.id == nil ? "New Snippet" : "Snippet", onClose: close, showsMenu: record.id != nil) {
+            Button("Duplicate") {
+                var copy = record
+                copy.id = nil
+                copy.label = record.label.isEmpty ? "" : "\(record.label) copy"
+                _ = try? app.vault.save(copy)
+            }
+            .disabled(record.id == nil)
+            Divider()
             Button("Delete Snippet", role: .destructive) { remove() }
                 .disabled(record.id == nil || record.readOnly)
         } content: {
@@ -172,8 +180,10 @@ struct SnippetInspector: View {
                 FilledLabel(title: "Action description", filled: !record.label.isEmpty) {
                     NKField(prompt: "Action description", text: $record.label, identifier: "snippetLabel")
                 }
-                HStack(spacing: NK.space.xs) {
-                    NKField(symbol: "shippingbox", prompt: "Add a Package", text: $package, identifier: "snippetPackage")
+                HStack(alignment: .bottom, spacing: NK.space.xs) {
+                    FilledLabel(title: "Package", filled: !package.isEmpty) {
+                        NKField(symbol: "shippingbox", prompt: "Add a Package", text: $package, identifier: "snippetPackage")
+                    }
                     let packages = SnippetText.packages(app.vault.snippets)
                     if !packages.isEmpty {
                         Menu {
@@ -192,6 +202,7 @@ struct SnippetInspector: View {
                         .help("Existing packages")
                     }
                 }
+                FilledLabel(title: "Script", filled: !record.script.isEmpty) {
                 ZStack(alignment: .topLeading) {
                     if record.script.isEmpty {
                         Text("Script *")
@@ -209,6 +220,7 @@ struct SnippetInspector: View {
                 }
                 .frame(minHeight: 140)
                 .background(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
+                }
                 NKTagField(tags: $record.tags)
             }
             InspectorSection(title: "Targets for execution") {
