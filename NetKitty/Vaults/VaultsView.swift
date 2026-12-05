@@ -162,13 +162,4 @@ private struct SidebarButton: View {
     }
 }
 
-/// Keys and identities on one screen, as Termius's Keychain shows them.
-struct KeychainScreen: View {
-    var body: some View {
-        VSplitView {
-            KeysView().frame(minHeight: 180)
-            IdentitiesView().frame(minHeight: 180)
-        }
-        .background(NK.Palette.app)
-    }
-}
+

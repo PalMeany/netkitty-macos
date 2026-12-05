@@ -64,6 +64,14 @@ struct Snap {
                     SnippetInspector(record: snippet) {}
                 }
             }, "11-snippets-\(suffix)", size, dark)
+            let key = app.vault.sshKeys.first!
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    KeychainScreen()
+                    KeyInspector(record: key) {}
+                }
+            }, "12-keychain-\(suffix)", size, dark)
             // The connection screen, half way and failed.
             let web = app.vault.hosts.first { $0.label == "web-1" }!
             let start = Date(timeIntervalSince1970: 1_780_000_000)
@@ -210,6 +218,8 @@ struct Snap {
         identity.username = "root"
         identity.id = nil
         let root = try app.vault.save(identity)
+        try app.vault.generateKey(label: "MacBook")
+        try app.vault.generateKey(label: "CI deploy")
 
         func group(_ name: String, parent: String? = nil) throws -> String {
             var record = GroupRecord.draft(parentId: parent)
