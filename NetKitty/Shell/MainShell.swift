@@ -42,7 +42,7 @@ struct MainShell: View {
                         } label: {
                             Image(systemName: "sidebar.right")
                         }
-                        .buttonStyle(ChromeIconButtonStyle())
+                        .buttonStyle(ChromeIconButtonStyle(isActive: sessions.sidePanel != nil))
                         .help("Side Panel (⌘.)")
                         .accessibilityIdentifier("toggleSidePanel")
                     }

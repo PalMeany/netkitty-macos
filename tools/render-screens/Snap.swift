@@ -106,6 +106,9 @@ struct Snap {
                 sessions.openTerminal(hostId: host.itemId)
             }
         }
+        // web-1 is drawn as a working shell, as its terminal text says.
+        let webTab = sessions.orderedTabs.first { $0.title == "web-1" }
+        webTab?.terminal.model.setPhaseForRendering(.running)
         for themeId in ["netkitty-dark", "netkitty-light", "kanagawa-wave", "rose-pine-dawn"] {
             app.terminalSettings.themeId = themeId
             let theme = TerminalTheme.named(themeId)!
@@ -160,6 +163,7 @@ struct Snap {
         for dark in [true, false] {
             let suffix = dark ? "dark" : "light"
             app.terminalSettings.themeId = dark ? "netkitty-dark" : "netkitty-light"
+            webTab?.terminal.model.setPhaseForRendering(.connecting)
             let theme = TerminalTheme.named(app.terminalSettings.themeId)!
             let chrome = Chrome(ChromePalette.derive(from: theme))
             var log = ConnectionLog()
@@ -182,6 +186,7 @@ struct Snap {
                 ConnectionProgressView(hostId: web.itemId, title: "web-1", log: log, failure: nil)
             }, "06-connecting-\(suffix)", size, dark)
             log.fail("Permission denied (publickey, password).", now: start + 9)
+            webTab?.terminal.model.setPhaseForRendering(.failed("Permission denied (publickey, password)."))
             render(window(app, sessions, dark: dark, chrome: chrome) {
                 ConnectionProgressView(
                     hostId: web.itemId, title: "web-1", log: log,
@@ -248,7 +253,7 @@ struct Snap {
                 // The window's toolbar buttons: the side panel's in a terminal tab, then Lock.
                 if chrome != .ui {
                     Button {} label: { Image(systemName: "sidebar.right") }
-                        .buttonStyle(ChromeIconButtonStyle())
+                        .buttonStyle(ChromeIconButtonStyle(isActive: sessions.sidePanel != nil))
                 }
                 Image(systemName: "lock").foregroundStyle(chrome.secondaryText).padding(.trailing, 12)
             }

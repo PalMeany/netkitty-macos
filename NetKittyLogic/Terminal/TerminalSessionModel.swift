@@ -44,6 +44,11 @@ final class TerminalSessionModel: Identifiable {
     let hostId: String
     let hostLabel: String
     private(set) var phase: Phase = .connecting
+
+    #if DEBUG
+        /// For the offscreen screen renderer only: a tab drawn in a given state.
+        func setPhaseForRendering(_ phase: Phase) { self.phase = phase }
+    #endif
     /// What the remote side set as its title. Comes from the server, and is untrusted.
     private(set) var remoteTitle = ""
     private(set) var connection: ManagedConnection?

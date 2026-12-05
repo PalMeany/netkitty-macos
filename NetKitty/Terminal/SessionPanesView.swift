@@ -81,9 +81,7 @@ private struct PaneView: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
                 if isFocused {
-                    headerButton(
-                        "dot.radiowaves.left.and.right", help: broadcast ? "Stop Broadcast (⌘B)" : "Broadcast Input (⌘B)",
-                        highlighted: broadcast, action: onBroadcast)
+                    BroadcastPill(isOn: broadcast, action: onBroadcast)
                     headerButton(
                         isZoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                         help: isZoomed ? "Show All Panes" : "Maximize Pane", highlighted: false, action: onZoom)
@@ -152,8 +150,9 @@ private struct BroadcastBar: View {
                 .font(NK.Fonts.bodyMedium)
                 .foregroundStyle(chrome.text)
             Spacer()
+            // Neutral, so that the teal accent does not argue with the amber.
             Button("Stop (⌘B)", action: onStop)
-                .buttonStyle(ChromeChipButtonStyle(prominent: true))
+                .buttonStyle(ChromeChipButtonStyle())
                 .accessibilityIdentifier("stopBroadcast")
         }
         .padding(.horizontal, NK.space.md)
@@ -166,3 +165,33 @@ private struct BroadcastBar: View {
         .accessibilityIdentifier("broadcastBar")
     }
 }
+
+/// The focused pane's Broadcast button, named as in Termius; a pill in amber while on.
+private struct BroadcastPill: View {
+    let isOn: Bool
+    let action: () -> Void
+    @Environment(\.chrome) private var chrome
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 10, weight: .bold))
+                Text("Broadcast")
+                    .font(NK.Fonts.micro.weight(.medium))
+            }
+            .foregroundStyle(isOn ? SwiftUI.Color.black.opacity(0.85) : chrome.secondaryText)
+            .padding(.horizontal, 7)
+            .frame(height: 22)
+            .background(
+                RoundedRectangle(cornerRadius: NK.radius.sm)
+                    .fill(isOn ? NK.Palette.warningFill : chrome.selected.opacity(0.6)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isOn ? "Stop Broadcast (⌘B)" : "Broadcast Input (⌘B)")
+        .accessibilityLabel(isOn ? "Stop Broadcast" : "Broadcast Input")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+

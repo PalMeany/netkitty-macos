@@ -171,8 +171,18 @@ private struct SessionTabButton: View {
     @Environment(\.chrome) private var chrome
     @State private var hovering = false
 
+    /// The tab's state over all its panes: a failure shows first, then a pane still
+    /// connecting, then one that ended; connected only when every pane is.
+    private var phase: TerminalSessionModel.Phase {
+        let phases = tab.orderedPanes.map(\.model.phase)
+        if let failed = phases.first(where: { if case .failed = $0 { true } else { false } }) { return failed }
+        if phases.contains(.connecting) { return .connecting }
+        if let ended = phases.first(where: { $0 != .running }) { return ended }
+        return .running
+    }
+
     private var state: (color: Color?, help: String) {
-        switch tab.terminal.model.phase {
+        switch phase {
         case .running: (nil, "Connected")
         // Connecting is not a warning: the glyph stays quiet until something goes wrong.
         case .connecting: (chrome.secondaryText, "Connecting…")
@@ -195,6 +205,13 @@ private struct SessionTabButton: View {
             .opacity(isSelected ? 0.9 : (hovering ? 0.85 : 0.35))
             .help("Close Tab (⌘W)")
             .accessibilityIdentifier("closeTab")
+            // A split tab keeps its split glyph before the title in every state.
+            if tab.layout.isSplit {
+                Image(systemName: tab.layout.axis == .horizontal ? "square.split.2x1" : "square.split.1x2")
+                    .font(.system(size: 11))
+                    .foregroundStyle(isSelected ? chrome.activeTabText : chrome.secondaryText)
+                    .accessibilityHidden(true)
+            }
             Text(verbatim: tab.title)
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
@@ -209,13 +226,18 @@ private struct SessionTabButton: View {
                     .help("Broadcast is on")
                     .accessibilityLabel("Broadcast is on")
             }
-            if tab.terminal.model.phase == .connecting {
+            switch phase {
+            case .connecting:
                 TabSpinner(color: isSelected ? chrome.activeTabText : chrome.secondaryText)
                     .help(state.help)
-            } else {
-                Image(systemName: tab.layout.isSplit
-                    ? (tab.layout.axis == .horizontal ? "square.split.2x1" : "square.split.1x2")
-                    : (tab.terminal.model.isLocal ? "laptopcomputer" : "apple.terminal"))
+            case .failed:
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(NK.Palette.danger)
+                    .help(state.help)
+                    .accessibilityLabel("Failed")
+            default:
+                Image(systemName: tab.terminal.model.isLocal ? "laptopcomputer" : "apple.terminal")
                     .font(.system(size: 12))
                     .foregroundStyle(state.color ?? (isSelected ? chrome.activeTabText : chrome.secondaryText))
                     .help(state.help)
@@ -240,17 +262,19 @@ private struct SessionTabButton: View {
 
 /// Icon buttons on the chrome, which follows the terminal theme.
 struct ChromeIconButtonStyle: ButtonStyle {
+    /// Drawn pressed in while what it toggles is shown, as the side panel's button is.
+    var isActive = false
     @Environment(\.chrome) private var chrome
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(chrome.secondaryText)
+            .foregroundStyle(isActive ? chrome.text : chrome.secondaryText)
             .frame(width: 28, height: 28)
             .background(
                 RoundedRectangle(cornerRadius: NK.radius.md)
-                    .fill(configuration.isPressed || hovering ? chrome.selected : .clear)
+                    .fill(isActive || configuration.isPressed || hovering ? chrome.selected : .clear)
             )
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
