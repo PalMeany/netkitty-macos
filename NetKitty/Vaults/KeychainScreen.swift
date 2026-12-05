@@ -102,16 +102,12 @@ struct KeychainScreen: View {
 
     private var toolbar: some View {
         HStack(spacing: NK.space.sm) {
-            Menu {
+            NKSplitButton(title: "New key", identifier: "addKey") {
+                generating = true
+            } menu: {
                 Button("Generate Key…", systemImage: "wand.and.stars") { generating = true }
                 Button("Import Key…", systemImage: "square.and.arrow.down") { importing = true }
-            } label: {
-                Label("New key", systemImage: "plus")
             }
-            .menuStyle(.button)
-            .buttonStyle(NKToolbarButtonStyle(prominent: true))
-            .fixedSize()
-            .accessibilityIdentifier("addKey")
             Button {
                 inspected = .identity(.draft())
             } label: {

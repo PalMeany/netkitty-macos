@@ -142,14 +142,16 @@ struct NKPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(NK.Fonts.bodyMedium)
-            .foregroundStyle(NK.Palette.onAccent)
+            // Disabled, it turns neutral rather than a washed-out teal, as Termius draws it.
+            .foregroundStyle(isEnabled ? NK.Palette.onAccent : NK.Palette.tertiaryText)
             .padding(.horizontal, NK.space.lg)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? 38 : NK.size.field)
             .background(
                 RoundedRectangle(cornerRadius: NK.radius.md)
-                    .fill(configuration.isPressed ? NK.Palette.accentFillHover : NK.Palette.accentFill)
+                    .fill(
+                        !isEnabled ? NK.Palette.selected
+                            : configuration.isPressed ? NK.Palette.accentFillHover : NK.Palette.accentFill)
             )
-            .opacity(isEnabled ? 1 : 0.45)
             .contentShape(RoundedRectangle(cornerRadius: NK.radius.md))
     }
 }
@@ -168,13 +170,73 @@ struct NKToolbarButtonStyle: ButtonStyle {
             .frame(minHeight: 32)
             .background(
                 RoundedRectangle(cornerRadius: NK.radius.md)
+                    // The toolbar band is the sidebar color, which is also the surface color,
+                    // so a prominent button sits on the selected fill to show at all.
                     .fill(
-                        configuration.isPressed || hovering
-                            ? NK.Palette.selected : (prominent ? NK.Palette.surface : .clear))
+                        prominent
+                            ? (configuration.isPressed || hovering ? NK.Palette.selected.opacity(0.75) : NK.Palette.selected)
+                            : (configuration.isPressed || hovering ? NK.Palette.selected : .clear))
             )
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(RoundedRectangle(cornerRadius: NK.radius.md))
             .onHover { hovering = $0 }
+    }
+}
+
+/// A full-width footer button that is not the primary action: Stop, Cancel, Forget.
+struct NKNeutralWideButtonStyle: ButtonStyle {
+    var destructive = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(NK.Fonts.bodyMedium)
+            .foregroundStyle(destructive ? NK.Palette.danger : NK.Palette.text)
+            .frame(maxWidth: .infinity, minHeight: 38)
+            .background(
+                RoundedRectangle(cornerRadius: NK.radius.md)
+                    .fill(configuration.isPressed ? NK.Palette.hover : NK.Palette.selected))
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: NK.radius.md))
+    }
+}
+
+/// The section toolbars' first button: `+ New …` with a menu of other new things behind a
+/// chevron, as one pill.
+struct NKSplitButton<MenuContent: View>: View {
+    let title: String
+    var symbol = "plus"
+    var identifier: String?
+    let action: () -> Void
+    @ViewBuilder var menu: MenuContent
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: action) {
+                Label(title, systemImage: symbol)
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.text)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(identifier ?? title)
+            Rectangle().fill(NK.Palette.subtleBorder).frame(width: 1, height: 32)
+            Menu {
+                menu
+            } label: {
+                Image(systemName: "chevron.down")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 30, height: 32)
+            .accessibilityLabel("More")
+        }
+        .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
+        .opacity(isEnabled ? 1 : 0.45)
+        .fixedSize()
     }
 }
 

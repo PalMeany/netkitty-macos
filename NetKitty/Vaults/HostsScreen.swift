@@ -180,34 +180,23 @@ struct HostsScreen: View {
 
     private var toolbar: some View {
         HStack(spacing: NK.space.sm) {
-            HStack(spacing: 0) {
-                Button {
-                    inspected = .host(.draft(groupId: groupId))
-                } label: {
-                    Label("New host", systemImage: "plus")
-                        .font(NK.Fonts.body)
-                        .foregroundStyle(NK.Palette.text)
-                        .padding(.horizontal, 10)
-                        .frame(height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("addHost")
-                Rectangle().fill(NK.Palette.subtleBorder).frame(width: 1, height: 32)
-                Menu {
-                    Button("New Host") { inspected = .host(.draft(groupId: groupId)) }
-                    Button("New Group") { inspected = .group(.draft(parentId: groupId)) }
-                    Divider()
-                    Button("Import from ~/.ssh/config…") {}
-                        .disabled(true)
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 30, height: 32)
+            NKSplitButton(title: "New host", identifier: "addHost") {
+                inspected = .host(.draft(groupId: groupId))
+            } menu: {
+                Button("New Host") { inspected = .host(.draft(groupId: groupId)) }
+                Button("New Group") { inspected = .group(.draft(parentId: groupId)) }
+                Divider()
+                Button("Import from ~/.ssh/config…") {}
+                    .disabled(true)
             }
-            .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
+            Button {
+                sessions.openLocalTerminal()
+            } label: {
+                Label("Terminal", systemImage: "apple.terminal")
+            }
+            .buttonStyle(NKToolbarButtonStyle())
+            .help("Local Terminal (⌘L)")
+            .accessibilityIdentifier("localTerminal")
             Spacer()
             Menu {
                 Picker("View", selection: $layout) {
@@ -297,7 +286,7 @@ struct HostsScreen: View {
         LazyVGrid(columns: columns, spacing: layout == .grid ? NK.space.md : 2) {
             ForEach(groups, id: \.itemId) { group in
                 let count = app.vault.hostCount(inGroup: group.itemId)
-                let subtitle = count == 1 ? "1 host" : "\(count) hosts"
+                let subtitle = count == 1 ? "1 Host" : "\(count) Hosts"
                 Group {
                     if layout == .grid {
                         VaultCard(

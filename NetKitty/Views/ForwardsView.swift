@@ -72,25 +72,19 @@ struct ForwardsView: View {
 
     private var toolbar: some View {
         HStack(spacing: NK.space.sm) {
-            Menu {
+            NKSplitButton(title: "New forwarding", identifier: "addForward") {
+                if let host = app.vault.hosts.first { editing = .draft(hostId: host.itemId) }
+            } menu: {
                 ForEach(ForwardForm.Kind.allCases, id: \.self) { kind in
-                    Button(kind.title) {
+                    Button("New \(kind.title) Rule") {
                         guard let host = app.vault.hosts.first else { return }
                         var record = PortForwardRecord.draft(hostId: host.itemId)
                         record.kind = kind.rawValue
                         editing = record
                     }
                 }
-            } label: {
-                Label("New forwarding", systemImage: "plus")
-            } primaryAction: {
-                if let host = app.vault.hosts.first { editing = .draft(hostId: host.itemId) }
             }
-            .menuStyle(.button)
-            .buttonStyle(NKToolbarButtonStyle(prominent: true))
-            .fixedSize()
             .disabled(app.vault.hosts.isEmpty)
-            .accessibilityIdentifier("addForward")
             Spacer()
             NKSearchField(text: $search, prompt: "Search rules")
                 .frame(maxWidth: 260)
@@ -126,7 +120,7 @@ struct ForwardsView: View {
         .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
         .overlay(
             RoundedRectangle(cornerRadius: NK.radius.lg)
-                .strokeBorder(editing?.id != nil && editing?.id == record.id ? NK.Palette.accent : .clear, lineWidth: 1.5)
+                .strokeBorder(editing?.id != nil && editing?.id == record.id ? NK.Palette.accent : .clear, lineWidth: 2)
         )
         .contentShape(Rectangle())
         .onTapGesture { editing = record }
@@ -169,6 +163,37 @@ private struct ForwardStatusControl: View {
             }
         }
         .buttonStyle(NKChipButtonStyle())
+    }
+}
+
+/// The inspector's full-width action, as every inspector has: Start, Stop or Retry.
+private struct ForwardFooterButton: View {
+    let record: PortForwardRecord
+    let isComplete: Bool
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        switch app.forwards.status(of: record.itemId) {
+        case .stopped:
+            Button("Start") { app.forwards.start(record) }
+                .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
+                .disabled(record.id == nil || !isComplete || record.readOnly)
+        case .connecting:
+            Button("Cancel") { app.forwards.cancel(record) }
+                .buttonStyle(NKNeutralWideButtonStyle())
+        case .running(let port):
+            Button("Stop Forwarding on Port \(String(port))") { app.forwards.stop(record.itemId) }
+                .buttonStyle(NKNeutralWideButtonStyle())
+        case .failed(let message):
+            VStack(spacing: NK.space.sm) {
+                Text(verbatim: message)
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Retry") { app.forwards.start(record) }
+                    .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
+            }
+        }
     }
 }
 
@@ -233,10 +258,7 @@ struct ForwardInspector: View {
             }
             FormError(message: error)
         } footer: {
-            if record.id != nil {
-                ForwardStatusControl(record: record)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+            ForwardFooterButton(record: record, isComplete: problem == nil)
         }
         .onChange(of: record) { _, _ in scheduleSave() }
         .onChange(of: bindPort) { _, _ in scheduleSave() }
@@ -432,8 +454,7 @@ struct KnownHostsView: View {
                     }
                 } footer: {
                     Button("Forget Host", role: .destructive) { forgetting = known }
-                        .buttonStyle(NKToolbarButtonStyle(prominent: true))
-                        .frame(maxWidth: .infinity)
+                        .buttonStyle(NKNeutralWideButtonStyle(destructive: true))
                 }
                 .id(known.itemId)
                 .transition(.move(edge: .trailing))

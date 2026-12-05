@@ -60,13 +60,22 @@ struct SnippetsScreen: View {
 
     private var toolbar: some View {
         HStack(spacing: NK.space.sm) {
-            Button {
+            NKSplitButton(title: "New snippet", identifier: "newSnippetButton") {
                 editing = .draft()
-            } label: {
-                Label("New snippet", systemImage: "plus")
+            } menu: {
+                Button("New Snippet") { editing = .draft() }
+                let packages = SnippetText.packages(app.vault.snippets)
+                if !packages.isEmpty {
+                    Divider()
+                    ForEach(packages, id: \.self) { name in
+                        Button("New Snippet in \(name)") {
+                            var draft = SnippetRecord.draft()
+                            draft.package = name
+                            editing = draft
+                        }
+                    }
+                }
             }
-            .buttonStyle(NKToolbarButtonStyle(prominent: true))
-            .accessibilityIdentifier("newSnippetButton")
             Spacer()
             NKSearchField(text: $search, prompt: "Search snippets")
                 .frame(maxWidth: 260)
