@@ -230,7 +230,7 @@ struct NKSplitButton<MenuContent: View>: View {
             Menu {
                 menu
             } label: {
-                Image(systemName: "chevron.down")
+                Label("More", systemImage: "chevron.down").labelStyle(.iconOnly)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)

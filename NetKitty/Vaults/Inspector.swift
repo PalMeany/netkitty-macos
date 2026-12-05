@@ -52,11 +52,12 @@ struct InspectorPanel<Content: View, Footer: View, Menu: View>: View {
                     SwiftUI.Menu {
                         menu
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .frame(width: 28)
+                    .accessibilityIdentifier("inspectorMore")
                 }
                 Button(action: onClose) {
                     Image(systemName: "arrow.right.to.line")
@@ -175,6 +176,10 @@ struct NKPickerField<Value: Hashable>: View {
         FilledLabel(title: title, filled: current != nil && !title.isEmpty) { menu }
     }
 
+    private var accessibilityName: String {
+        label.flatMap { $0.isEmpty ? nil : $0 } ?? prompt.replacingOccurrences(of: " *", with: "")
+    }
+
     private var menu: some View {
         Menu {
             Button(noneTitle) { selection = nil }
@@ -184,7 +189,10 @@ struct NKPickerField<Value: Hashable>: View {
             }
         } label: {
             HStack(spacing: NK.space.sm) {
-                Image(systemName: symbol)
+                // A Label, not a bare Image: the menu button takes its title from it, so it
+                // reads the field's name rather than the symbol's.
+                Label(accessibilityName, systemImage: symbol)
+                    .labelStyle(.iconOnly)
                     .font(.system(size: 12))
                     .foregroundStyle(NK.Palette.tertiaryText)
                     .frame(width: 16)
@@ -205,6 +213,9 @@ struct NKPickerField<Value: Hashable>: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        .accessibilityLabel(accessibilityName)
+        .accessibilityValue(current ?? noneTitle)
+        .accessibilityIdentifier("picker." + accessibilityName)
     }
 }
 
@@ -295,6 +306,8 @@ struct FlowLayout: Layout {
 /// host, since credentials live in identities.
 struct HostInspector: View {
     let onClose: () -> Void
+    /// Called when a new host is first written, so that its card takes the draft's place.
+    var onSaved: (HostRecord) -> Void = { _ in }
     @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
     @State private var record: HostRecord
@@ -315,9 +328,11 @@ struct HostInspector: View {
 
     init(
         record: HostRecord, username: String?, connectWhenSaved: Bool, showMore: Bool = false,
+        onSaved: @escaping (HostRecord) -> Void = { _ in },
         onClose: @escaping () -> Void
     ) {
         self.onClose = onClose
+        self.onSaved = onSaved
         self.connectWhenSaved = connectWhenSaved
         _showMore = State(initialValue: showMore)
         _record = State(initialValue: record)
@@ -454,9 +469,12 @@ struct HostInspector: View {
         .onChange(of: record) { _, _ in scheduleSave() }
         .onChange(of: port) { _, _ in scheduleSave() }
         .onChange(of: keepalive) { _, _ in scheduleSave() }
-        .onChange(of: username) { _, _ in scheduleSave() }
-        .onChange(of: password) { _, _ in scheduleSave() }
-        .onChange(of: keyId) { _, _ in scheduleSave() }
+        // Credentials become an identity only once they are finished (Return, a key picked,
+        // Connect or leaving the host): saving them on a pause would make an identity from
+        // half a username and hide the password and key fields while they are still wanted.
+        .onChange(of: keyId) { _, new in
+            if new != nil { commitCredentials() }
+        }
         .onDisappear { pendingSave?.cancel(); saveNow() }
         .alert("Remove this host?", isPresented: $confirmDelete) {
             Button("Remove", role: .destructive) { remove() }
@@ -516,8 +534,10 @@ struct HostInspector: View {
                         .foregroundStyle(NK.Palette.secondaryText)
                 }
                 NKField(symbol: "person", prompt: "Username", text: $username, identifier: "hostUsername")
+                    .onSubmit(commitCredentials)
                 NKField(symbol: "key", prompt: "Password", text: $password, secure: true,
                         identifier: "hostPassword")
+                    .onSubmit(commitCredentials)
                 NKPickerField(
                     symbol: "key.horizontal", prompt: "SSH key", selection: $keyId,
                     options: app.vault.sshKeys.map { ($0.itemId, $0.label) })
@@ -548,12 +568,18 @@ struct HostInspector: View {
         pendingSave = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
-            saveNow()
+            saveNow(credentials: false)
         }
     }
 
-    /// Writes the host, and an identity for credentials typed here. Invalid drafts wait.
-    private func saveNow() {
+    private func commitCredentials() {
+        pendingSave?.cancel()
+        saveNow()
+    }
+
+    /// Writes the host, and with `credentials` an identity for the credentials typed here.
+    /// Invalid drafts wait.
+    private func saveNow(credentials: Bool = true) {
         guard !record.readOnly, isValid, let parsedPort else { return }
         var host = record
         host.port = parsedPort
@@ -563,7 +589,7 @@ struct HostInspector: View {
         host.keepaliveSecs = keepalive.isEmpty ? nil : UInt32(keepalive)
         do {
             let user = username.trimmingCharacters(in: .whitespaces)
-            if host.identityId == nil || replacingCredentials, !user.isEmpty {
+            if credentials, host.identityId == nil || replacingCredentials, !user.isEmpty {
                 var identity = IdentityRecord.draft()
                 identity.label = "\(user)@\(host.label)"
                 identity.username = user
@@ -579,11 +605,13 @@ struct HostInspector: View {
                 error = nil
                 return
             }
+            let isNew = host.id == nil
             let id = try app.vault.save(host)
             host.id = id
             if record.id == nil || record.identityId != host.identityId || record.label != host.label {
                 record = host
             }
+            if isNew { onSaved(host) }
             error = nil
             // A host made from the omnibox connects once, as soon as it can.
             if connectWhenSaved, canConnect { connectOnce() }

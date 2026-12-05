@@ -232,13 +232,15 @@ struct HostsScreen: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Image(systemName: layout == .grid ? "square.grid.2x2" : "list.bullet")
+                Label("View", systemImage: layout == .grid ? "square.grid.2x2" : "list.bullet")
+                    .labelStyle(.iconOnly)
                     .foregroundStyle(NK.Palette.text)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: 32, height: 32)
             .help("Grid or list")
+            .accessibilityIdentifier("hostsView")
             Menu {
                 if app.vault.allTags.isEmpty {
                     Text("No tags yet")
@@ -255,26 +257,30 @@ struct HostsScreen: View {
                     Button("Clear Filter") { tagFilter = [] }
                 }
             } label: {
-                Image(systemName: tagFilter.isEmpty ? "tag" : "tag.fill")
+                Label("Filter by Tag", systemImage: tagFilter.isEmpty ? "tag" : "tag.fill")
+                    .labelStyle(.iconOnly)
                     .foregroundStyle(tagFilter.isEmpty ? NK.Palette.text : NK.Palette.accent)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: 32, height: 32)
             .help("Filter by tag")
+            .accessibilityIdentifier("hostsTagFilter")
             Menu {
                 Picker("Sort", selection: $sort) {
                     ForEach(HostSort.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.inline)
             } label: {
-                Image(systemName: "arrow.up.arrow.down")
+                Label("Sort", systemImage: "arrow.up.arrow.down")
+                    .labelStyle(.iconOnly)
                     .foregroundStyle(sort == .nameAscending ? NK.Palette.text : NK.Palette.accent)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: 32, height: 32)
             .help("Sort")
+            .accessibilityIdentifier("hostsSort")
         }
         .frame(height: 36)
     }
@@ -442,7 +448,7 @@ struct HostsScreen: View {
             NKEmptyState(
                 symbol: "magnifyingglass", title: "No matching hosts",
                 message: quickTarget != nil
-                    ? "Press Return to connect to \(search)." : "Try another name, address or tag.")
+                    ? "Press Return to connect to \(quickTarget!.label) without saving it." : "Try another name, address or tag.")
         } else {
             NKEmptyState(
                 symbol: "server.rack", title: groupId == nil ? "Create your first host" : "This group is empty",

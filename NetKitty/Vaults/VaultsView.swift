@@ -10,6 +10,8 @@ struct MainView: View {
     @State private var section: VaultSection = .hosts
     @State private var groupId: String?
     @State private var inspected: Inspected?
+    /// The id a draft host open in the inspector was saved as.
+    @State private var savedDraftId: String?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -34,13 +36,17 @@ struct MainView: View {
             if let inspected, section == .hosts {
                 Divider().overlay(NK.Palette.subtleBorder)
                 inspector(for: inspected)
-                    .id(inspected.id)
+                    // A draft keeps its inspector once it is saved, so what is typed stays.
+                    .id(inspected.id == savedDraftId ? "host:new" : inspected.id)
                     .transition(.move(edge: .trailing))
             }
         }
         .background(NK.Palette.app)
         .animation(.easeOut(duration: NK.T.Motion.panel), value: inspected?.id)
         .onChange(of: section) { _, _ in inspected = nil }
+        .onChange(of: inspected?.id) { _, id in
+            if id != savedDraftId { savedDraftId = nil }
+        }
         .onChange(of: MainWindowRequests.shared.section) { _, requested in
             if let requested {
                 MainWindowRequests.shared.section = nil
@@ -76,7 +82,14 @@ struct MainView: View {
     private func inspector(for item: Inspected) -> some View {
         switch item {
         case .host(let record, let username, let connect):
-            HostInspector(record: record, username: username, connectWhenSaved: connect) {
+            HostInspector(
+                record: record, username: username, connectWhenSaved: connect,
+                onSaved: { saved in
+                    // The saved host's card takes the place of the draft's.
+                    savedDraftId = "host:" + saved.itemId
+                    inspected = .host(saved, connectWhenSaved: connect)
+                }
+            ) {
                 inspected = nil
             }
         case .group(let record):

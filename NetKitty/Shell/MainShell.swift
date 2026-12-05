@@ -46,6 +46,7 @@ struct MainShell: View {
                         }
                         .buttonStyle(ChromeIconButtonStyle(isActive: sessions.sidePanel != nil))
                         .help("Side Panel (⌘.)")
+                        .accessibilityLabel("Side Panel")
                         .accessibilityIdentifier("toggleSidePanel")
                     }
                 }

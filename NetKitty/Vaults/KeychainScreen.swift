@@ -67,8 +67,10 @@ struct KeychainScreen: View {
                         HStack {
                             Button("Generate Key") { inspected = .newKey(importing: false) }
                                 .buttonStyle(NKPrimaryButtonStyle())
+                                .accessibilityIdentifier("emptyGenerateKey")
                             Button("Import Key") { inspected = .newKey(importing: true) }
                                 .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                                .accessibilityIdentifier("emptyImportKey")
                         }
                     }
                 } else {

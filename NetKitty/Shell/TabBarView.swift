@@ -68,9 +68,13 @@ struct TabBarView: View {
             }
             .buttonStyle(ChromeIconButtonStyle())
             .help("New Tab (⌘T)")
+            .accessibilityLabel("New Tab")
             .accessibilityIdentifier("newTab")
             Spacer(minLength: 0)
         }
+        // Inside the toolbar every element would take the first tab's name otherwise.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tabs")
         .alert(
             "Rename Tab",
             isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
@@ -158,6 +162,9 @@ private struct PinnedTab<Accessory: View>: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        // Each tab says its own name; inside the toolbar they all read "Vaults" otherwise.
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -254,8 +261,14 @@ private struct SessionTabButton: View {
         .contentShape(RoundedRectangle(cornerRadius: NK.radius.md))
         .onTapGesture { sessions.strip.select(.session(tab.id)) }
         .onHover { hovering = $0 }
-        .accessibilityElement(children: .combine)
+        // One element that selects the tab when pressed; closing is a named action. Merging
+        // the children made a press reach the close button and close the tab.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tab.title)
+        .accessibilityValue(tab.broadcast ? "\(state.help), broadcast is on" : state.help)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { sessions.strip.select(.session(tab.id)) }
+        .accessibilityAction(named: "Close Tab") { sessions.close(tab.id) }
         .accessibilityIdentifier("sessionTab")
     }
 }
