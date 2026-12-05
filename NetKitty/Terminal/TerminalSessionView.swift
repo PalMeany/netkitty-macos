@@ -95,18 +95,27 @@ struct SessionEndedBar: View {
     let text: String
     let onReconnect: () -> Void
 
+    @Environment(\.chrome) private var chrome
+
+    /// In the terminal's own colours, as the rest of a terminal tab's chrome.
     var body: some View {
-        HStack {
+        HStack(spacing: NK.space.sm) {
+            Image(systemName: "bolt.horizontal.circle")
+                .foregroundStyle(chrome.secondaryText)
             Text(verbatim: text)
+                .font(NK.Fonts.body)
+                .foregroundStyle(chrome.text)
                 .lineLimit(3)
                 .accessibilityIdentifier("sessionStatus")
             Spacer()
             Button("Reconnect", action: onReconnect)
+                .buttonStyle(ChromeChipButtonStyle(prominent: true))
                 .keyboardShortcut("r")
                 .accessibilityIdentifier("reconnect")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.horizontal, NK.space.md)
+        .padding(.vertical, NK.space.sm)
+        .background(chrome.surface)
+        .overlay(alignment: .top) { Rectangle().fill(chrome.selected).frame(height: 1) }
     }
 }

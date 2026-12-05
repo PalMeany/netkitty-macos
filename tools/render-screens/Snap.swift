@@ -90,23 +90,6 @@ struct Snap {
                         .environment(\.colorScheme, dark ? .dark : .light),
                     "\(name)-\(suffix)", CGSize(width: 980, height: 640), dark)
             }
-            // The connection screen, half way and failed.
-            let web = app.vault.hosts.first { $0.label == "web-1" }!
-            let start = Date(timeIntervalSince1970: 1_780_000_000)
-            var log = ConnectionLog()
-            log.begin(target: ConnectionPool.target(web), now: start)
-            log.newHostKey(fingerprint: "SHA256:q3Xc2pVu9k1Lr7mN0bT4yH6sDfG8aZeW5", now: start + 1)
-            log.hostKeyAnswered(trusted: true, now: start + 4)
-            log.authPrompt(asking: "a password", now: start + 4)
-            render(window(app, sessions, dark: dark) {
-                ConnectionProgressView(hostId: web.itemId, title: "web-1", log: log, failure: nil)
-            }, "06-connecting-\(suffix)", size, dark)
-            log.fail("Permission denied (publickey, password).", now: start + 9)
-            render(window(app, sessions, dark: dark) {
-                ConnectionProgressView(
-                    hostId: web.itemId, title: "web-1", log: log,
-                    failure: "Permission denied (publickey, password).")
-            }, "07-connection-failed-\(suffix)", size, dark)
         }
 
         // Terminal tabs: the chrome takes the theme's colors.
@@ -158,6 +141,46 @@ struct Snap {
                     .background(chrome.terminal)
                 }, "08-panel-\(page.rawValue)", CGSize(width: 1200, height: 760), theme.isDark)
         }
+        // The connection screen in web-1's tab: half way, asking about the host key, and failed.
+        sessions.sidePanel = nil
+        if let tab = sessions.orderedTabs.first(where: { $0.title == "web-1" }) {
+            sessions.strip.select(.session(tab.id))
+        }
+        let web = app.vault.hosts.first { $0.label == "web-1" }!
+        let start = Date(timeIntervalSince1970: 1_780_000_000)
+        let fingerprint = "SHA256:q3Xc2pVu9k1Lr7mN0bT4yH6sDfG8aZeW5"
+        for dark in [true, false] {
+            let suffix = dark ? "dark" : "light"
+            app.terminalSettings.themeId = dark ? "netkitty-dark" : "netkitty-light"
+            let theme = TerminalTheme.named(app.terminalSettings.themeId)!
+            let chrome = Chrome(ChromePalette.derive(from: theme))
+            var log = ConnectionLog()
+            log.begin(target: ConnectionPool.target(web), now: start)
+            log.newHostKey(fingerprint: fingerprint, now: start + 1)
+            render(window(app, sessions, dark: dark, chrome: chrome) {
+                ZStack {
+                    ConnectionProgressView(hostId: web.itemId, title: "web-1", log: log, failure: nil)
+                    Color.black.opacity(0.35)
+                    NewHostKeySheet(
+                        key: PresentedHostKey(
+                            host: web.address, port: web.port, algorithm: "ssh-ed25519", publicKey: "",
+                            fingerprintSha256: fingerprint)
+                    ) { _ in }
+                }
+            }, "06b-host-key-\(suffix)", size, dark)
+            log.hostKeyAnswered(trusted: true, now: start + 4)
+            log.authPrompt(asking: "a password", now: start + 4)
+            render(window(app, sessions, dark: dark, chrome: chrome) {
+                ConnectionProgressView(hostId: web.itemId, title: "web-1", log: log, failure: nil)
+            }, "06-connecting-\(suffix)", size, dark)
+            log.fail("Permission denied (publickey, password).", now: start + 9)
+            render(window(app, sessions, dark: dark, chrome: chrome) {
+                ConnectionProgressView(
+                    hostId: web.itemId, title: "web-1", log: log,
+                    failure: "Permission denied (publickey, password).")
+            }, "07-connection-failed-\(suffix)", size, dark)
+        }
+
         // The SFTP tab: the local pane (on a scratch folder, not the real home) and the
         // remote pane connecting.
         let scratch = data.appendingPathComponent("Local/projects", isDirectory: true)

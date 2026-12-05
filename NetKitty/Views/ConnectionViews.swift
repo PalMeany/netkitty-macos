@@ -12,16 +12,17 @@ struct ServerTextBox: View {
         if !cleanName.isEmpty || !cleanInstructions.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Label("From the server, not from NetKitty", systemImage: "server.rack")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(NK.Fonts.caption.weight(.semibold))
+                    .foregroundStyle(NK.Palette.secondaryText)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         if !cleanName.isEmpty {
-                            Text(verbatim: cleanName).font(.headline)
+                            Text(verbatim: cleanName).font(NK.Fonts.bodyMedium).foregroundStyle(NK.Palette.text)
                         }
                         if !cleanInstructions.isEmpty {
                             Text(verbatim: cleanInstructions)
-                                .font(.system(.body, design: .monospaced))
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(NK.Palette.text)
                         }
                     }
                     .textSelection(.enabled)
@@ -31,15 +32,17 @@ struct ServerTextBox: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             .padding(10)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            .background(NK.Palette.app, in: RoundedRectangle(cornerRadius: NK.radius.md))
             .overlay(
-                RoundedRectangle(cornerRadius: 8).strokeBorder(.separator)
+                RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border)
             )
             .accessibilityIdentifier("serverText")
         }
     }
 }
 
+/// The server asks for a password or answers. Shown as a card over the tab that connects,
+/// not as a window sheet, as Termius does.
 struct AuthPromptSheet: View {
     let request: AuthPromptRequest
     let onAnswer: (AuthPromptResponse) -> Void
@@ -58,52 +61,52 @@ struct AuthPromptSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Sign in").font(.title2.weight(.semibold))
-                Text(verbatim: target).foregroundStyle(.secondary)
-            }
+        PromptCard(symbol: "lock.fill", title: "Sign in", subtitle: target) {
             ServerTextBox(name: request.name, instructions: request.instructions)
             if request.kind == .keyboardInteractive, !request.fields.isEmpty {
                 Label("The questions below come from the server", systemImage: "server.rack")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(NK.Fonts.caption.weight(.semibold))
+                    .foregroundStyle(NK.Palette.secondaryText)
             }
             ForEach(Array(request.fields.enumerated()), id: \.offset) { index, field in
                 VStack(alignment: .leading, spacing: 4) {
                     let label = UntrustedText.singleLine(field.text, limit: 200)
                     Text(verbatim: label.isEmpty ? defaultLabel : label)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    if field.echo {
-                        TextField("", text: $answers[index])
-                            .autocorrectionDisabled()
-                            .focused($focused, equals: index)
-                            .accessibilityIdentifier("authField\(index)")
-                    } else {
-                        SecureField("", text: $answers[index])
-                            .focused($focused, equals: index)
-                            .accessibilityIdentifier("authField\(index)")
+                        .font(NK.Fonts.caption)
+                        .foregroundStyle(NK.Palette.secondaryText)
+                    Group {
+                        if field.echo {
+                            TextField("", text: $answers[index])
+                                .autocorrectionDisabled()
+                        } else {
+                            SecureField("", text: $answers[index])
+                        }
                     }
+                    .textFieldStyle(.plain)
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.text)
+                    .focused($focused, equals: index)
+                    .padding(.horizontal, 10)
+                    .frame(height: NK.size.field)
+                    .background(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
+                    .accessibilityIdentifier("authField\(index)")
                 }
             }
             if request.fields.isEmpty {
                 Text("The server has nothing to ask. Continue when you’ve read this.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.secondaryText)
             }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { finish(.cancelled) }
-                    .keyboardShortcut(.cancelAction)
-                Button("Continue") { finish(.answers(values: answers)) }
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("authContinue")
-            }
+        } buttons: {
+            Button("Cancel", role: .cancel) { finish(.cancelled) }
+                .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                .keyboardShortcut(.cancelAction)
+            Spacer()
+            Button("Continue") { finish(.answers(values: answers)) }
+                .buttonStyle(NKPrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("authContinue")
         }
-        .padding(22)
-        .frame(width: 440)
-        .interactiveDismissDisabled()
         .onAppear { focused = 0 }
     }
 
@@ -117,34 +120,64 @@ struct AuthPromptSheet: View {
     }
 }
 
+/// A host seen for the first time: its fingerprint, to trust or not.
 struct NewHostKeySheet: View {
     let key: PresentedHostKey
     let onAnswer: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("First connection to this host")
-                .font(.title2.weight(.semibold))
-            Text(verbatim: "\(key.host), port \(key.port)")
-                .foregroundStyle(.secondary)
+        PromptCard(
+            symbol: "key.fill", title: "First connection to this host",
+            subtitle: "\(key.host), port \(key.port)"
+        ) {
             Text(
                 "NetKitty has not seen this host before, so it can’t tell whether this is the "
                     + "real server. Compare the fingerprint with one you got from a trusted source."
             )
+            .font(NK.Fonts.body)
+            .foregroundStyle(NK.Palette.text)
             .fixedSize(horizontal: false, vertical: true)
             FingerprintBox(title: key.algorithm, fingerprint: key.fingerprintSha256)
-            HStack {
-                Spacer()
-                Button("Don’t Connect", role: .cancel) { onAnswer(false) }
-                    .keyboardShortcut(.cancelAction)
-                Button("Trust and Connect") { onAnswer(true) }
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("trustHostKey")
-            }
+        } buttons: {
+            Button("Don’t Connect", role: .cancel) { onAnswer(false) }
+                .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                .keyboardShortcut(.cancelAction)
+            Spacer()
+            Button("Trust and Connect") { onAnswer(true) }
+                .buttonStyle(NKPrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("trustHostKey")
         }
-        .padding(22)
-        .frame(width: 480)
-        .interactiveDismissDisabled()
+    }
+}
+
+/// The card the connection's questions are asked in: a badge, a title, what is asked, and
+/// the answers at the bottom.
+struct PromptCard<Content: View, Buttons: View>: View {
+    let symbol: String
+    let title: String
+    let subtitle: String
+    @ViewBuilder var content: Content
+    @ViewBuilder var buttons: Buttons
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: NK.space.md) {
+            HStack(spacing: NK.space.md) {
+                SymbolBadge(symbol: symbol, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title).font(NK.Fonts.title).foregroundStyle(NK.Palette.text)
+                    Text(verbatim: subtitle).font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
+                }
+            }
+            content
+            HStack(spacing: NK.space.sm) { buttons }
+                .padding(.top, NK.space.xs)
+        }
+        .padding(NK.space.xl)
+        .frame(width: 460)
+        .background(RoundedRectangle(cornerRadius: NK.radius.xl).fill(NK.Palette.overlay))
+        .overlay(RoundedRectangle(cornerRadius: NK.radius.xl).strokeBorder(NK.Palette.subtleBorder))
+        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
     }
 }
 
@@ -154,15 +187,17 @@ struct FingerprintBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: title).font(.callout).foregroundStyle(.secondary)
+            Text(verbatim: title).font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
             Text(verbatim: fingerprint)
-                .font(.system(.body, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(NK.Palette.text)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .background(NK.Palette.surface, in: RoundedRectangle(cornerRadius: NK.radius.md))
+        .overlay(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.subtleBorder))
     }
 }
 
@@ -177,19 +212,29 @@ struct ChangedHostKeyView: View {
     let onReplace: () -> Void
     let onClose: () -> Void
     @State private var confirming = false
+    @Environment(\.chrome) private var chrome
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Label("The host key has changed", systemImage: "exclamationmark.shield.fill")
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(.red)
-                Text(verbatim: "\(host), port \(port)").foregroundStyle(.secondary)
+        NKScrollView {
+            VStack(alignment: .leading, spacing: NK.space.md) {
+                HStack(spacing: NK.space.md) {
+                    SymbolBadge(symbol: "exclamationmark.shield.fill", color: NK.Palette.danger, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("The host key has changed")
+                            .font(NK.Fonts.title)
+                            .foregroundStyle(NK.Palette.danger)
+                        Text(verbatim: "\(host), port \(port)")
+                            .font(NK.Fonts.caption)
+                            .foregroundStyle(NK.Palette.secondaryText)
+                    }
+                }
                 Text(
                     "The server presented a different key from the one you trusted. This can "
                         + "mean someone is intercepting the connection. It can also mean the "
                         + "server was reinstalled. NetKitty has not connected."
                 )
+                .font(NK.Fonts.body)
+                .foregroundStyle(NK.Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 ForEach(trusted, id: \.self) { fingerprint in
                     FingerprintBox(title: "Trusted key", fingerprint: fingerprint)
@@ -199,22 +244,24 @@ struct ChangedHostKeyView: View {
                     fingerprint: presented.fingerprintSha256
                 )
                 Text("Only replace the key if the server’s administrator confirms this one.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.secondaryText)
                 FormError(message: error)
-                HStack {
+                HStack(spacing: NK.space.sm) {
                     Button("Replace Trusted Key…", role: .destructive) { confirming = true }
+                        .buttonStyle(NKChipButtonStyle(tint: NK.Palette.danger))
                         .accessibilityIdentifier("replaceHostKey")
                     Spacer()
                     Button("Close", action: onClose)
+                        .buttonStyle(NKPrimaryButtonStyle())
                         .keyboardShortcut(.defaultAction)
                 }
             }
-            .padding(24)
+            .padding(NK.space.xxl)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(chrome.terminal)
         .accessibilityIdentifier("hostKeyChanged")
         .confirmationDialog(
             "Replace the trusted key?", isPresented: $confirming, titleVisibility: .visible
@@ -233,6 +280,8 @@ extension View {
     }
 }
 
+/// The questions sit on the tab or pane that connects, over a dimmed copy of it: the rest
+/// of the window stays usable, and nothing under the card takes clicks until it is answered.
 private struct ConnectionPromptsModifier: ViewModifier {
     let connection: ManagedConnection?
     let holder: UUID?
@@ -243,20 +292,25 @@ private struct ConnectionPromptsModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.sheet(
-            item: Binding(
-                get: { active },
-                set: { value in
-                    // A sheet only goes away by being answered.
-                    _ = value
+        content.overlay {
+            if let prompt = active {
+                ZStack {
+                    SwiftUI.Color.black.opacity(0.35)
+                        .contentShape(Rectangle())
+                        .onTapGesture {}
+                    Group {
+                        switch prompt {
+                        case .newHostKey(let key):
+                            NewHostKeySheet(key: key) { connection?.answerHostKey(trust: $0) }
+                        case .auth(let request):
+                            AuthPromptSheet(request: request) { connection?.answerAuth($0) }
+                        }
+                    }
+                    .id(prompt.id)
+                    .padding(NK.space.xl)
                 }
-            )
-        ) { prompt in
-            switch prompt {
-            case .newHostKey(let key):
-                NewHostKeySheet(key: key) { connection?.answerHostKey(trust: $0) }
-            case .auth(let request):
-                AuthPromptSheet(request: request) { connection?.answerAuth($0) }
+                .transition(.opacity)
+                .accessibilityAddTraits(.isModal)
             }
         }
     }

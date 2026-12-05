@@ -183,8 +183,23 @@ private struct LogList: View {
     }()
 
     var body: some View {
+        // The whole attempt scrolls inside the card, newest at the bottom, as in Termius.
+        ScrollViewReader { proxy in
+            NKScrollView { rows }
+                .frame(maxWidth: 520)
+                .frame(height: min(220, CGFloat(entries.count) * 24 + NK.space.md * 2))
+                .onAppear { proxy.scrollTo(entries.last?.id, anchor: .bottom) }
+                .onChange(of: entries.last?.id) { _, id in proxy.scrollTo(id, anchor: .bottom) }
+        }
+        .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: NK.radius.lg).strokeBorder(NK.Palette.subtleBorder))
+        .clipShape(RoundedRectangle(cornerRadius: NK.radius.lg))
+        .accessibilityIdentifier("connectionLog")
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(entries.suffix(8)) { entry in
+            ForEach(entries) { entry in
                 HStack(alignment: .firstTextBaseline, spacing: NK.space.sm) {
                     Image(systemName: symbol(entry.kind))
                         .font(.system(size: entry.kind == .info ? 6 : 11, weight: .semibold))
@@ -202,10 +217,7 @@ private struct LogList: View {
         }
         .textSelection(.enabled)
         .padding(NK.space.md)
-        .frame(maxWidth: 520, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: NK.radius.lg).strokeBorder(NK.Palette.subtleBorder))
-        .accessibilityIdentifier("connectionLog")
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func symbol(_ kind: ConnectionLog.Kind) -> String {
