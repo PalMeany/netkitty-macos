@@ -63,6 +63,13 @@ struct SftpBrowserView: View {
             ZStack {
             VStack(spacing: 0) {
                 table
+                    .overlay {
+                        if isReady, case .noMatches(let hidden) = FileListing.filterResult(
+                            model.entries, filter: filter, showsHidden: showsHidden, name: \.name)
+                        {
+                            FileFilterEmptyState(filter: filter, hidden: hidden) { filter = "" }
+                        }
+                    }
                 if !model.transfers.isEmpty {
                     Divider().overlay(NK.Palette.subtleBorder)
                     TransfersPanel(model: model)
@@ -112,6 +119,8 @@ struct SftpBrowserView: View {
             }
         }
         .connectionPrompts(model.connection, holder: model.id)
+        // A filter is for the folder it was typed in.
+        .onChange(of: model.path) { _, _ in filter = "" }
         .onChange(of: uploadRequest) { _, urls in
             guard !urls.isEmpty else { return }
             uploadRequest = []

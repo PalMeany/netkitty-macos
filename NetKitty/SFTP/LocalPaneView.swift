@@ -12,9 +12,16 @@ struct LocalPaneView: View {
     @State private var newFolder = false
     @State private var trashing: [LocalEntry] = []
     @State private var pendingCopy: [URL] = []
-    @State private var filter = ""
+    @State private var filter: String
     @State private var order = [KeyPathComparator(\LocalEntry.name)]
     @State private var renaming: LocalEntry?
+
+    /// `filter` starts the pane filtered, for the offscreen renders.
+    init(model: LocalBrowserModel, onUpload: (([URL]) -> Void)? = nil, filter: String = "") {
+        self.model = model
+        self.onUpload = onUpload
+        _filter = State(initialValue: filter)
+    }
 
     private static let sortColumns: [PartialKeyPath<LocalEntry>: FileListing.Column] = [
         \LocalEntry.name: .name, \LocalEntry.sortDate: .modified, \LocalEntry.sortSize: .size,
@@ -34,8 +41,17 @@ struct LocalPaneView: View {
             pathBar
             Divider().overlay(NK.Palette.subtleBorder)
             table
+                .overlay {
+                    if case .noMatches(let hidden) = FileListing.filterResult(
+                        model.entries, filter: filter, showsHidden: true, name: \.name)
+                    {
+                        FileFilterEmptyState(filter: filter, hidden: hidden) { filter = "" }
+                    }
+                }
         }
         .background(NK.Palette.app)
+        // A filter is for the folder it was typed in.
+        .onChange(of: model.folder) { _, _ in filter = "" }
         .alert(
             "Something went wrong",
             isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })

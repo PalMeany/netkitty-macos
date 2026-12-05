@@ -18,6 +18,18 @@ enum FileListing {
         let isDirectory: Bool
         let modified: Date?
         let size: Int64?
+        /// A symbolic link, which the Kind column calls an alias.
+        var isLink = false
+
+        init(name: String, isDirectory: Bool, modified: Date?, size: Int64?, isLink: Bool = false) {
+            self.name = name
+            self.isDirectory = isDirectory
+            self.modified = modified
+            self.size = size
+            self.isLink = isLink
+        }
+
+        var kind: String { FileListing.kind(name: name, isDirectory: isDirectory, isLink: isLink) }
     }
 
     /// "folder", "alias", the extension in lower case, or "file", as the Kind column says.
@@ -29,9 +41,12 @@ enum FileListing {
     }
 
     /// Folders stay above files whichever way a column sorts, as in Finder and Termius.
+    /// Kind puts aliases next, then plain files, then files by extension. Rows that tie
+    /// on the column go by name, A to Z either way, so the order never shuffles.
     static func sorted<T>(_ items: [T], by sort: Sort, row: (T) -> Row) -> [T] {
-        items.sorted { a, b in
-            let ra = row(a), rb = row(b)
+        let rows = items.map(row)
+        let order = rows.indices.sorted { i, j in
+            let ra = rows[i], rb = rows[j]
             if ra.isDirectory != rb.isDirectory { return ra.isDirectory }
             let order: ComparisonResult
             switch sort.column {
@@ -42,14 +57,27 @@ enum FileListing {
             case .size:
                 order = compare(ra.size ?? -1, rb.size ?? -1)
             case .kind:
-                let ka = kind(name: ra.name, isDirectory: ra.isDirectory)
-                let kb = kind(name: rb.name, isDirectory: rb.isDirectory)
-                order = ka == kb ? ra.name.localizedStandardCompare(rb.name) : ka.localizedStandardCompare(kb)
+                order = compareKinds(ra, rb)
             }
-            // Ties fall back to the name, so the order never shuffles.
-            let settled = order == .orderedSame ? ra.name.localizedStandardCompare(rb.name) : order
-            return sort.ascending ? settled == .orderedAscending : settled == .orderedDescending
+            if order != .orderedSame {
+                return sort.ascending ? order == .orderedAscending : order == .orderedDescending
+            }
+            let byName = ra.name.localizedStandardCompare(rb.name)
+            return byName == .orderedSame ? ra.name < rb.name : byName == .orderedAscending
         }
+        return order.map { items[$0] }
+    }
+
+    /// Folders, aliases, plain files, then extensions A to Z.
+    private static func compareKinds(_ a: Row, _ b: Row) -> ComparisonResult {
+        func rank(_ row: Row) -> Int {
+            if row.isDirectory { return 0 }
+            if row.isLink { return 1 }
+            return row.kind == "file" ? 2 : 3
+        }
+        let ra = rank(a), rb = rank(b)
+        if ra != rb { return compare(ra, rb) }
+        return a.kind.localizedStandardCompare(b.kind)
     }
 
     /// The Filter field: names holding the text, case aside. Dotfiles go unless shown.
@@ -59,6 +87,32 @@ enum FileListing {
             let n = name(item)
             if !showsHidden, n.hasPrefix(".") { return false }
             return needle.isEmpty || n.lowercased().contains(needle)
+        }
+    }
+
+    /// Why a pane with a filter shows nothing, for its empty state.
+    enum FilterResult: Equatable {
+        /// Something to show, or no filter typed.
+        case showing
+        /// Nothing matches. `hidden` counts matches among the hidden files left out.
+        case noMatches(hidden: Int)
+    }
+
+    static func filterResult<T>(
+        _ items: [T], filter: String, showsHidden: Bool, name: (T) -> String
+    ) -> FilterResult {
+        guard !filter.trimmingCharacters(in: .whitespaces).isEmpty else { return .showing }
+        guard visible(items, filter: filter, showsHidden: showsHidden, name: name).isEmpty else { return .showing }
+        let hidden = showsHidden ? 0 : visible(items, filter: filter, showsHidden: true, name: name).count
+        return .noMatches(hidden: hidden)
+    }
+
+    /// What the empty pane says under "No files match".
+    static func noMatchesMessage(hidden: Int) -> String {
+        switch hidden {
+        case 0: "Nothing in this folder has that in its name."
+        case 1: "One hidden file matches. Show hidden files to see it."
+        default: "\(hidden) hidden files match. Show hidden files to see them."
         }
     }
 

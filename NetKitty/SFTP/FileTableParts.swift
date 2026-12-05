@@ -14,7 +14,7 @@ extension RemoteEntry {
         FileListing.Row(
             name: name, isDirectory: kind == .directory,
             modified: modifiedSecs.map { Date(timeIntervalSince1970: TimeInterval($0)) },
-            size: size.map { Int64(clamping: $0) })
+            size: size.map { Int64(clamping: $0) }, isLink: kind == .symlink)
     }
     var sortName: String { name }
     var sortDate: Date { row.modified ?? .distantPast }
@@ -109,10 +109,14 @@ struct FilePaneHeader<Badge: View, Actions: View>: View {
             } else if filtering || !filter.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass").foregroundStyle(NK.Palette.secondaryText)
-                    TextField("Filter", text: $filter)
+                    TextField("Filter by name", text: $filter)
                         .textFieldStyle(.plain)
                         .focused($focused)
+                        // The field only exists once Filter is clicked, so the cursor is
+                        // put in it once it is on screen rather than in the same click.
+                        .onAppear { if filtering { focused = true } }
                         .onExitCommand { filter = ""; filtering = false }
+                        .accessibilityIdentifier("filterField")
                     Button {
                         filter = ""
                         filtering = false
@@ -121,6 +125,7 @@ struct FilePaneHeader<Badge: View, Actions: View>: View {
                     }
                     .buttonStyle(.plain)
                     .help("Clear Filter")
+                    .accessibilityIdentifier("clearFilter")
                 }
                 .font(NK.Fonts.body)
                 .padding(.horizontal, 8)
@@ -129,7 +134,6 @@ struct FilePaneHeader<Badge: View, Actions: View>: View {
             } else {
                 Button {
                     filtering = true
-                    focused = true
                 } label: {
                     Label("Filter", systemImage: "magnifyingglass")
                 }
@@ -180,3 +184,23 @@ struct CrumbButtonStyle: ButtonStyle {
     }
 }
 
+
+/// What a pane shows when its filter matches nothing: the text, a hint about hidden files
+/// that match, and Clear Filter.
+struct FileFilterEmptyState: View {
+    let filter: String
+    let hidden: Int
+    let onClear: () -> Void
+
+    var body: some View {
+        NKEmptyState(
+            symbol: "magnifyingglass", title: "No files match “\(UntrustedText.singleLine(filter, limit: 40))”",
+            message: FileListing.noMatchesMessage(hidden: hidden)
+        ) {
+            Button("Clear Filter", action: onClear)
+                .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                .accessibilityIdentifier("emptyClearFilter")
+        }
+        .padding(.top, 40)
+    }
+}

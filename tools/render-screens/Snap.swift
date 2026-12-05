@@ -345,6 +345,16 @@ struct Snap {
         for dark in [true, false] {
             render(window(app, sessions, dark: dark) { SftpTabView() }, "10-sftp-\(dark ? "dark" : "light")", size, dark)
         }
+        // The local pane filtered to nothing. The table itself is an ImageRenderer placeholder.
+        for name in ["deploy.sh", "notes.md", "Makefile", ".env", "backup.tar.gz", "README"] {
+            try Data("x".utf8).write(to: scratch.appendingPathComponent(name))
+        }
+        try FileManager.default.createDirectory(
+            at: scratch.appendingPathComponent("src", isDirectory: true), withIntermediateDirectories: true)
+        sessions.local.navigate(to: scratch)
+        render(window(app, sessions, dark: true) {
+            LocalPaneView(model: sessions.local, filter: "invoice")
+        }, "10c-sftp-local-no-match", CGSize(width: 700, height: 500), true)
         sessions.strip.select(.session(sessions.orderedTabs.last!.id))
 
         // A split tab, broadcasting. The panes are still connecting to TEST-NET hosts.
