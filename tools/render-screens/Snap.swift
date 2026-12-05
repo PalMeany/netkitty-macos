@@ -83,10 +83,13 @@ struct Snap {
                     KnownHostsView()
                 }
             }, "14-known-hosts-\(suffix)", size, dark)
-            render(
-                SettingsView().environment(app).environment(sessions)
-                    .environment(\.colorScheme, dark ? .dark : .light),
-                "15-settings-\(suffix)", CGSize(width: 820, height: 580), dark)
+            for (page, name) in [(SettingsPage.terminal, "15-settings"), (.shortcuts, "15b-settings-shortcuts"),
+                                 (.account, "15c-settings-account")] {
+                render(
+                    SettingsView(page: page).environment(app).environment(sessions)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                    "\(name)-\(suffix)", CGSize(width: 980, height: 640), dark)
+            }
             // The connection screen, half way and failed.
             let web = app.vault.hosts.first { $0.label == "web-1" }!
             let start = Date(timeIntervalSince1970: 1_780_000_000)

@@ -29,7 +29,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// cards of rows on the right.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
-    @State private var page: SettingsPage = .terminal
+    @State private var page: SettingsPage
+
+    init(page: SettingsPage = .terminal) {
+        _page = State(initialValue: page)
+    }
 
     var body: some View {
         @Bindable var appearance = app.appearance
@@ -81,7 +85,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(NK.Palette.app)
         }
-        .frame(width: 820, height: 580)
+        .frame(width: 980, height: 640)
     }
 }
 
@@ -101,13 +105,20 @@ private struct SettingsCards<Content: View>: View {
 
 /// A card of settings rows with a title.
 struct SettingsCard<Content: View>: View {
-    let title: String
+    var title: String? = nil
+    var footer: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: NK.space.md) {
-            Text(verbatim: title).font(NK.Fonts.title).foregroundStyle(NK.Palette.text)
+            if let title {
+                Text(verbatim: title).font(NK.Fonts.title).foregroundStyle(NK.Palette.text)
+            }
             content
+            if let footer {
+                Text(verbatim: footer).font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(NK.space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -226,15 +237,22 @@ private struct TerminalSettingsView: View {
             }
         }
         SettingsCard(title: "Theme") {
-            Picker("Theme", selection: $settings.themeId) {
-                Text("Match System").tag(TerminalTheme.systemId)
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: NK.space.sm), GridItem(.flexible(), spacing: NK.space.sm)],
+                spacing: NK.space.sm
+            ) {
+                ThemeCard(
+                    name: "Match System",
+                    theme: settings.theme(darkAppearance: scheme == .dark),
+                    selected: settings.themeId == TerminalTheme.systemId
+                ) { settings.themeId = TerminalTheme.systemId }
                 ForEach(TerminalTheme.catalog) { theme in
-                    Text(verbatim: theme.name).tag(theme.id)
+                    ThemeCard(name: theme.name, theme: theme, selected: settings.themeId == theme.id) {
+                        settings.themeId = theme.id
+                    }
                 }
             }
-            .labelsHidden()
             HStack(spacing: NK.space.sm) {
-                ThemeSwatch(theme: settings.theme(darkAppearance: scheme == .dark))
                 Text("The tab bar and side panel take this theme’s colors in a terminal tab. Change it live from a terminal’s side panel (⌘.).")
                     .font(NK.Fonts.caption)
                     .foregroundStyle(NK.Palette.secondaryText)
@@ -244,6 +262,67 @@ private struct TerminalSettingsView: View {
 }
 
 /// The keys that matter, in one place, as Termius lists them.
+/// A terminal theme as a card: its colours, its name and a mark when it is in use.
+private struct ThemeCard: View {
+    let name: String
+    let theme: TerminalTheme
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: NK.space.md) {
+                ThemeSwatch(theme: theme)
+                Text(verbatim: name)
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.text)
+                    .lineLimit(1)
+                Spacer(minLength: NK.space.sm)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(NK.Palette.accent)
+                }
+            }
+            .padding(NK.space.sm)
+            .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
+            .overlay(
+                RoundedRectangle(cornerRadius: NK.radius.lg)
+                    .strokeBorder(selected ? NK.Palette.accent : NK.Palette.subtleBorder, lineWidth: selected ? 2 : 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A shortcut as separate keys, as Termius draws them: ⇧⌘] is three caps, and "⇧⌘] / ⇧⌘["
+/// keeps the slash between two groups of caps.
+private struct ShortcutKeys: View {
+    let text: String
+
+    private var parts: [String] {
+        text.components(separatedBy: " ").filter { !$0.isEmpty }
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                if part == "/" || part == "…" {
+                    Text(verbatim: part).font(NK.Fonts.caption).foregroundStyle(NK.Palette.tertiaryText)
+                        .padding(.horizontal, 2)
+                } else {
+                    ForEach(Array(part.map(String.init).enumerated()), id: \.offset) { _, key in
+                        NKKeycap(text: key).frame(minWidth: 20)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+}
+
 private struct ShortcutsSettings: View {
     private let groups: [(String, [(String, String)])] = [
         ("Tabs", [
@@ -264,8 +343,20 @@ private struct ShortcutsSettings: View {
     var body: some View {
         ForEach(groups, id: \.0) { group in
             SettingsCard(title: group.0) {
+                HStack {
+                    Text("Shortcut").frame(width: 200, alignment: .leading)
+                    Text("Action")
+                    Spacer()
+                }
+                .font(NK.Fonts.micro)
+                .foregroundStyle(NK.Palette.tertiaryText)
                 ForEach(group.1, id: \.0) { item in
-                    SettingsRow(title: item.0) { NKKeycap(text: item.1) }
+                    HStack {
+                        ShortcutKeys(text: item.1).frame(width: 200, alignment: .leading)
+                        Text(verbatim: item.0).font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
+                        Spacer()
+                    }
+                    .frame(minHeight: 26)
                 }
             }
         }
@@ -289,57 +380,72 @@ private struct AccountSettings: View {
     private var signedIn: Bool { app.status?.signedIn == true }
 
     var body: some View {
-        Form {
+        SettingsCards {
             if signedIn, app.isLocked {
-                Section("Account") {
+                SettingsCard(title: "Account") {
                     Text("Unlock NetKitty to manage your account.")
                         .foregroundStyle(.secondary)
                 }
             } else if signedIn {
                 accountSection
                 devicesSection
-                Section {
-                    Button("Change Password…") {
-                        present(.changePassword(ChangePasswordFlow(app: app)))
+                SettingsCard(title: "Sign-in") {
+                    SettingsRow(title: "Password") {
+                        Button("Change…") { present(.changePassword(ChangePasswordFlow(app: app))) }
+                            .buttonStyle(NKToolbarButtonStyle(prominent: true))
                     }
-                    Button("Sign Out…") { confirmSignOut = true }
-                    Button("Leave Account, Keep Vault…") { confirmDetach = true }
-                    Button("Delete Account…", role: .destructive) { deletingAccount = true }
+                    SettingsRow(title: "This Mac", detail: "The vault stays here and keeps working offline.") {
+                        Button("Sign Out…") { confirmSignOut = true }
+                            .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                    }
+                    SettingsRow(title: "Leave the account", detail: "Keep the vault on this Mac without the account.") {
+                        Button("Leave…") { confirmDetach = true }
+                            .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                    }
                 }
-                Section {
-                    Button("Forget Secret Key on This Mac…") { confirmClearKey = true }
-                } footer: {
-                    Text(
-                        "Only for an account that stopped using a secret key on another device. "
-                            + "A key held here is always used when signing in."
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                SettingsCard(
+                    title: "Secret key",
+                    footer: "Only for an account that stopped using a secret key on another device. "
+                        + "A key held here is always used when signing in."
+                ) {
+                    SettingsRow(title: "Forget the secret key on this Mac") {
+                        Button("Forget…") { confirmClearKey = true }
+                            .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                    }
+                }
+                SettingsCard(title: "Danger zone") {
+                    SettingsRow(title: "Delete the account", detail: "Removes it from the server for every device.") {
+                        Button("Delete Account…", role: .destructive) { deletingAccount = true }
+                            .buttonStyle(NKChipButtonStyle(tint: NK.Palette.danger))
+                    }
                 }
             } else {
-                Section("Account") {
+                SettingsCard(title: "Account") {
                     Text("Sign in to sync this vault across your devices. It stays encrypted.")
-                        .foregroundStyle(.secondary)
+                        .font(NK.Fonts.body)
+                        .foregroundStyle(NK.Palette.secondaryText)
                     HStack {
                         Button("Sign In…") { present(.signIn) }
+                            .buttonStyle(NKPrimaryButtonStyle())
                         Button("Create Account…") { present(.register(RegisterFlow(app: app))) }
+                            .buttonStyle(NKToolbarButtonStyle(prominent: true))
                         Button("Recover…") { present(.recover(RecoveryFlow(app: app))) }
+                            .buttonStyle(NKToolbarButtonStyle(prominent: true))
                     }
                     .disabled(app.isLocked)
                 }
                 serverSection
             }
             if app.status?.hasVault == true {
-                Section {
-                    Button("Remove Vault from This Mac…", role: .destructive) {
-                        confirmRemove = true
+                SettingsCard(title: "This Mac") {
+                    SettingsRow(title: "Remove the vault from this Mac", detail: "It stays on your other devices and the server.") {
+                        Button("Remove…", role: .destructive) { confirmRemove = true }
+                            .buttonStyle(NKChipButtonStyle(tint: NK.Palette.danger))
                     }
                 }
             }
             if error != nil { FormError(message: error) }
         }
-        .formStyle(.grouped)
-        .frame(height: 460)
         .task(id: "\(signedIn) \(app.isLocked)") { await load() }
         .onAppear {
             form = ServerForm(
@@ -415,11 +521,11 @@ private struct AccountSettings: View {
     }
 
     private var accountSection: some View {
-        Section("Account") {
-            LabeledContent("Email") { Text(verbatim: app.status?.email ?? "") }
-            LabeledContent("Server") { Text(verbatim: app.status?.serverUrl ?? "") }
+        SettingsCard(title: "Account") {
+            SettingsRow(title: "Email") { Text(verbatim: app.status?.email ?? "").foregroundStyle(NK.Palette.secondaryText) }
+            SettingsRow(title: "Server") { Text(verbatim: app.status?.serverUrl ?? "").foregroundStyle(NK.Palette.secondaryText) }
             if let account {
-                LabeledContent("Stored") {
+                SettingsRow(title: "Stored") {
                     Text(
                         verbatim: ByteCountFormatter.string(
                             fromByteCount: Int64(clamping: account.usageBytes), countStyle: .file
@@ -427,14 +533,14 @@ private struct AccountSettings: View {
                 }
                 if !account.emailVerified {
                     Text("This email address has not been confirmed.")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(NK.Palette.warning)
                 }
             }
         }
     }
 
     private var devicesSection: some View {
-        Section("Devices") {
+        SettingsCard(title: "Devices") {
             ForEach(devices, id: \.id) { device in
                 HStack {
                     VStack(alignment: .leading) {
@@ -455,7 +561,7 @@ private struct AccountSettings: View {
     @ViewBuilder
     private var serverSection: some View {
         if let form {
-            Section("Sync server") {
+            SettingsCard(title: "Sync server") {
                 ServerRow(form: form)
             }
         }
@@ -495,6 +601,7 @@ private struct ServerRow: View {
 
     var body: some View {
         TextField("URL", text: $form.url)
+            .textFieldStyle(.roundedBorder)
             .autocorrectionDisabled()
         Toggle("Allow plain HTTP on a trusted network", isOn: $form.allowInsecure)
         HStack {

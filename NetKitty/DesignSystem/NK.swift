@@ -242,13 +242,15 @@ struct NKSplitButton<MenuContent: View>: View {
 
 /// A small action on a card, such as Start or Stop: accent text on a raised chip.
 struct NKChipButtonStyle: ButtonStyle {
+    /// The label's colour; the accent unless the chip does something destructive.
+    var tint: Color = NK.Palette.accent
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(NK.Fonts.bodyMedium)
-            .foregroundStyle(NK.Palette.accent)
+            .foregroundStyle(tint)
             .padding(.horizontal, 10)
             .frame(minHeight: 28)
             .background(
