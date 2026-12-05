@@ -84,6 +84,24 @@ struct ConnectionLog: Equatable {
         add(.failure, message, now: now)
     }
 
+    /// The log as text, one line per step with its time, for Copy logs. It holds what the
+    /// screen shows and nothing more.
+    func plainText(timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        formatter.timeZone = timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return entries.map { entry in
+            let mark = switch entry.kind {
+            case .info: " "
+            case .waiting: "…"
+            case .success: "✓"
+            case .failure: "✗"
+            }
+            return "\(formatter.string(from: entry.date)) \(mark) \(entry.text)"
+        }.joined(separator: "\n")
+    }
+
     private mutating func advance(to next: Stage) {
         if next > stage { stage = next }
     }

@@ -62,4 +62,13 @@ final class ConnectionLogTests: XCTestCase {
         XCTAssertEqual(log.entries.count, ConnectionLog.limit)
         XCTAssertEqual(log.entries.last?.id, ConnectionLog.limit + 10)
     }
+
+    func testPlainTextHasATimeAndMarkPerLine() {
+        var log = ConnectionLog()
+        log.begin(target: "host:2222", now: now)
+        log.fail("Permission denied", now: now + 61)
+        XCTAssertEqual(
+            log.plainText(timeZone: TimeZone(identifier: "UTC")!),
+            "00:16:40   Starting a new connection to host:2222\n00:17:41 ✗ Permission denied")
+    }
 }

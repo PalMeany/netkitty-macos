@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// What a tab shows until its session is up, and after an attempt fails: the host, a line of
@@ -14,29 +15,39 @@ struct ConnectionProgressView: View {
     @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
     @Environment(\.chrome) private var chrome
-    @State private var showsLog = true
+    /// Set once the user shows or hides the log. Until then it is open only after a failure.
+    @State private var logToggled: Bool?
+    @State private var copied = false
 
     private var host: HostRecord? { app.vault.host(hostId) }
+    private var showsLog: Bool { !log.entries.isEmpty && (logToggled ?? (failure != nil)) }
 
     var body: some View {
-        VStack(spacing: NK.space.xxl) {
+        VStack(alignment: .leading, spacing: NK.space.xl) {
             header
             StepLine(stage: log.stage, failed: failure != nil)
-                .frame(maxWidth: 420)
             if let failure {
-                Text(verbatim: failure)
-                    .font(NK.Fonts.body)
-                    .foregroundStyle(NK.Palette.danger)
-                    .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: 460)
-                    .accessibilityIdentifier("connectionError")
+                VStack(alignment: .center, spacing: NK.space.xs) {
+                    Text("Connection failed")
+                        .font(NK.Fonts.bodyMedium)
+                        .foregroundStyle(NK.Palette.danger)
+                    Text(verbatim: failure)
+                        .font(NK.Fonts.body)
+                        .foregroundStyle(NK.Palette.text)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("connectionError")
             }
-            if showsLog, !log.entries.isEmpty {
+            if showsLog {
                 LogList(entries: log.entries)
             }
             buttons
         }
+        .frame(width: 520)
         .padding(NK.space.xxxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // The terminal's own background in a terminal tab, the app's elsewhere.
@@ -44,26 +55,40 @@ struct ConnectionProgressView: View {
         .accessibilityIdentifier("connectionProgress")
     }
 
+    /// The host at the left, as Termius sets it, and the log's button at the right.
     private var header: some View {
-        VStack(spacing: NK.space.sm) {
-            OSBadge(hostLabel: host?.label ?? title, tags: host?.tags ?? [], size: 56)
-            Text(verbatim: host?.label.isEmpty == false ? host!.label : title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(NK.Palette.text)
-            if let host {
-                Text(verbatim: "SSH \(ConnectionPool.target(host))")
-                    .font(NK.Fonts.caption)
-                    .foregroundStyle(NK.Palette.secondaryText)
+        HStack(spacing: NK.space.md) {
+            OSBadge(hostLabel: host?.label ?? title, tags: host?.tags ?? [], size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: host?.label.isEmpty == false ? host!.label : title)
+                    .font(NK.Fonts.title)
+                    .foregroundStyle(NK.Palette.text)
+                if let host {
+                    Text(verbatim: "SSH \(host.address):\(host.port)")
+                        .font(NK.Fonts.caption)
+                        .foregroundStyle(NK.Palette.secondaryText)
+                }
+            }
+            Spacer(minLength: NK.space.md)
+            if failure != nil, !log.entries.isEmpty {
+                Button(copied ? "Copied" : "Copy logs") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(log.plainText(), forType: .string)
+                    copied = true
+                }
+                .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                .accessibilityIdentifier("copyLogs")
+            } else if !log.entries.isEmpty {
+                Button(showsLog ? "Hide logs" : "Show logs") { logToggled = !showsLog }
+                    .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                    .accessibilityIdentifier("toggleLogs")
             }
         }
     }
 
-    @ViewBuilder
+    /// Close and Edit host at the left, Start over at the right, as in Termius.
     private var buttons: some View {
         HStack(spacing: NK.space.sm) {
-            Button(showsLog ? "Hide logs" : "Show logs") { showsLog.toggle() }
-                .buttonStyle(NKToolbarButtonStyle())
-            Spacer(minLength: NK.space.lg)
             if failure != nil {
                 Button("Close", action: onClose)
                     .buttonStyle(NKToolbarButtonStyle(prominent: true))
@@ -76,18 +101,21 @@ struct ConnectionProgressView: View {
                     .buttonStyle(NKToolbarButtonStyle(prominent: true))
                     .accessibilityIdentifier("editHostFromConnection")
                 }
+                Spacer(minLength: NK.space.lg)
                 Button("Start over", action: onRetry)
                     .buttonStyle(NKPrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("startOver")
             } else {
-                Button("Cancel", action: onCancel)
+                // Closing here stops the attempt; nothing is left half open.
+                Button("Close", action: onCancel)
                     .buttonStyle(NKToolbarButtonStyle(prominent: true))
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("cancelConnect")
+                Spacer()
             }
         }
-        .frame(maxWidth: 520)
+        .padding(.top, NK.space.sm)
     }
 }
 
