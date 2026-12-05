@@ -31,12 +31,18 @@ struct HostsScreen: View {
         @Bindable var requests = MainWindowRequests.shared
         let listing = self.listing
         VStack(spacing: 0) {
-            omnibox
-                .padding(.horizontal, NK.space.xl)
-                .padding(.top, NK.space.md)
-            toolbar
-                .padding(.horizontal, NK.space.xl)
-                .padding(.vertical, NK.space.sm)
+            // Omnibox and toolbar share one band, as in Termius; the grid scrolls below it.
+            VStack(spacing: NK.space.sm) {
+                omnibox
+                toolbar
+            }
+            .padding(.horizontal, NK.space.xl)
+            .padding(.top, NK.space.md)
+            .padding(.bottom, NK.space.sm)
+            .background(NK.Palette.sidebar)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(NK.Palette.subtleBorder).frame(height: 1)
+            }
             NKScrollView {
                 VStack(alignment: .leading, spacing: NK.space.md) {
                     if groupId != nil { breadcrumbs }
@@ -44,11 +50,12 @@ struct HostsScreen: View {
                         GridSectionTitle(title: "Groups")
                         cards(groups: listing.groups)
                     }
-                    if !listing.hosts.isEmpty {
+                    if !listing.hosts.isEmpty || inspected?.isNewHost == true {
                         GridSectionTitle(title: "Hosts")
+                            .padding(.top, listing.groups.isEmpty ? 0 : NK.space.lg)
                         cards(hosts: listing.hosts)
                     }
-                    if listing.groups.isEmpty && listing.hosts.isEmpty {
+                    if listing.groups.isEmpty && listing.hosts.isEmpty && inspected?.isNewHost != true {
                         emptyState.frame(minHeight: 360)
                     }
                     FormError(message: error)
@@ -58,6 +65,11 @@ struct HostsScreen: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { selection = nil }
+            .focusable()
+            .focusEffectDisabled()
+            .onKeyPress(.return) { actOnSelection(.connect) }
+            .onKeyPress(.delete) { actOnSelection(.remove) }
+            .onKeyPress(characters: CharacterSet(charactersIn: "eE")) { _ in actOnSelection(.edit) }
         }
         .background(NK.Palette.app)
         .onChange(of: requests.newHost) { _, requested in
@@ -168,14 +180,20 @@ struct HostsScreen: View {
 
     private var toolbar: some View {
         HStack(spacing: NK.space.sm) {
-            HStack(spacing: 1) {
+            HStack(spacing: 0) {
                 Button {
                     inspected = .host(.draft(groupId: groupId))
                 } label: {
-                    Label("New Host", systemImage: "plus")
+                    Label("New host", systemImage: "plus")
+                        .font(NK.Fonts.body)
+                        .foregroundStyle(NK.Palette.text)
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("addHost")
+                Rectangle().fill(NK.Palette.subtleBorder).frame(width: 1, height: 32)
                 Menu {
                     Button("New Host") { inspected = .host(.draft(groupId: groupId)) }
                     Button("New Group") { inspected = .group(.draft(parentId: groupId)) }
@@ -188,16 +206,21 @@ struct HostsScreen: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .frame(width: 30, height: 32)
-                .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.surface))
             }
+            .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
             Spacer()
-            Picker("Layout", selection: $layout) {
-                Image(systemName: "square.grid.2x2").tag(HostsLayout.grid)
-                Image(systemName: "list.bullet").tag(HostsLayout.list)
+            Menu {
+                Picker("View", selection: $layout) {
+                    Label("Grid", systemImage: "square.grid.2x2").tag(HostsLayout.grid)
+                    Label("List", systemImage: "list.bullet").tag(HostsLayout.list)
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Image(systemName: layout == .grid ? "square.grid.2x2" : "list.bullet")
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 72)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 32, height: 32)
             .help("Grid or list")
             Menu {
                 if app.vault.allTags.isEmpty {
@@ -216,10 +239,11 @@ struct HostsScreen: View {
                 }
             } label: {
                 Image(systemName: tagFilter.isEmpty ? "tag" : "tag.fill")
+                    .foregroundStyle(tagFilter.isEmpty ? NK.Palette.text : NK.Palette.accent)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .frame(width: 32)
+            .frame(width: 32, height: 32)
             .help("Filter by tag")
             Menu {
                 Picker("Sort", selection: $sort) {
@@ -231,7 +255,7 @@ struct HostsScreen: View {
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .frame(width: 32)
+            .frame(width: 32, height: 32)
             .help("Sort")
         }
         .frame(height: 36)
@@ -278,7 +302,7 @@ struct HostsScreen: View {
                     if layout == .grid {
                         VaultCard(
                             title: group.name, subtitle: subtitle,
-                            isSelected: selection == group.id, locked: group.readOnly,
+                            isSelected: isMarked(group.id), locked: group.readOnly,
                             onEdit: { inspected = .group(group) }
                         ) {
                             SymbolBadge(symbol: "square.grid.2x2.fill")
@@ -286,7 +310,7 @@ struct HostsScreen: View {
                     } else {
                         VaultRow(
                             title: group.name, subtitle: subtitle,
-                            isSelected: selection == group.id, onEdit: { inspected = .group(group) }
+                            isSelected: isMarked(group.id), onEdit: { inspected = .group(group) }
                         ) {
                             SymbolBadge(symbol: "square.grid.2x2.fill", size: 32)
                         }
@@ -295,27 +319,47 @@ struct HostsScreen: View {
                 .onTapGesture(count: 2) { groupId = group.id }
                 .simultaneousGesture(TapGesture().onEnded { selection = group.id })
                 .contextMenu {
-                    Button("Open") { groupId = group.id }
-                    Button("Edit Group") { inspected = .group(group) }
+                    Button("Open", systemImage: "arrow.right.circle") { groupId = group.id }
+                    Button("Edit Group", systemImage: "pencil") { inspected = .group(group) }
                         .disabled(group.readOnly)
-                    Button("New Subgroup") { inspected = .group(.draft(parentId: group.itemId)) }
-                    Button("New Host in Group") { inspected = .host(.draft(groupId: group.itemId)) }
+                    Button("New Subgroup", systemImage: "square.grid.2x2") {
+                        inspected = .group(.draft(parentId: group.itemId))
+                    }
+                    Button("New Host in Group", systemImage: "plus") {
+                        inspected = .host(.draft(groupId: group.itemId))
+                    }
                     Divider()
-                    Button("Delete Group…", role: .destructive) { deletingGroup = group }
+                    Button("Delete Group…", systemImage: "trash", role: .destructive) { deletingGroup = group }
                 }
                 .accessibilityIdentifier("groupCard")
             }
         }
     }
 
+    /// A card is marked while it is selected or open in the inspector.
+    private func isMarked(_ id: String?) -> Bool {
+        guard let id else { return false }
+        return selection == id || inspected?.itemId == id
+    }
+
     private func cards(hosts: [HostRecord]) -> some View {
         LazyVGrid(columns: columns, spacing: layout == .grid ? NK.space.md : 2) {
+            if inspected?.isNewHost == true {
+                // The new host's card, as Termius shows it while the inspector fills it in.
+                VaultCard(
+                    title: "Enter IP or Hostname…", subtitle: "ssh", isSelected: true,
+                    showsEdit: false, onEdit: {}
+                ) {
+                    OSBadge(os: .generic)
+                }
+                .opacity(0.8)
+            }
             ForEach(hosts, id: \.itemId) { host in
                 Group {
                     if layout == .grid {
                         VaultCard(
                             title: host.label, subtitle: app.vault.subtitle(for: host),
-                            isSelected: selection == host.id, locked: host.readOnly,
+                            isSelected: isMarked(host.id), locked: host.readOnly,
                             onEdit: { inspected = .host(host) }
                         ) {
                             OSBadge(hostLabel: host.label, tags: host.tags)
@@ -324,7 +368,7 @@ struct HostsScreen: View {
                         VaultRow(
                             title: host.label, subtitle: app.vault.subtitle(for: host),
                             detail: host.tags.joined(separator: ", "),
-                            isSelected: selection == host.id, onEdit: { inspected = .host(host) }
+                            isSelected: isMarked(host.id), onEdit: { inspected = .host(host) }
                         ) {
                             OSBadge(hostLabel: host.label, tags: host.tags, size: 32)
                         }
@@ -341,26 +385,26 @@ struct HostsScreen: View {
 
     @ViewBuilder
     private func menu(for host: HostRecord) -> some View {
-        Button("Connect") { sessions.openTerminal(hostId: host.itemId) }
-        Button("Open in SFTP") { sessions.openFiles(hostId: host.itemId) }
+        Button("Connect", systemImage: "bolt.horizontal") { sessions.openTerminal(hostId: host.itemId) }
+        Button("Open in SFTP", systemImage: "folder") { sessions.openFiles(hostId: host.itemId) }
         Divider()
-        Button("Edit Host Details") { inspected = .host(host) }
+        Button("Edit Host Details", systemImage: "pencil") { inspected = .host(host) }
             .disabled(host.readOnly)
-        Button("Duplicate") { duplicate(host) }
-        Menu("Move to") {
+        Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(host) }
+        Menu("Move to", systemImage: "arrow.turn.down.right") {
             Button("No Group") { move(host, to: nil) }
             ForEach(app.vault.groups, id: \.itemId) { group in
                 Button(group.name) { move(host, to: group.id) }
             }
         }
         .disabled(host.readOnly)
-        Button("Copy Address") {
+        Button("Copy Address", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(
                 host.port == 22 ? host.address : "\(host.address):\(host.port)", forType: .string)
         }
         Divider()
-        Button("Remove", role: .destructive) { deleting = [host] }
+        Button("Remove", systemImage: "trash", role: .destructive) { deleting = [host] }
     }
 
     @ViewBuilder
@@ -380,6 +424,32 @@ struct HostsScreen: View {
                     .fixedSize()
             }
         }
+    }
+
+    // MARK: Keys on the selected card
+
+    private enum CardAction { case connect, edit, remove }
+
+    /// ↵ connects, E opens the details and ⌫ removes, on the selected host or group.
+    private func actOnSelection(_ action: CardAction) -> KeyPress.Result {
+        guard let id = selection else { return .ignored }
+        if let host = app.vault.host(id) {
+            switch action {
+            case .connect: sessions.openTerminal(hostId: id)
+            case .edit: inspected = .host(host)
+            case .remove: deleting = [host]
+            }
+            return .handled
+        }
+        if let group = app.vault.group(id) {
+            switch action {
+            case .connect: groupId = id
+            case .edit: inspected = .group(group)
+            case .remove: deletingGroup = group
+            }
+            return .handled
+        }
+        return .ignored
     }
 
     // MARK: Edits
@@ -434,7 +504,7 @@ private struct OmniboxConnectStyle: ButtonStyle {
             .frame(height: NK.size.omnibox - 8)
             .background(
                 RoundedRectangle(cornerRadius: NK.radius.sm)
-                    .fill(ready ? NK.Palette.accentFill : NK.Palette.surface)
+                    .fill(ready ? NK.Palette.accentFill : NK.Palette.hover)
             )
             .opacity(configuration.isPressed ? 0.8 : 1)
     }

@@ -127,7 +127,7 @@ private struct PinnedTab<Accessory: View>: View {
             .frame(height: 28)
             .background(
                 RoundedRectangle(cornerRadius: NK.radius.md)
-                    .fill(isSelected ? chrome.selected : (hovering ? chrome.surface : .clear))
+                    .fill(isSelected ? chrome.selected : (hovering ? chrome.selected.opacity(0.7) : chrome.surface))
             )
             .contentShape(RoundedRectangle(cornerRadius: NK.radius.md))
         }
@@ -136,8 +136,9 @@ private struct PinnedTab<Accessory: View>: View {
     }
 }
 
-/// A session tab. The active one is filled with the theme's accent, as Termius does; the
-/// close button sits at the left.
+/// A session tab: the close button at the left, the title, and a terminal glyph at the right
+/// that takes a status color while connecting or after the session ends. The active tab is
+/// the theme's accent tinted into the bar, with the title in the accent, as Termius does.
 private struct SessionTabButton: View {
     let tab: SessionTab
     let isSelected: Bool
@@ -145,11 +146,11 @@ private struct SessionTabButton: View {
     @Environment(\.chrome) private var chrome
     @State private var hovering = false
 
-    private var state: (color: Color, help: String) {
+    private var state: (color: Color?, help: String) {
         switch tab.terminal.model.phase {
-        case .running: (NK.Palette.success, "Connected")
+        case .running: (nil, "Connected")
         case .connecting: (NK.Palette.warning, "Connecting…")
-        case .ended, .lost: (chrome.secondaryText, "Disconnected")
+        case .ended, .lost: (chrome.secondaryText.opacity(0.6), "Disconnected")
         case .failed: (NK.Palette.danger, "Failed")
         }
     }
@@ -165,7 +166,7 @@ private struct SessionTabButton: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .opacity(isSelected || hovering ? 1 : 0)
+            .opacity(isSelected ? 0.9 : (hovering ? 0.85 : 0.35))
             .help("Close Tab (⌘W)")
             .accessibilityIdentifier("closeTab")
             Text(verbatim: tab.title)
@@ -173,18 +174,18 @@ private struct SessionTabButton: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
-            Circle()
-                .fill(isSelected ? chrome.onAccent.opacity(0.85) : state.color)
-                .frame(width: 7, height: 7)
+            Image(systemName: "apple.terminal")
+                .font(.system(size: 12))
+                .foregroundStyle(state.color ?? (isSelected ? chrome.activeTabText : chrome.secondaryText))
                 .help(state.help)
         }
-        .foregroundStyle(isSelected ? chrome.onAccent : chrome.text)
+        .foregroundStyle(isSelected ? chrome.activeTabText : chrome.text)
         .padding(.leading, 6)
         .padding(.trailing, 10)
         .frame(minWidth: 72, idealWidth: NK.size.tabMaxWidth, maxWidth: NK.size.tabMaxWidth, minHeight: 28, maxHeight: 28)
         .background(
             RoundedRectangle(cornerRadius: NK.radius.md)
-                .fill(isSelected ? chrome.accent : (hovering ? chrome.selected : chrome.surface))
+                .fill(isSelected ? chrome.activeTab : (hovering ? chrome.selected : chrome.surface))
         )
         .contentShape(RoundedRectangle(cornerRadius: NK.radius.md))
         .onTapGesture { sessions.strip.select(.session(tab.id)) }

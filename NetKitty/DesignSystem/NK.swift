@@ -75,19 +75,26 @@ struct Chrome: Equatable {
     var secondaryText: Color
     var accent: Color
     var onAccent: Color
+    var activeTab: Color
+    var activeTabText: Color
     var terminal: Color
     var colorScheme: ColorScheme?
 
     static let ui = Chrome(
-        background: NK.Palette.titlebar, surface: NK.Palette.surface,
-        selected: NK.Palette.selected, text: NK.Palette.text,
-        secondaryText: NK.Palette.secondaryText, accent: NK.Palette.accentFill,
-        onAccent: NK.Palette.onAccent, terminal: NK.Palette.app, colorScheme: nil
+        // Tab pills: in the light theme the chosen one is raised to white, as tabs are.
+        background: NK.Palette.titlebar,
+        surface: Color(DesignTokens.ColorPair(dark: 0x33364A, light: 0xD8DCE4)),
+        selected: Color(DesignTokens.ColorPair(dark: 0x3F4256, light: 0xFFFFFF)),
+        text: NK.Palette.text,
+        secondaryText: NK.Palette.secondaryText, accent: NK.Palette.accent,
+        onAccent: NK.Palette.onAccent, activeTab: NK.Palette.accentSoft,
+        activeTabText: NK.Palette.accent, terminal: NK.Palette.app, colorScheme: nil
     )
 
     init(
         background: Color, surface: Color, selected: Color, text: Color, secondaryText: Color,
-        accent: Color, onAccent: Color, terminal: Color, colorScheme: ColorScheme?
+        accent: Color, onAccent: Color, activeTab: Color, activeTabText: Color, terminal: Color,
+        colorScheme: ColorScheme?
     ) {
         self.background = background
         self.surface = surface
@@ -96,6 +103,8 @@ struct Chrome: Equatable {
         self.secondaryText = secondaryText
         self.accent = accent
         self.onAccent = onAccent
+        self.activeTab = activeTab
+        self.activeTabText = activeTabText
         self.terminal = terminal
         self.colorScheme = colorScheme
     }
@@ -105,7 +114,8 @@ struct Chrome: Equatable {
             background: Color(rgb: palette.background), surface: Color(rgb: palette.surface),
             selected: Color(rgb: palette.selected), text: Color(rgb: palette.text),
             secondaryText: Color(rgb: palette.secondaryText), accent: Color(rgb: palette.accent),
-            onAccent: Color(rgb: palette.onAccent), terminal: Color(rgb: palette.terminal),
+            onAccent: Color(rgb: palette.onAccent), activeTab: Color(rgb: palette.activeTab),
+            activeTabText: Color(rgb: palette.activeTabText), terminal: Color(rgb: palette.terminal),
             colorScheme: palette.isDark ? .dark : .light
         )
     }
@@ -134,7 +144,7 @@ struct NKPrimaryButtonStyle: ButtonStyle {
             .font(NK.Fonts.bodyMedium)
             .foregroundStyle(NK.Palette.onAccent)
             .padding(.horizontal, NK.space.lg)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: NK.size.field)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? 38 : NK.size.field)
             .background(
                 RoundedRectangle(cornerRadius: NK.radius.md)
                     .fill(configuration.isPressed ? NK.Palette.accentFillHover : NK.Palette.accentFill)
@@ -250,7 +260,10 @@ struct NKScrollView<Content: View>: View {
     var body: some View {
         #if DEBUG
             if NKRendering.flat {
-                content.frame(maxHeight: .infinity, alignment: .top).clipped()
+                content
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .clipped()
             } else {
                 ScrollView { content }
             }

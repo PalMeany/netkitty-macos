@@ -55,16 +55,21 @@ struct ChromePalette: Equatable, Sendable {
     let selected: UInt32
     let text: UInt32
     let secondaryText: UInt32
-    /// The active tab and the active pane's border.
+    /// The active pane's border, focus and highlights.
     let accent: UInt32
     /// Text drawn on `accent`.
     let onAccent: UInt32
+    /// The active tab: the accent tinted into the bar, as Termius does, not a solid fill.
+    let activeTab: UInt32
+    /// The active tab's title: the accent when it reads well on the tint, the text otherwise.
+    let activeTabText: UInt32
 
     /// Text has to stay readable, whatever a theme does.
     static let minimumTextContrast = 4.5
 
     static func derive(from theme: TerminalTheme) -> ChromePalette {
-        let background = RGB.mix(theme.background, toward: theme.foreground, by: 0.035)
+        // Nearly the terminal itself, so the bar and the terminal read as one surface.
+        let background = RGB.mix(theme.background, toward: theme.foreground, by: 0.01)
         let surface = RGB.mix(theme.background, toward: theme.foreground, by: 0.08)
         let selected = RGB.mix(theme.background, toward: theme.foreground, by: 0.16)
         let fallback =
@@ -78,10 +83,15 @@ struct ChromePalette: Equatable, Sendable {
         let ink: UInt32 = 0x111111
         let onAccent =
             RGB.contrast(white, theme.accent) >= RGB.contrast(ink, theme.accent) ? white : ink
+        let activeTab = RGB.mix(background, toward: theme.accent, by: theme.isDark ? 0.22 : 0.16)
+        let activeTabText = [theme.accent, text, fallback].first {
+            RGB.contrast($0, activeTab) >= minimumTextContrast
+        } ?? fallback
         return ChromePalette(
             isDark: theme.isDark, terminal: theme.background, background: background,
             surface: surface, selected: selected, text: text, secondaryText: secondary,
-            accent: theme.accent, onAccent: onAccent
+            accent: theme.accent, onAccent: onAccent, activeTab: activeTab,
+            activeTabText: activeTabText
         )
     }
 }

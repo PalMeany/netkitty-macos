@@ -116,8 +116,8 @@ private struct SidebarButton: View {
         Button(action: action) {
             HStack(spacing: NK.space.sm) {
                 Image(systemName: symbol)
-                    .font(.system(size: 13))
-                    .frame(width: 18)
+                    .font(.system(size: 15))
+                    .frame(width: 20)
                 Text(verbatim: title)
                     .font(NK.Fonts.body)
                 Spacer(minLength: 0)
@@ -129,7 +129,7 @@ private struct SidebarButton: View {
                         .background(Capsule().fill(NK.Palette.warning.opacity(0.3)))
                 }
             }
-            .foregroundStyle(isSelected ? NK.Palette.text : NK.Palette.secondaryText)
+            .foregroundStyle(isSelected ? NK.Palette.text : NK.Palette.text.opacity(0.82))
             .padding(.horizontal, NK.space.sm)
             .frame(height: 34)
             .background(

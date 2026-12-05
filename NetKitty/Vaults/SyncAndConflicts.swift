@@ -68,7 +68,7 @@ struct SyncFooter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Divider().padding(.bottom, 2)
+            Rectangle().fill(NK.Palette.subtleBorder).frame(height: 1).padding(.bottom, 4)
             HStack(spacing: 6) {
                 Image(systemName: line.symbol)
                 Text(verbatim: line.text)
@@ -114,10 +114,10 @@ struct SyncFooter: View {
                     .foregroundStyle(.orange)
             }
         }
-        .font(.callout)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
+        .font(NK.Fonts.caption)
+        .foregroundStyle(NK.Palette.secondaryText)
+        .padding(.horizontal, NK.space.xs)
+        .padding(.bottom, NK.space.md)
         .confirmationDialog(
             "Keep the vault and leave this account?", isPresented: $confirmDetach,
             titleVisibility: .visible

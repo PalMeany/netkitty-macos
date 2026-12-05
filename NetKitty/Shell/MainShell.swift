@@ -60,8 +60,7 @@ struct MainShell: View {
         case .session:
             if let tab = sessions.activeTab {
                 TerminalSessionView(tab: tab.terminal) { sessions.close(tab.id) }
-                    .padding(.leading, 10)
-                    .padding(.top, 6)
+                    .padding(10)
                     .background(chrome.terminal)
                     .id(tab.id)
             }
@@ -78,7 +77,7 @@ struct MainShell: View {
         @Bindable var requests = MainWindowRequests.shared
         if let mode = requests.palette {
             ZStack(alignment: .top) {
-                Color.black.opacity(0.18)
+                Color.black.opacity(0.06)
                     .ignoresSafeArea()
                     .onTapGesture { requests.palette = nil }
                 CommandPalette(mode: mode) {
@@ -86,7 +85,7 @@ struct MainShell: View {
                     focusActive()
                 }
                 .id(mode)
-                .padding(.top, 56)
+                .padding(.top, 130)
             }
             .transition(.opacity)
         }

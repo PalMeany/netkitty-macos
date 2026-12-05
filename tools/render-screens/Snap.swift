@@ -31,22 +31,29 @@ struct Snap {
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.hosts))
-                    HostsScreen(groupId: .constant(nil), inspected: .constant(nil))
+                    HostsScreen(groupId: .constant(nil), inspected: .constant(.host(host)))
                     HostInspector(record: host, username: nil, connectWhenSaved: false) {}
                 }
             }, "02-inspector-\(suffix)", size, dark)
             render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.hosts))
+                    HostsScreen(groupId: .constant(nil), inspected: .constant(.host(.draft())))
+                    HostInspector(record: .draft(), username: nil, connectWhenSaved: false) {}
+                }
+            }, "02b-new-host-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
                 ZStack(alignment: .top) {
                     MainView()
-                    Color.black.opacity(0.18)
-                    CommandPalette(mode: .hosts) {}.padding(.top, 12)
+                    Color.black.opacity(0.06)
+                    CommandPalette(mode: .hosts) {}.padding(.top, 130)
                 }
             }, "03-palette-\(suffix)", size, dark)
             render(window(app, sessions, dark: dark) {
                 ZStack(alignment: .top) {
                     MainView()
-                    Color.black.opacity(0.18)
-                    CommandPalette(mode: .jump) {}.padding(.top, 12)
+                    Color.black.opacity(0.06)
+                    CommandPalette(mode: .jump) {}.padding(.top, 130)
                 }
             }, "04-jump-\(suffix)", size, dark)
         }

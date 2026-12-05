@@ -6,6 +6,19 @@ enum Inspected: Identifiable {
     case host(HostRecord, username: String? = nil, connectWhenSaved: Bool = false)
     case group(GroupRecord)
 
+    /// The saved item being edited, for highlighting its card. `nil` for a new draft.
+    var itemId: String? {
+        switch self {
+        case .host(let record, _, _): record.id
+        case .group(let record): record.id
+        }
+    }
+
+    var isNewHost: Bool {
+        if case .host(let record, _, _) = self { return record.id == nil }
+        return false
+    }
+
     var id: String {
         switch self {
         case .host(let record, _, _): "host:" + (record.id ?? "new")
@@ -30,6 +43,7 @@ struct InspectorPanel<Content: View, Footer: View, Menu: View>: View {
                 Text(verbatim: title)
                     .font(NK.Fonts.title)
                     .foregroundStyle(NK.Palette.text)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 SwiftUI.Menu {
                     menu
@@ -49,19 +63,21 @@ struct InspectorPanel<Content: View, Footer: View, Menu: View>: View {
             }
             .padding(.horizontal, NK.space.lg)
             .frame(height: 52)
+            Divider().overlay(NK.Palette.subtleBorder)
             NKScrollView {
                 VStack(spacing: NK.space.md) {
                     content
                 }
                 .padding(.horizontal, NK.space.lg)
-                .padding(.bottom, NK.space.lg)
+                .padding(.vertical, NK.space.lg)
             }
+            Divider().overlay(NK.Palette.subtleBorder)
             footer
                 .padding(NK.space.lg)
         }
         .frame(width: NK.size.inspectorWidth)
         .frame(maxHeight: .infinity)
-        .background(NK.Palette.sidebar)
+        .background(NK.Palette.app)
     }
 }
 
@@ -87,7 +103,7 @@ struct InspectorSection<Content: View>: View {
 
 /// A field with no label: an icon and a placeholder inside, 34pt, as Termius draws them.
 struct NKField: View {
-    let symbol: String
+    var symbol: String? = nil
     let prompt: String
     @Binding var text: String
     var secure = false
@@ -96,10 +112,12 @@ struct NKField: View {
 
     var body: some View {
         HStack(spacing: NK.space.sm) {
-            Image(systemName: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(NK.Palette.tertiaryText)
-                .frame(width: 16)
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(NK.Palette.tertiaryText)
+                    .frame(width: 16)
+            }
             Group {
                 if secure && !revealed {
                     SecureField(prompt, text: $text)
@@ -319,19 +337,17 @@ struct HostInspector: View {
             InspectorSection(title: "Address") {
                 HStack(spacing: NK.space.sm) {
                     OSBadge(hostLabel: record.label, tags: record.tags, size: NK.size.field)
-                    NKField(
-                        symbol: "network", prompt: "IP or hostname", text: $record.address,
-                        identifier: "hostAddress")
+                    NKField(prompt: "IP or Hostname", text: $record.address, identifier: "hostAddress")
                 }
             }
             InspectorSection(title: "General") {
-                NKField(symbol: "character.cursor.ibeam", prompt: "Label", text: $record.label,
-                        identifier: "hostLabel")
+                NKField(prompt: "Label", text: $record.label, identifier: "hostLabel")
                 NKPickerField(
                     symbol: "square.grid.2x2", prompt: "Parent Group", selection: $record.groupId,
                     options: app.vault.groups.map { ($0.itemId, $0.name) })
                 NKTagField(tags: $record.tags)
             }
+            // SSH, its credentials and the extra settings share one card, as in Termius.
             InspectorSection {
                 HStack(spacing: NK.space.sm) {
                     Text("SSH on").font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
@@ -340,30 +356,40 @@ struct HostInspector: View {
                         .font(NK.Fonts.body)
                         .multilineTextAlignment(.center)
                         .frame(width: 56, height: 28)
-                        .background(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
+                        .background(
+                            RoundedRectangle(cornerRadius: NK.radius.md)
+                                .strokeBorder(parsedPort == nil ? NK.Palette.danger : NK.Palette.border))
+                        .help(parsedPort == nil ? "A port from 1 to 65535" : "")
                         .accessibilityIdentifier("hostPort")
                     Text("port").font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
                     Spacer()
                 }
-            }
-            credentials
-            }
-            .disabled(record.readOnly)
-            if showMore {
-                InspectorSection(title: "Advanced") {
+                Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
+                credentials
+                if showMore {
+                    Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
                     NKField(symbol: "heart", prompt: "Keepalive, seconds", text: $keepalive)
                     NKField(
                         symbol: "note.text", prompt: "Notes",
                         text: Binding(get: { record.notes ?? "" },
                                       set: { record.notes = $0.isEmpty ? nil : $0 }))
                 }
+                Button {
+                    withAnimation(.easeOut(duration: NK.T.Motion.panel)) { showMore.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(showMore ? "Show less" : "Show more")
+                        Image(systemName: showMore ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
             }
-            Button(showMore ? "Show less" : "Show more") {
-                withAnimation(.easeOut(duration: NK.T.Motion.panel)) { showMore.toggle() }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(NK.Palette.accent)
-            .font(NK.Fonts.body)
+            .disabled(record.readOnly)
             FormError(message: error)
         } footer: {
             Button("Connect", action: connect)
@@ -388,13 +414,14 @@ struct HostInspector: View {
 
     @ViewBuilder
     private var credentials: some View {
-        InspectorSection(title: "Credentials") {
+        VStack(alignment: .leading, spacing: NK.space.sm) {
+            Text("Credentials").font(NK.Fonts.bodyMedium).foregroundStyle(NK.Palette.text)
             if let identity = ownIdentity {
                 HStack(spacing: NK.space.sm) {
                     Image(systemName: "person.crop.circle").foregroundStyle(NK.Palette.secondaryText)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: identity.username).font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
-                        Text(verbatim: "Identity “\(identity.label)”").font(NK.Fonts.caption)
+                        Text(verbatim: "Identity “\(identity.label)” · \(identityKind(identity))").font(NK.Fonts.caption)
                             .foregroundStyle(NK.Palette.secondaryText)
                     }
                     Spacer()
@@ -423,6 +450,12 @@ struct HostInspector: View {
                 }
             }
         }
+    }
+
+    /// What an identity signs in with, without showing it.
+    private func identityKind(_ identity: IdentityRecord) -> String {
+        if let key = app.vault.sshKey(identity.sshKeyId) { return "key “\(key.label)”" }
+        return identity.password == nil ? "asks for a password" : "password"
     }
 
     // MARK: Saving

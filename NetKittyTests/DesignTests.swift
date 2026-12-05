@@ -59,6 +59,10 @@ final class DesignTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(
                 RGB.contrast(chrome.onAccent, chrome.accent), 3.0, "\(theme.id) text on the accent"
             )
+            XCTAssertGreaterThanOrEqual(
+                RGB.contrast(chrome.activeTabText, chrome.activeTab), 4.0, "\(theme.id) active tab"
+            )
+            XCTAssertNotEqual(chrome.activeTab, theme.accent, "\(theme.id) tab is a tint, not a fill")
         }
         let light = ChromePalette.derive(from: TerminalTheme.system(dark: false))
         XCTAssertGreaterThan(RGB.luminance(light.background), 0.5, "a light theme lights the chrome")

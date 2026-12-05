@@ -46,19 +46,25 @@ struct CommandPalette: View {
     var body: some View {
         let sections = self.sections
         let flat = sections.flatMap(\.entries)
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: NK.space.sm) {
             HStack(spacing: NK.space.sm) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(NK.Palette.accent)
                 if mode == .jump {
-                    Text("Jump to")
-                        .font(NK.Fonts.caption)
-                        .foregroundStyle(NK.Palette.onAccent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(NK.Palette.accentFill))
-                } else {
-                    Image(systemName: "magnifyingglass").foregroundStyle(NK.Palette.secondaryText)
+                    Button {
+                        switchMode(.hosts)
+                    } label: {
+                        Text("Jump to")
+                            .font(NK.Fonts.caption.weight(.medium))
+                            .foregroundStyle(NK.Palette.accent)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(NK.Palette.accentSoft))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Back to hosts (⌘K)")
                 }
-                TextField(mode == .hosts ? "Search hosts or tabs" : "Tabs, sections and actions", text: $query)
+                TextField(mode == .hosts ? "Search hosts or tabs" : "Search tabs", text: $query)
                     .textFieldStyle(.plain)
                     .font(NK.Fonts.body)
                     .focused($focused)
@@ -75,27 +81,35 @@ struct CommandPalette: View {
                         onDismiss()
                         return .handled
                     }
-                    .accessibilityIdentifier("paletteField")
-                if mode == .hosts {
-                    Button {
-                        switchMode(.jump)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("Jump To")
-                            NKKeycap(text: "⌘J")
-                        }
-                        .font(NK.Fonts.caption)
-                        .foregroundStyle(NK.Palette.secondaryText)
+                    .onKeyPress(.delete) {
+                        guard mode == .jump, query.isEmpty else { return .ignored }
+                        switchMode(.hosts)
+                        return .handled
                     }
-                    .buttonStyle(.plain)
-                } else {
-                    NKKeycap(text: "⌘K")
-                        .onTapGesture { switchMode(.hosts) }
-                }
+                    .accessibilityIdentifier("paletteField")
+                Text(mode == .hosts ? "⌘K" : "⌘J")
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.tertiaryText)
             }
             .padding(.horizontal, NK.space.md)
-            .frame(height: 44)
-            Divider().overlay(NK.Palette.subtleBorder)
+            .frame(height: 38)
+            .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
+            if mode == .hosts {
+                Button {
+                    switchMode(.jump)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Jump To")
+                        Text("⌘J").foregroundStyle(NK.Palette.tertiaryText)
+                    }
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.secondaryText)
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(NK.Palette.selected))
+                }
+                .buttonStyle(.plain)
+            }
             ScrollViewReader { proxy in
                 NKScrollView {
                     VStack(alignment: .leading, spacing: 2) {
@@ -106,11 +120,14 @@ struct CommandPalette: View {
                                 .padding(NK.space.md)
                         }
                         ForEach(sections) { section in
+                            if section.id != sections.first?.id {
+                                Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 4)
+                            }
                             Text(verbatim: section.title)
                                 .font(NK.Fonts.caption.weight(.semibold))
                                 .foregroundStyle(NK.Palette.secondaryText)
                                 .padding(.horizontal, NK.space.sm)
-                                .padding(.top, NK.space.sm)
+                                .padding(.top, 2)
                                 .padding(.bottom, 2)
                             ForEach(section.entries) { entry in
                                 let index = flat.firstIndex { $0.id == entry.id } ?? 0
@@ -124,16 +141,18 @@ struct CommandPalette: View {
                             }
                         }
                     }
-                    .padding(NK.space.sm)
                 }
-                .frame(maxHeight: 360)
+                .frame(maxHeight: 360, alignment: .top)
+                .clipped()
                 .onChange(of: highlighted) { _, index in
                     if flat.indices.contains(index) { proxy.scrollTo(flat[index].id) }
                 }
             }
         }
+        .padding(NK.space.md)
         .frame(width: NK.size.palette)
-        .background(RoundedRectangle(cornerRadius: NK.radius.xl).fill(NK.Palette.overlay))
+        .background(NK.Palette.overlay)
+        .clipShape(RoundedRectangle(cornerRadius: NK.radius.xl))
         .overlay(RoundedRectangle(cornerRadius: NK.radius.xl).strokeBorder(NK.Palette.subtleBorder))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
         .onAppear { focused = true }
@@ -148,12 +167,12 @@ struct CommandPalette: View {
             case .symbol(let symbol):
                 Image(systemName: symbol)
                     .font(.system(size: 12))
-                    .foregroundStyle(NK.Palette.secondaryText)
+                    .foregroundStyle(isHighlighted ? NK.Palette.accent : NK.Palette.secondaryText)
                     .frame(width: 20, height: 20)
             }
             Text(verbatim: entry.title)
                 .font(NK.Fonts.body)
-                .foregroundStyle(isHighlighted ? NK.Palette.accent : NK.Palette.text)
+                .foregroundStyle(isHighlighted ? NK.Palette.accent : NK.Palette.text.opacity(0.85))
                 .lineLimit(1)
             Spacer(minLength: NK.space.sm)
             Text(verbatim: entry.subtitle)
