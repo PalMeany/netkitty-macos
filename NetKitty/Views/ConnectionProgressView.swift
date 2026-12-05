@@ -185,9 +185,16 @@ private struct LogList: View {
     var body: some View {
         // The whole attempt scrolls inside the card, newest at the bottom, as in Termius.
         ScrollViewReader { proxy in
-            NKScrollView { rows }
-                .frame(maxWidth: 520)
-                .frame(height: min(220, CGFloat(entries.count) * 24 + NK.space.md * 2))
+            // Its own height while it fits, then a scrolling card no taller than 240pt;
+            // wrapped lines are never squeezed.
+            Group {
+                if Self.lineCount(entries) <= 8 {
+                    rows.fixedSize(horizontal: false, vertical: true)
+                } else {
+                    NKScrollView { rows }.frame(height: 240)
+                }
+            }
+            .frame(maxWidth: 520)
                 .onAppear { proxy.scrollTo(entries.last?.id, anchor: .bottom) }
                 .onChange(of: entries.last?.id) { _, id in proxy.scrollTo(id, anchor: .bottom) }
         }
@@ -195,6 +202,12 @@ private struct LogList: View {
         .overlay(RoundedRectangle(cornerRadius: NK.radius.lg).strokeBorder(NK.Palette.subtleBorder))
         .clipShape(RoundedRectangle(cornerRadius: NK.radius.lg))
         .accessibilityIdentifier("connectionLog")
+    }
+
+    /// About how many lines the entries take at the card's width: each line holds some 60
+    /// characters of the monospaced text beside the time. Past 8 lines the card scrolls.
+    static func lineCount(_ entries: [ConnectionLog.Entry]) -> Int {
+        entries.reduce(0) { $0 + min(3, max(1, ($1.text.count + 59) / 60)) }
     }
 
     private var rows: some View {

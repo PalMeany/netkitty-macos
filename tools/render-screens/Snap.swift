@@ -168,7 +168,7 @@ struct Snap {
             render(window(app, sessions, dark: dark, chrome: chrome) {
                 ZStack {
                     ConnectionProgressView(hostId: web.itemId, title: "web-1", log: log, failure: nil)
-                    Color.black.opacity(0.35)
+                    PromptScrim()
                     NewHostKeySheet(
                         key: PresentedHostKey(
                             host: web.address, port: web.port, algorithm: "ssh-ed25519", publicKey: "",

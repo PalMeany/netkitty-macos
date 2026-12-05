@@ -159,6 +159,7 @@ struct PromptCard<Content: View, Buttons: View>: View {
     let subtitle: String
     @ViewBuilder var content: Content
     @ViewBuilder var buttons: Buttons
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: NK.space.md) {
@@ -175,9 +176,12 @@ struct PromptCard<Content: View, Buttons: View>: View {
         }
         .padding(NK.space.xl)
         .frame(width: 460)
-        .background(RoundedRectangle(cornerRadius: NK.radius.xl).fill(NK.Palette.overlay))
+        // The shadow is the card's alone: on the shape, not on what is inside it.
+        .background(
+            RoundedRectangle(cornerRadius: NK.radius.xl)
+                .fill(NK.Palette.overlay)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.14), radius: 24, y: 8))
         .overlay(RoundedRectangle(cornerRadius: NK.radius.xl).strokeBorder(NK.Palette.subtleBorder))
-        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
     }
 }
 
@@ -196,8 +200,8 @@ struct FingerprintBox: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(NK.Palette.surface, in: RoundedRectangle(cornerRadius: NK.radius.md))
-        .overlay(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.subtleBorder))
+        .background(NK.Palette.app, in: RoundedRectangle(cornerRadius: NK.radius.md))
+        .overlay(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
     }
 }
 
@@ -295,7 +299,7 @@ private struct ConnectionPromptsModifier: ViewModifier {
         content.overlay {
             if let prompt = active {
                 ZStack {
-                    SwiftUI.Color.black.opacity(0.35)
+                    PromptScrim()
                         .contentShape(Rectangle())
                         .onTapGesture {}
                     Group {
@@ -315,3 +319,14 @@ private struct ConnectionPromptsModifier: ViewModifier {
         }
     }
 }
+
+/// The dimming under a connection's questions: lighter in the light theme, where black at
+/// the dark theme's strength turns the window muddy.
+struct PromptScrim: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        SwiftUI.Color.black.opacity(scheme == .dark ? 0.40 : 0.16)
+    }
+}
+
