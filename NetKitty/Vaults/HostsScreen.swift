@@ -133,7 +133,9 @@ struct HostsScreen: View {
     // MARK: Omnibox
 
     private var omnibox: some View {
-        let ready = quickTarget != nil || listing.hosts.count == 1
+        // Nothing typed, nothing to connect to: a group with one host does not light it up.
+        let typed = !search.trimmingCharacters(in: .whitespaces).isEmpty
+        let ready = quickTarget != nil || (typed && listing.hosts.count == 1)
         return HStack(spacing: NK.space.sm) {
             TextField("Find a host or ssh user@hostname…", text: $search)
                 .textFieldStyle(.plain)
@@ -164,7 +166,8 @@ struct HostsScreen: View {
     /// One matching host connects. An address opens a new host with it filled in, which
     /// the inspector saves as soon as it is valid.
     private func connectFromOmnibox() {
-        if quickTarget == nil, listing.hosts.count == 1, let host = listing.hosts.first {
+        let typed = !search.trimmingCharacters(in: .whitespaces).isEmpty
+        if quickTarget == nil, typed, listing.hosts.count == 1, let host = listing.hosts.first {
             sessions.openTerminal(hostId: host.itemId)
             return
         }
@@ -308,7 +311,7 @@ struct HostsScreen: View {
                             title: group.name, subtitle: subtitle,
                             isSelected: isMarked(group.id), onEdit: { inspected = .group(group) }
                         ) {
-                            SymbolBadge(symbol: "square.grid.2x2.fill", size: 32)
+                            SymbolBadge(symbol: "square.grid.2x2.fill", size: NK.size.cardIcon)
                         }
                     }
                 }
@@ -341,12 +344,18 @@ struct HostsScreen: View {
     private func cards(hosts: [HostRecord]) -> some View {
         LazyVGrid(columns: columns, spacing: layout == .grid ? NK.space.md : 2) {
             if inspected?.isNewHost == true {
-                // The new host's card, as Termius shows it while the inspector fills it in.
-                VaultCard(
-                    title: "Enter IP or Hostname…", subtitle: "ssh", isSelected: true,
-                    showsEdit: false, isPlaceholder: true, onEdit: {}
-                ) {
-                    SymbolBadge(symbol: "server.rack")
+                // The new host's card or row, in the current view, while the inspector fills it in.
+                if layout == .grid {
+                    VaultCard(
+                        title: "Enter IP or Hostname…", subtitle: "ssh", isSelected: true,
+                        showsEdit: false, isPlaceholder: true, onEdit: {}
+                    ) {
+                        SymbolBadge(symbol: "server.rack")
+                    }
+                } else {
+                    VaultRow(title: "Enter IP or Hostname…", subtitle: "ssh", isSelected: true, onEdit: {}) {
+                        SymbolBadge(symbol: "server.rack", size: NK.size.cardIcon)
+                    }
                 }
             }
             ForEach(hosts, id: \.itemId) { host in
@@ -365,7 +374,7 @@ struct HostsScreen: View {
                             detail: host.tags.joined(separator: ", "),
                             isSelected: isMarked(host.id), onEdit: { inspected = .host(host) }
                         ) {
-                            OSBadge(hostLabel: host.label, tags: host.tags, size: 32)
+                            OSBadge(hostLabel: host.label, tags: host.tags, size: NK.size.cardIcon)
                         }
                     }
                 }

@@ -86,7 +86,9 @@ struct VaultRow<Badge: View>: View {
                 .opacity(hovering ? 1 : 0)
                 .help("Edit")
         }
-        .padding(.horizontal, NK.space.md)
+        // The badge sits near the section title's edge, as in Termius's list.
+        .padding(.leading, NK.space.xs)
+        .padding(.trailing, NK.space.md)
         .frame(height: NK.size.row)
         .background(
             RoundedRectangle(cornerRadius: NK.radius.lg)
