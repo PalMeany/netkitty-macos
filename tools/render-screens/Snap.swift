@@ -286,6 +286,27 @@ struct Snap {
                 SessionPanesView(tab: sessions.activeTab!).background(splitChrome.terminal)
             }, "09-split-broadcast", CGSize(width: 1400, height: 760), true)
 
+        // Two by two: web-1 and db on top, each split down, the middle divider dragged.
+        sessions.toggleBroadcast()
+        if let tab = sessions.activeTab, tab.layout.panes.count == 2 {
+            let (left, right) = (tab.layout.panes[0], tab.layout.panes[1])
+            tab.focus(left)
+            if let edge = app.vault.hosts.first(where: { $0.label == "edge" }) {
+                sessions.split(.vertical, hostId: edge.itemId)
+            }
+            tab.focus(right)
+            if let bastion = app.vault.hosts.first(where: { $0.label == "bastion" }) {
+                sessions.split(.vertical, hostId: bastion.itemId)
+            }
+            tab.setRatio(0.58, at: [])
+            tab.focus(left)
+            tab.orderedPanes.forEach { $0.model.setPhaseForRendering(.running) }
+        }
+        render(
+            window(app, sessions, dark: true, chrome: splitChrome) {
+                SessionPanesView(tab: sessions.activeTab!).background(splitChrome.terminal)
+            }, "09b-split-grid", CGSize(width: 1400, height: 760), true)
+
         print("rendered to \(out.path)")
 
         func render<V: View>(_ view: V, _ name: String, _ size: CGSize, _ dark: Bool) {

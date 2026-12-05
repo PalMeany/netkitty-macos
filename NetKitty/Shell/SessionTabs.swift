@@ -2,8 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// One session tab of the main window: one terminal, or up to four split side by side or
-/// stacked.
+/// One session tab of the main window: one terminal, or several in nested splits.
 @MainActor
 @Observable
 final class SessionTab: Identifiable {
@@ -56,8 +55,21 @@ final class SessionTab: Identifiable {
     }
 
     func focus(_ direction: PaneLayout.Direction) {
-        layout.focus(direction)
+        layout.focus(direction, in: paneArea)
         terminal.view.window?.makeFirstResponder(terminal.view)
+    }
+
+    /// The size the panes were last drawn in, so that the arrows follow what is on screen.
+    @ObservationIgnored var paneArea = CGSize(width: 1, height: 1)
+
+    /// Dragging a divider.
+    func setRatio(_ ratio: Double, at path: [SplitSide]) {
+        layout.setRatio(ratio, at: path)
+    }
+
+    /// Double-clicking a divider.
+    func equalize(at path: [SplitSide]) {
+        layout.equalize(at: path)
     }
 
     func focusNext() {
@@ -348,7 +360,7 @@ final class SessionManager {
             let panes = [tab.terminal] + tab.orderedPanes.filter { $0.model.id != focused }
             closedTabs.record(
                 ClosedTab(
-                    hostIds: panes.map(\.model.hostId), sideBySide: tab.layout.axis == .horizontal,
+                    hostIds: panes.map(\.model.hostId), sideBySide: tab.layout.shape != .rows,
                     customTitle: tab.customTitle))
         }
         tabs[id]?.closeAll()

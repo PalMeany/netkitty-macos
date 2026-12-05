@@ -1,11 +1,17 @@
+import AppKit
 import SwiftUI
 
-/// A session tab's terminals: one, or several side by side or stacked, with the focused one
-/// outlined and a bar while keys go to all of them.
+/// A session tab's terminals: one, or several in nested splits with dividers that drag,
+/// with the focused one outlined and a bar while keys go to all of them.
 struct SessionPanesView: View {
     let tab: SessionTab
     @Environment(SessionManager.self) private var sessions
     @Environment(\.chrome) private var chrome
+
+    /// The gap between panes, which is also where a divider is grabbed.
+    static let spacing: CGFloat = 8
+    /// No pane gets smaller than this by dragging a divider: a header and a few lines.
+    static let minimumPane = CGSize(width: 180, height: 110)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,27 +28,101 @@ struct SessionPanesView: View {
         }
     }
 
-    @ViewBuilder
     private var split: some View {
-        let layout = tab.layout.axis == .horizontal
-            ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
-        let shown = tab.layout.zoomed.map { id in tab.orderedPanes.filter { $0.model.id == id } }
-            ?? tab.orderedPanes
-        layout {
-            ForEach(shown, id: \.model.id) { pane in
-                PaneView(
-                    pane: pane, isFocused: tab.layout.focused == pane.model.id,
-                    broadcast: tab.broadcast, isZoomed: tab.layout.zoomed == pane.model.id,
-                    onClose: { sessions.closePane(pane.model.id, in: tab.id) },
-                    onFocus: {
-                        tab.focus(pane.model.id)
-                        pane.view.window?.makeFirstResponder(pane.view)
-                    },
-                    onBroadcast: { sessions.toggleBroadcast() },
-                    onZoom: { tab.toggleZoom(pane.model.id) }
-                )
+        GeometryReader { proxy in
+            let area = CGRect(origin: .zero, size: proxy.size)
+            let layout = tab.layout
+            let frames = layout.frames(in: area, spacing: Self.spacing)
+            let shown = layout.zoomed.map { id in tab.orderedPanes.filter { $0.model.id == id } } ?? tab.orderedPanes
+            ZStack(alignment: .topLeading) {
+                ForEach(shown, id: \.model.id) { pane in
+                    let frame = layout.zoomed == nil ? frames[pane.model.id] ?? area : area
+                    paneView(pane)
+                        .frame(width: max(0, frame.width), height: max(0, frame.height))
+                        .position(x: frame.midX, y: frame.midY)
+                }
+                if layout.zoomed == nil {
+                    ForEach(layout.dividers(in: area, spacing: Self.spacing), id: \.path) { divider in
+                        SplitDividerHandle(tab: tab, divider: divider)
+                    }
+                }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .coordinateSpace(name: SplitDividerHandle.space)
+            .onAppear { tab.paneArea = proxy.size }
+            .onChange(of: proxy.size) { _, size in tab.paneArea = size }
         }
+    }
+
+    private func paneView(_ pane: TerminalTab) -> some View {
+        PaneView(
+            pane: pane, isFocused: tab.layout.focused == pane.model.id,
+            broadcast: tab.broadcast, isZoomed: tab.layout.zoomed == pane.model.id,
+            onClose: { sessions.closePane(pane.model.id, in: tab.id) },
+            onFocus: {
+                tab.focus(pane.model.id)
+                pane.view.window?.makeFirstResponder(pane.view)
+            },
+            onBroadcast: { sessions.toggleBroadcast() },
+            onZoom: { tab.toggleZoom(pane.model.id) }
+        )
+    }
+}
+
+/// The gap between two sides of a split: drag it to resize them, double-click it to make
+/// them equal. It shows a thin line in the accent while the pointer is on it.
+private struct SplitDividerHandle: View {
+    static let space = "splitPanes"
+
+    let tab: SessionTab
+    let divider: SplitDivider
+    @Environment(\.chrome) private var chrome
+    @State private var hovering = false
+    @State private var dragging = false
+
+    private var isUpright: Bool { divider.axis == .horizontal }
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(chrome.accent)
+                    .frame(width: isUpright ? 2 : nil, height: isUpright ? nil : 2)
+                    .padding(isUpright ? .vertical : .horizontal, 4)
+                    .opacity(hovering || dragging ? 0.8 : 0)
+                    .animation(.easeOut(duration: 0.12), value: hovering || dragging)
+            }
+            .contentShape(Rectangle())
+            .frame(width: divider.frame.width, height: divider.frame.height)
+            .position(x: divider.frame.midX, y: divider.frame.midY)
+            .onHover { inside in
+                hovering = inside
+                if inside {
+                    (isUpright ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
+                    .onChanged { value in
+                        dragging = true
+                        let position = isUpright ? value.location.x : value.location.y
+                        let length = isUpright ? divider.container.width : divider.container.height
+                        let ratio = tab.layout.clampedRatio(
+                            divider.ratio(at: position, spacing: SessionPanesView.spacing), at: divider.path,
+                            container: length, minimum: SessionPanesView.minimumPane,
+                            spacing: SessionPanesView.spacing)
+                        tab.setRatio(ratio, at: divider.path)
+                    }
+                    .onEnded { _ in dragging = false }
+            )
+            .simultaneousGesture(TapGesture(count: 2).onEnded { tab.equalize(at: divider.path) })
+            .help("Drag to resize. Double-click to make the panes equal.")
+            .accessibilityElement()
+            .accessibilityLabel("Pane divider")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Make Panes Equal") { tab.equalize(at: divider.path) }
     }
 }
 

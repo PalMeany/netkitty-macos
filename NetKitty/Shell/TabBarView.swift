@@ -219,7 +219,7 @@ private struct SessionTabButton: View {
             .accessibilityIdentifier("closeTab")
             // A split tab keeps its split glyph before the title in every state.
             if tab.layout.isSplit {
-                Image(systemName: tab.layout.axis == .horizontal ? "square.split.2x1" : "square.split.1x2")
+                Image(systemName: tab.layout.shape.symbol)
                     .font(.system(size: 11))
                     .foregroundStyle(isSelected ? chrome.activeTabText : chrome.secondaryText)
                     .accessibilityHidden(true)
@@ -285,6 +285,18 @@ private struct SessionTabButton: View {
         .accessibilityAction { sessions.strip.select(.session(tab.id)) }
         .accessibilityAction(named: "Close Tab") { sessions.close(tab.id) }
         .accessibilityIdentifier("sessionTab")
+    }
+}
+
+extension PaneLayout.Shape {
+    /// The glyph of a split tab.
+    var symbol: String {
+        switch self {
+        case .single: "apple.terminal"
+        case .columns: "square.split.2x1"
+        case .rows: "square.split.1x2"
+        case .grid: "square.grid.2x2"
+        }
     }
 }
 
