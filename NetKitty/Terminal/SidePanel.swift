@@ -56,14 +56,9 @@ struct TerminalSidePanel: View {
                     .accessibilityLabel(page.title)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
+                // No close button here: the toolbar's sidebar button and ⌘. hide the panel,
+                // as in Termius.
                 Spacer()
-                Button {
-                    sessions.sidePanel = nil
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(ChromeIconButtonStyle())
-                .help("Hide Side Panel (⌘.)")
             }
             .padding(NK.space.sm)
 
@@ -228,13 +223,14 @@ private struct PanelSearch: View {
                     .foregroundStyle(chrome.secondaryText)
                     .frame(width: 22, height: 22)
                     .help("Find Previous (⇧⌘G)")
+                    .disabled(sessions.search.query.isEmpty)
                 Button { sessions.findNext() } label: { Image(systemName: "chevron.down") }
                     .buttonStyle(.plain)
                     .foregroundStyle(chrome.secondaryText)
                     .frame(width: 22, height: 22)
                     .help("Find Next (⌘G)")
+                    .disabled(sessions.search.query.isEmpty)
             }
-            .disabled(false)
             .font(NK.Fonts.body)
             .padding(.leading, 10)
             .padding(.trailing, 4)
@@ -599,6 +595,7 @@ private struct PanelAppearance: View {
 
     var body: some View {
         @Bindable var settings = app.terminalSettings
+        ScrollViewReader { proxy in
         NKScrollView {
             VStack(alignment: .leading, spacing: NK.space.md) {
                 Button {
@@ -660,16 +657,21 @@ private struct PanelAppearance: View {
                 PanelSectionTitle(title: "Themes")
                 ThemeRow(
                     theme: .system(dark: scheme == .dark), name: "Match System",
-                    isSelected: settings.themeId == TerminalTheme.systemId
+                    isSelected: settings.themeId == TerminalTheme.systemId, isSystem: true
                 ) { settings.themeId = TerminalTheme.systemId }
+                .id(TerminalTheme.systemId)
                 ForEach(TerminalTheme.catalog) { theme in
                     ThemeRow(theme: theme, name: theme.name, isSelected: settings.themeId == theme.id) {
                         settings.themeId = theme.id
                     }
+                    .id(theme.id)
                 }
             }
             .padding(.horizontal, NK.space.md)
             .padding(.bottom, NK.space.md)
+        }
+        // The theme in use is in view when the page opens, as in Termius.
+        .onAppear { proxy.scrollTo(settings.themeId, anchor: .center) }
         }
     }
 
@@ -691,6 +693,7 @@ private struct ThemeRow: View {
     let theme: TerminalTheme
     let name: String
     let isSelected: Bool
+    var isSystem = false
     let action: () -> Void
     @Environment(\.chrome) private var chrome
     @State private var hovering = false
@@ -698,7 +701,7 @@ private struct ThemeRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: NK.space.md) {
-                ThemeSwatch(theme: theme)
+                if isSystem { SystemThemeSwatch() } else { ThemeSwatch(theme: theme) }
                 Text(verbatim: name)
                     .font(NK.Fonts.body)
                     .foregroundStyle(chrome.text)
@@ -718,6 +721,19 @@ private struct ThemeRow: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Match System: the dark theme at the left and the light one at the right, so that it does
+/// not look like either of them.
+struct SystemThemeSwatch: View {
+    var body: some View {
+        ZStack {
+            ThemeSwatch(theme: .system(dark: true))
+            ThemeSwatch(theme: .system(dark: false))
+                .mask(HStack(spacing: 0) { SwiftUI.Color.clear; SwiftUI.Color.black })
+        }
+        .accessibilityHidden(true)
     }
 }
 

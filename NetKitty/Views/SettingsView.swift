@@ -244,7 +244,8 @@ private struct TerminalSettingsView: View {
                 ThemeCard(
                     name: "Match System",
                     theme: settings.theme(darkAppearance: scheme == .dark),
-                    selected: settings.themeId == TerminalTheme.systemId
+                    selected: settings.themeId == TerminalTheme.systemId,
+                    isSystem: true
                 ) { settings.themeId = TerminalTheme.systemId }
                 ForEach(TerminalTheme.catalog) { theme in
                     ThemeCard(name: theme.name, theme: theme, selected: settings.themeId == theme.id) {
@@ -267,12 +268,13 @@ private struct ThemeCard: View {
     let name: String
     let theme: TerminalTheme
     let selected: Bool
+    var isSystem = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: NK.space.md) {
-                ThemeSwatch(theme: theme)
+                if isSystem { SystemThemeSwatch() } else { ThemeSwatch(theme: theme) }
                 Text(verbatim: name)
                     .font(NK.Fonts.body)
                     .foregroundStyle(NK.Palette.text)
