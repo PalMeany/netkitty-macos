@@ -118,11 +118,20 @@ struct SheetButtons: View {
             }
             Spacer()
             Button("Cancel", role: .cancel, action: onCancel)
+                .buttonStyle(NKToolbarButtonStyle(prominent: true))
                 .keyboardShortcut(.cancelAction)
-            Button(confirm, role: destructive ? .destructive : nil, action: onConfirm)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!enabled || working)
-                .accessibilityIdentifier("sheetConfirm")
+            Group {
+                if destructive {
+                    Button(confirm, role: .destructive, action: onConfirm)
+                        .buttonStyle(NKChipButtonStyle(tint: NK.Palette.danger))
+                } else {
+                    Button(confirm, action: onConfirm)
+                        .buttonStyle(NKPrimaryButtonStyle())
+                }
+            }
+            .keyboardShortcut(.defaultAction)
+            .disabled(!enabled || working)
+            .accessibilityIdentifier("sheetConfirm")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)

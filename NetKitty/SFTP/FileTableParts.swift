@@ -61,6 +61,7 @@ struct FileNameCell: View {
                 : isDirectory ? "folder.fill" : isLink ? "arrow.up.right.square" : "doc")
                 .font(.system(size: 15))
                 .foregroundStyle(warning != nil ? NK.Palette.danger : isDirectory ? NK.Palette.accent : NK.Palette.secondaryText)
+                .opacity(dimmed && warning == nil ? 0.55 : 1)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {

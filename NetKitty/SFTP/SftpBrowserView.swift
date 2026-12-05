@@ -307,7 +307,9 @@ struct SftpBrowserView: View {
                 .help("Forward")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
-                    ForEach(Array(RemotePath.crumbs(of: model.path).enumerated()), id: \.offset) {
+                    // As the local pane and Termius: no root `/` once inside a folder.
+                    let all = RemotePath.crumbs(of: model.path)
+                    ForEach(Array((all.count > 1 ? Array(all.dropFirst()) : all).enumerated()), id: \.offset) {
                         index, crumb in
                         if index > 0 {
                             Image(systemName: "chevron.right")
@@ -529,23 +531,27 @@ struct NameSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: NK.space.md) {
+                Text(verbatim: title).font(NK.Fonts.title).foregroundStyle(NK.Palette.text)
                 if let current, current != initial {
-                    LabeledContent("Current name") { Text(verbatim: current) }
+                    NKDetailRow(title: "Current name", value: current)
                 }
-                TextField(title, text: $name)
-                    .accessibilityIdentifier("sftpName")
+                NKField(symbol: "doc", prompt: "Name", text: $name, identifier: "sftpName")
+                if !name.isEmpty, !valid {
+                    Text("A name can’t hold a slash or be . or ..")
+                        .font(NK.Fonts.caption)
+                        .foregroundStyle(NK.Palette.danger)
+                }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .frame(minHeight: 80)
+            .padding(NK.space.xl)
             SheetButtons(confirm: confirm, enabled: valid, onCancel: { dismiss() }) {
                 onConfirm(name)
                 dismiss()
             }
         }
-        .sheetForm(width: 380)
+        .frame(width: 380)
+        .background(NK.Palette.overlay)
         .onAppear { name = initial }
     }
 }
@@ -567,7 +573,8 @@ struct PermissionsSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(verbatim: UntrustedText.visible(entry.name))
-                    .font(.headline)
+                    .font(NK.Fonts.title)
+                    .foregroundStyle(NK.Palette.text)
                 Grid(alignment: .leading, verticalSpacing: 8) {
                     GridRow {
                         Text("")
@@ -575,31 +582,33 @@ struct PermissionsSheet: View {
                         Text("Write")
                         Text("Execute")
                     }
-                    .foregroundStyle(.secondary)
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.secondaryText)
                     row("Owner", shift: 6)
                     row("Group", shift: 3)
                     row("Others", shift: 0)
                 }
                 Text(verbatim: String(format: "%03o  %@", mode, RemotePath.modeString(mode)))
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(NK.Palette.secondaryText)
             }
-            .padding(20)
+            .padding(NK.space.xl)
             SheetButtons(confirm: "Apply", onCancel: { dismiss() }) {
                 onConfirm(mode)
                 dismiss()
             }
         }
         .frame(width: 340)
+        .background(NK.Palette.overlay)
         .onAppear { mode = (entry.permissions ?? 0o644) & 0o777 }
     }
 
     private func row(_ title: String, shift: UInt32) -> some View {
         GridRow {
-            Text(title)
-            Toggle("", isOn: bit(0o4 << shift)).labelsHidden()
-            Toggle("", isOn: bit(0o2 << shift)).labelsHidden()
-            Toggle("", isOn: bit(0o1 << shift)).labelsHidden()
+            Text(title).font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
+            Toggle("", isOn: bit(0o4 << shift)).labelsHidden().tint(NK.Palette.accentFill)
+            Toggle("", isOn: bit(0o2 << shift)).labelsHidden().tint(NK.Palette.accentFill)
+            Toggle("", isOn: bit(0o1 << shift)).labelsHidden().tint(NK.Palette.accentFill)
         }
     }
 }

@@ -185,25 +185,7 @@ struct HostPicker: View {
             ScrollView {
                 LazyVStack(spacing: NK.space.xs) {
                     ForEach(hosts, id: \.itemId) { host in
-                        Button {
-                            onPick(host)
-                        } label: {
-                            HStack(spacing: NK.space.md) {
-                                OSBadge(hostLabel: host.label, tags: host.tags, size: 28)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(verbatim: host.label).font(NK.Fonts.body)
-                                        .foregroundStyle(NK.Palette.text)
-                                    Text(verbatim: host.address).font(NK.Fonts.caption)
-                                        .foregroundStyle(NK.Palette.secondaryText)
-                                }
-                                Spacer()
-                            }
-                            .padding(.horizontal, NK.space.md)
-                            .frame(height: 46)
-                            .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                        HostPickerRow(host: host) { onPick(host) }
                     }
                 }
                 .frame(maxWidth: 420)
@@ -248,3 +230,37 @@ struct NKSearchField: View {
         }
     }
 }
+
+/// A host to pick, lit under the pointer as the cards are.
+private struct HostPickerRow: View {
+    let host: HostRecord
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: NK.space.md) {
+                OSBadge(hostLabel: host.label, tags: host.tags, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: host.label).font(NK.Fonts.body)
+                        .foregroundStyle(NK.Palette.text)
+                    Text(verbatim: host.address).font(NK.Fonts.caption)
+                        .foregroundStyle(NK.Palette.secondaryText)
+                }
+                Spacer()
+                if hovering {
+                    Image(systemName: "arrow.right").foregroundStyle(NK.Palette.accent)
+                }
+            }
+            .padding(.horizontal, NK.space.md)
+            .frame(height: 46)
+            .background(
+                RoundedRectangle(cornerRadius: NK.radius.lg)
+                    .fill(hovering ? NK.Palette.hover : NK.Palette.surface))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+

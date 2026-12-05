@@ -157,6 +157,12 @@ struct LocalPaneView: View {
         }
         .contextMenu(forSelectionType: String.self) { ids in
             let entries = model.entries.filter { ids.contains($0.id) }
+            if let entry = entries.first, entries.count == 1 {
+                Button("Open") {
+                    if entry.isDirectory { model.open(entry) } else { NSWorkspace.shared.open(entry.url) }
+                }
+                Divider()
+            }
             if let onUpload, !entries.isEmpty {
                 Button("Upload to Remote") { onUpload(entries.map(\.url)) }
             }
@@ -166,8 +172,9 @@ struct LocalPaneView: View {
             if !entries.isEmpty {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(entries.map(\.url)) }
             }
-            Divider().overlay(NK.Palette.subtleBorder)
+            Divider()
             Button("New Folder…") { newFolder = true }
+            Button("Refresh") { model.reload() }
             if !entries.isEmpty {
                 Divider().overlay(NK.Palette.subtleBorder)
                 Button("Move to Trash", role: .destructive) { trashing = entries }
