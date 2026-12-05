@@ -43,15 +43,25 @@ extension SnippetRecord {
 }
 
 extension SnippetText {
-    /// Snippets with no package first, then each package by name.
-    static func grouped(_ snippets: [SnippetRecord]) -> [(package: String?, snippets: [SnippetRecord])] {
+    /// Snippets with no package first, then each package by name. Packages and the
+    /// snippets in them follow the sort, A–z or Z–a.
+    static func grouped(
+        _ snippets: [SnippetRecord], sort: HostSort = .nameAscending
+    ) -> [(package: String?, snippets: [SnippetRecord])] {
         let byPackage = Dictionary(grouping: snippets) { $0.package }
-        let names = byPackage.keys.compactMap { $0 }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let names = VaultListing.sorted(byPackage.keys.compactMap { $0 }, by: sort, name: { $0 })
+        func ordered(_ items: [SnippetRecord]) -> [SnippetRecord] {
+            VaultListing.sorted(items, by: sort, name: title, tiebreak: \.itemId)
+        }
         var result: [(String?, [SnippetRecord])] = []
-        if let loose = byPackage[nil] { result.append((nil, loose)) }
-        for name in names { result.append((name, byPackage[name] ?? [])) }
+        if let loose = byPackage[nil] { result.append((nil, ordered(loose))) }
+        for name in names { result.append((name, ordered(byPackage[name] ?? []))) }
         return result
+    }
+
+    /// What a snippet's card is called: its label, or the script's first line.
+    static func title(_ snippet: SnippetRecord) -> String {
+        snippet.label.isEmpty ? preview(snippet.script, limit: 40) : snippet.label
     }
 
     static func packages(_ snippets: [SnippetRecord]) -> [String] {

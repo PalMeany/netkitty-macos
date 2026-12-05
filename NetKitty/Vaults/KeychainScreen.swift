@@ -31,6 +31,8 @@ struct KeychainScreen: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @FocusState private var searchFocused: Bool
+    @AppStorage(VaultViewSection.keychain.layoutKey) private var layout: VaultLayout = .grid
+    @AppStorage(VaultViewSection.keychain.sortKey) private var sort: HostSort = .nameAscending
     @State private var inspected: KeychainItem?
     /// A card whose Delete was picked from its menu, waiting for the answer.
     @State private var deleting: KeychainItem?
@@ -50,9 +52,9 @@ struct KeychainScreen: View {
         return false
     }
 
-    private var keys: [SshKeyRecord] { KeychainListing.keys(app.vault.sshKeys, matching: search) }
+    private var keys: [SshKeyRecord] { KeychainListing.keys(app.vault.sshKeys, matching: search, sort: sort) }
     private var identities: [IdentityRecord] {
-        KeychainListing.identities(app.vault.identities, matching: search)
+        KeychainListing.identities(app.vault.identities, matching: search, sort: sort)
     }
 
     var body: some View {
@@ -80,7 +82,8 @@ struct KeychainScreen: View {
                                 GridSectionTitle(title: "Keys")
                                 grid {
                                     if case .newKey(let importing)? = inspected {
-                                        VaultCard(
+                                        VaultItemView(
+                                            layout: layout,
                                             title: importing ? "Import a key…" : "Name the new key…", subtitle: "Type ED25519",
                                             isSelected: true, showsEdit: false, isPlaceholder: true, onEdit: {}
                                         ) { SymbolBadge(symbol: "key.fill") }
@@ -92,8 +95,8 @@ struct KeychainScreen: View {
                                 GridSectionTitle(title: "Identities")
                                 grid {
                                     if case .identity(let draft)? = inspected, draft.id == nil {
-                                        VaultCard(
-                                            title: "Set a Label…", subtitle: "username",
+                                        VaultItemView(
+                                            layout: layout, title: "Set a Label…", subtitle: "username",
                                             isSelected: true, showsEdit: false, isPlaceholder: true, onEdit: {}
                                         ) { SymbolBadge(symbol: "person.text.rectangle.fill") }
                                     }
@@ -162,9 +165,7 @@ struct KeychainScreen: View {
     }
 
     private func grid<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
-            spacing: NK.space.md, content: content)
+        VaultItemsGrid(layout: layout, content: content)
     }
 
     private var toolbar: some View {
@@ -186,6 +187,7 @@ struct KeychainScreen: View {
             NKSearchField(text: $search, prompt: "Search keys and identities", focus: $searchFocused)
                 .focusesOnFind($searchFocused)
                 .frame(maxWidth: 260)
+            VaultViewControls(layout: $layout, sort: $sort, identifier: "keychain")
         }
         .padding(.horizontal, NK.space.xl)
         .padding(.vertical, NK.space.md)
@@ -194,8 +196,9 @@ struct KeychainScreen: View {
     }
 
     private func keyCard(_ key: SshKeyRecord) -> some View {
-        VaultCard(
-            title: key.label, subtitle: KeychainListing.keySubtitle(key),
+        VaultItemView(
+            layout: layout, title: key.label, subtitle: KeychainListing.keySubtitle(key),
+            detail: KeychainListing.shortFingerprint(key.fingerprintSha256),
             isSelected: inspected?.itemId == key.id, locked: key.readOnly,
             onEdit: { inspected = .key(key) }
         ) {
@@ -212,10 +215,12 @@ struct KeychainScreen: View {
     }
 
     private func identityCard(_ identity: IdentityRecord) -> some View {
-        VaultCard(
-            title: identity.label,
+        VaultItemView(
+            layout: layout, title: identity.label,
             subtitle: KeychainListing.identitySubtitle(
                 identity, keyLabel: app.vault.sshKey(identity.sshKeyId)?.label),
+            detail: KeychainListing.hostCountText(
+                KeychainListing.hostCount(using: identity.itemId, in: app.vault)),
             isSelected: inspected?.itemId == identity.id, locked: identity.readOnly,
             onEdit: { inspected = .identity(identity) }
         ) {

@@ -5,6 +5,9 @@ struct SnippetsScreen: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @FocusState private var searchFocused: Bool
+    @AppStorage(VaultViewSection.snippets.layoutKey) private var layout: VaultLayout = .grid
+    @AppStorage(VaultViewSection.snippets.sortKey) private var sort: HostSort = .nameAscending
+    @State private var tagFilter: Set<String> = []
     @State private var editing: SnippetRecord?
     /// The id a new snippet open in the inspector was saved as, so that it keeps its inspector.
     @State private var savedDraftId: String?
@@ -15,7 +18,8 @@ struct SnippetsScreen: View {
     }
 
     private var groups: [(package: String?, snippets: [SnippetRecord])] {
-        SnippetText.grouped(SnippetText.filter(app.vault.snippets, query: search))
+        let matching = SnippetText.filter(app.vault.snippets, query: search)
+        return SnippetText.grouped(VaultListing.tagged(matching, with: tagFilter, tags: \.tags), sort: sort)
     }
 
     private var draft: SnippetRecord? {
@@ -24,8 +28,8 @@ struct SnippetsScreen: View {
     }
 
     private var draftCard: some View {
-        VaultCard(
-            title: "Set a Label or Script…", subtitle: "", isSelected: true,
+        VaultItemView(
+            layout: layout, title: "Set a Label or Script…", subtitle: "", isSelected: true,
             showsEdit: false, isPlaceholder: true, onEdit: {}
         ) { SymbolBadge(symbol: "curlybraces", color: NK.Palette.group) }
     }
@@ -50,19 +54,13 @@ struct SnippetsScreen: View {
                             // no snippet is in that package yet.
                             if let draft, !groups.contains(where: { $0.package == draft.package }) {
                                 GridSectionTitle(title: draft.package ?? "Snippets")
-                                LazyVGrid(
-                                    columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
-                                    spacing: NK.space.md
-                                ) {
+                                VaultItemsGrid(layout: layout) {
                                     draftCard
                                 }
                             }
                             ForEach(groups, id: \.package) { group in
                                 GridSectionTitle(title: group.package ?? "Snippets")
-                                LazyVGrid(
-                                    columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
-                                    spacing: NK.space.md
-                                ) {
+                                VaultItemsGrid(layout: layout) {
                                     if let draft, draft.package == group.package { draftCard }
                                     ForEach(group.snippets, id: \.itemId) { snippet in
                                         card(snippet)
@@ -70,7 +68,9 @@ struct SnippetsScreen: View {
                                 }
                             }
                             if groups.isEmpty && draft == nil {
-                                NKEmptyState(symbol: "magnifyingglass", title: "No snippets match", message: "Try another name, script, package or tag.")
+                                NKEmptyState(
+                                    symbol: "magnifyingglass", title: "No snippets match",
+                                    message: tagFilter.isEmpty ? "Try another name, script, package or tag." : "Try another search, or clear the tag filter.")
                                     .frame(maxWidth: .infinity, minHeight: 360)
                             }
                         }
@@ -122,6 +122,10 @@ struct SnippetsScreen: View {
             NKSearchField(text: $search, prompt: "Search snippets", focus: $searchFocused)
                 .focusesOnFind($searchFocused)
                 .frame(maxWidth: 260)
+            VaultViewControls(
+                layout: $layout, sort: $sort,
+                tags: VaultListing.allTags(app.vault.snippets, tags: \.tags), tagFilter: $tagFilter,
+                identifier: "snippets")
         }
         .padding(.horizontal, NK.space.xl)
         .padding(.vertical, NK.space.md)
@@ -130,9 +134,10 @@ struct SnippetsScreen: View {
     }
 
     private func card(_ snippet: SnippetRecord) -> some View {
-        VaultCard(
-            title: snippet.label.isEmpty ? SnippetText.preview(snippet.script, limit: 40) : snippet.label,
+        VaultItemView(
+            layout: layout, title: SnippetText.title(snippet),
             subtitle: SnippetText.preview(snippet.script, limit: 60),
+            detail: snippet.tags.joined(separator: ", "),
             isSelected: editing?.id != nil && editing?.id == snippet.id,
             locked: snippet.readOnly, onEdit: { editing = snippet }
         ) {

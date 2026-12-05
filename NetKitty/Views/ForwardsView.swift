@@ -5,6 +5,8 @@ struct ForwardsView: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @FocusState private var searchFocused: Bool
+    @AppStorage(VaultViewSection.forwards.layoutKey) private var layout: VaultLayout = .grid
+    @AppStorage(VaultViewSection.forwards.sortKey) private var sort: HostSort = .nameAscending
     @State private var editing: PortForwardRecord?
     @State private var hovered: String?
 
@@ -21,12 +23,7 @@ struct ForwardsView: View {
     }
 
     private var forwards: [PortForwardRecord] {
-        let words = search.lowercased().split(whereSeparator: \.isWhitespace)
-        return app.vault.forwards.filter { record in
-            let host = app.vault.host(record.hostId)?.label ?? ""
-            let haystack = "\(record.label) \(host) \(ForwardForm.route(record))".lowercased()
-            return words.allSatisfy { haystack.contains($0) }
-        }
+        ForwardForm.filter(app.vault.forwards, query: search, sort: sort) { app.vault.host($0)?.label ?? "" }
     }
 
     var body: some View {
@@ -54,10 +51,7 @@ struct ForwardsView: View {
                     NKScrollView {
                         VStack(alignment: .leading, spacing: NK.space.md) {
                             GridSectionTitle(title: "Port Forwarding")
-                            LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: 300), spacing: NK.space.md)],
-                                spacing: NK.space.md
-                            ) {
+                            VaultItemsGrid(layout: layout, minimum: 300) {
                                 if let editing, editing.id == nil {
                                     draftCard(editing)
                                 }
@@ -103,6 +97,7 @@ struct ForwardsView: View {
             NKSearchField(text: $search, prompt: "Search rules", focus: $searchFocused)
                 .focusesOnFind($searchFocused)
                 .frame(maxWidth: 260)
+            VaultViewControls(layout: $layout, sort: $sort, identifier: "forwards")
         }
         .padding(.horizontal, NK.space.xl)
         .padding(.vertical, NK.space.md)
@@ -124,12 +119,23 @@ struct ForwardsView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, NK.space.md)
-        .frame(height: NK.size.card + 8)
-        .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: NK.radius.lg).strokeBorder(NK.Palette.accent, lineWidth: 2))
+        .frame(height: layout == .grid ? NK.size.card + 8 : NK.size.row)
+        .background(
+            RoundedRectangle(cornerRadius: NK.radius.lg)
+                .fill(layout == .grid ? NK.Palette.surface : NK.Palette.selected))
+        .overlay(
+            RoundedRectangle(cornerRadius: NK.radius.lg)
+                .strokeBorder(NK.Palette.accent, lineWidth: layout == .grid ? 2 : 1.5))
+    }
+
+    /// A card sits on the surface; a row is clear until hovered or picked, as on Hosts.
+    private func cardFill(hovered: Bool, selected: Bool) -> Color {
+        if layout == .grid { return hovered ? NK.Palette.hover : NK.Palette.surface }
+        return selected ? NK.Palette.selected : (hovered ? NK.Palette.hover : .clear)
     }
 
     private func card(_ record: PortForwardRecord) -> some View {
+        let isSelected = editing?.id != nil && editing?.id == record.id
         let kind = ForwardForm.kind(of: record)
         let host = app.vault.host(record.hostId)?.label ?? "Missing host"
         return HStack(spacing: NK.space.md) {
@@ -150,13 +156,13 @@ struct ForwardsView: View {
             ForwardStatusControl(record: record)
         }
         .padding(.horizontal, NK.space.md)
-        .frame(height: NK.size.card + 8)
+        .frame(height: layout == .grid ? NK.size.card + 8 : NK.size.row)
         .background(
             RoundedRectangle(cornerRadius: NK.radius.lg)
-                .fill(hovered == record.itemId ? NK.Palette.hover : NK.Palette.surface))
+                .fill(cardFill(hovered: hovered == record.itemId, selected: isSelected)))
         .overlay(
             RoundedRectangle(cornerRadius: NK.radius.lg)
-                .strokeBorder(editing?.id != nil && editing?.id == record.id ? NK.Palette.accent : .clear, lineWidth: 2)
+                .strokeBorder(isSelected ? NK.Palette.accent : .clear, lineWidth: layout == .grid ? 2 : 1.5)
         )
         .contentShape(Rectangle())
         .onHover { inside in
@@ -447,6 +453,8 @@ struct KnownHostsView: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @FocusState private var searchFocused: Bool
+    @AppStorage(VaultViewSection.knownHosts.layoutKey) private var layout: VaultLayout = .grid
+    @AppStorage(VaultViewSection.knownHosts.sortKey) private var sort: HostSort = .nameAscending
     @State private var inspected: KnownHostRecord?
     @State private var forgetting: KnownHostRecord?
     @State private var error: String?
@@ -458,6 +466,7 @@ struct KnownHostsView: View {
                     Spacer()
                     NKSearchField(text: $search, prompt: "Search known hosts", focus: $searchFocused).frame(maxWidth: 260)
                         .focusesOnFind($searchFocused)
+                    VaultViewControls(layout: $layout, sort: $sort, identifier: "knownHosts")
                 }
                 .padding(.horizontal, NK.space.xl)
                 .padding(.vertical, NK.space.md)
@@ -475,13 +484,12 @@ struct KnownHostsView: View {
                     NKScrollView {
                         VStack(alignment: .leading, spacing: NK.space.md) {
                             GridSectionTitle(title: "Known Hosts")
-                            LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
-                                spacing: NK.space.md
-                            ) {
-                                ForEach(KnownHostListing.filter(app.vault.knownHosts, query: search), id: \.itemId) { known in
-                                    VaultCard(
+                            VaultItemsGrid(layout: layout) {
+                                ForEach(KnownHostListing.filter(app.vault.knownHosts, query: search, sort: sort), id: \.itemId) { known in
+                                    VaultItemView(
+                                        layout: layout,
                                         title: KnownHostListing.title(known), subtitle: KnownHostListing.subtitle(known),
+                                        detail: "First trusted \(KnownHostListing.firstSeen(known))",
                                         isSelected: inspected?.id == known.id, showsEdit: false,
                                         onEdit: { inspected = known }
                                     ) {

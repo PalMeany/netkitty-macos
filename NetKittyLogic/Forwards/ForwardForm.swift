@@ -46,6 +46,19 @@ enum ForwardForm {
         return nil
     }
 
+    /// Rules whose label, host or route hold every word of the query, by label A–z or Z–a.
+    static func filter(
+        _ records: [PortForwardRecord], query: String, sort: HostSort = .nameAscending,
+        hostLabel: (String) -> String
+    ) -> [PortForwardRecord] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        let matching = records.filter { record in
+            let haystack = "\(record.label) \(hostLabel(record.hostId)) \(route(record))".lowercased()
+            return words.allSatisfy { haystack.contains($0) }
+        }
+        return VaultListing.sorted(matching, by: sort, name: \.label, tiebreak: \.itemId)
+    }
+
     /// "127.0.0.1:8080 → db:5432", for a card.
     static func route(_ record: PortForwardRecord) -> String {
         let bind = "\(record.bindAddress):\(record.bindPort)"
@@ -73,13 +86,16 @@ enum KnownHostListing {
         return "\(type) · \(short)"
     }
 
-    static func filter(_ known: [KnownHostRecord], query: String) -> [KnownHostRecord] {
+    /// Known hosts holding every word of the query, by name A–z or Z–a.
+    static func filter(
+        _ known: [KnownHostRecord], query: String, sort: HostSort = .nameAscending
+    ) -> [KnownHostRecord] {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace)
-        guard !words.isEmpty else { return known }
-        return known.filter { record in
+        let matching = known.filter { record in
             let haystack = "\(record.host) \(record.port) \(record.algorithm) \(record.fingerprintSha256)".lowercased()
             return words.allSatisfy { haystack.contains($0) }
         }
+        return VaultListing.sorted(matching, by: sort, name: title, tiebreak: \.itemId)
     }
 
     static func firstSeen(_ known: KnownHostRecord) -> String {

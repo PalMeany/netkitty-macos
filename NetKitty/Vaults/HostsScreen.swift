@@ -1,8 +1,7 @@
 import SwiftUI
 
-enum HostsLayout: String {
-    case grid, list
-}
+/// The name the render script and older code use for the Hosts view choice.
+typealias HostsLayout = VaultLayout
 
 /// The Hosts section, as Termius lays it out: the omnibox, the section toolbar, then groups
 /// and hosts as cards. Single click selects, double click connects (or opens a group).
@@ -11,8 +10,8 @@ struct HostsScreen: View {
     @Binding var inspected: Inspected?
     @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
-    @AppStorage("hostsLayout") private var layout: HostsLayout = .grid
-    @AppStorage("hostsSort") private var sort: HostSort = .nameAscending
+    @AppStorage(VaultViewSection.hosts.layoutKey) private var layout: VaultLayout = .grid
+    @AppStorage(VaultViewSection.hosts.sortKey) private var sort: HostSort = .nameAscending
     @State private var search = ""
     @State private var tagFilter: Set<String> = []
     @State private var selection: String?
@@ -226,62 +225,9 @@ struct HostsScreen: View {
             .help("Local Terminal (⌘L)")
             .accessibilityIdentifier("localTerminal")
             Spacer()
-            Menu {
-                Picker("View", selection: $layout) {
-                    Label("Grid", systemImage: "square.grid.2x2").tag(HostsLayout.grid)
-                    Label("List", systemImage: "list.bullet").tag(HostsLayout.list)
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label("View", systemImage: layout == .grid ? "square.grid.2x2" : "list.bullet")
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(NK.Palette.text)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 32, height: 32)
-            .help("Grid or list")
-            .accessibilityIdentifier("hostsView")
-            Menu {
-                if app.vault.allTags.isEmpty {
-                    Text("No tags yet")
-                }
-                ForEach(app.vault.allTags, id: \.self) { tag in
-                    Toggle(tag, isOn: Binding(
-                        get: { tagFilter.contains(tag) },
-                        set: { on in
-                            if on { tagFilter.insert(tag) } else { tagFilter.remove(tag) }
-                        }))
-                }
-                if !tagFilter.isEmpty {
-                    Divider()
-                    Button("Clear Filter") { tagFilter = [] }
-                }
-            } label: {
-                Label("Filter by Tag", systemImage: tagFilter.isEmpty ? "tag" : "tag.fill")
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(tagFilter.isEmpty ? NK.Palette.text : NK.Palette.accent)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 32, height: 32)
-            .help("Filter by tag")
-            .accessibilityIdentifier("hostsTagFilter")
-            Menu {
-                Picker("Sort", selection: $sort) {
-                    ForEach(HostSort.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label("Sort", systemImage: "arrow.up.arrow.down")
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(sort == .nameAscending ? NK.Palette.text : NK.Palette.accent)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 32, height: 32)
-            .help("Sort")
-            .accessibilityIdentifier("hostsSort")
+            VaultViewControls(
+                layout: $layout, sort: $sort, tags: app.vault.allTags, tagFilter: $tagFilter,
+                identifier: "hosts")
         }
         .frame(height: 36)
     }

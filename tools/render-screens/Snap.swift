@@ -140,6 +140,43 @@ struct Snap {
                     KnownHostsView()
                 }
             }, "14-known-hosts-\(suffix)", size, dark)
+            // The other sections as lists, each keeping its own choice, sorted Z–a.
+            for section in [VaultViewSection.keychain, .snippets, .forwards, .knownHosts] {
+                UserDefaults.standard.set(VaultLayout.list.rawValue, forKey: section.layoutKey)
+                UserDefaults.standard.set(HostSort.nameDescending.rawValue, forKey: section.sortKey)
+            }
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen()
+                }
+            }, "12c-keychain-list-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.snippets))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    SnippetsScreen()
+                }
+            }, "11b-snippets-list-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.forwards))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    ForwardsView(editing: rule)
+                }
+            }, "13b-forwards-list-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.knownHosts))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KnownHostsView()
+                }
+            }, "14b-known-hosts-list-\(suffix)", size, dark)
+            for section in [VaultViewSection.keychain, .snippets, .forwards, .knownHosts] {
+                UserDefaults.standard.removeObject(forKey: section.layoutKey)
+                UserDefaults.standard.removeObject(forKey: section.sortKey)
+            }
             for (page, name) in [(SettingsPage.terminal, "15-settings"), (.shortcuts, "15b-settings-shortcuts"),
                                  (.account, "15c-settings-account"), (.security, "15d-settings-security")] {
                 render(

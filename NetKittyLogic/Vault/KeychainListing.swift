@@ -4,12 +4,20 @@ import Foundation
 /// under each.
 @MainActor
 enum KeychainListing {
-    static func keys(_ keys: [SshKeyRecord], matching query: String) -> [SshKeyRecord] {
-        keys.filter { matches(query, [$0.label, $0.algorithm, $0.fingerprintSha256]) }
+    static func keys(
+        _ keys: [SshKeyRecord], matching query: String, sort: HostSort = .nameAscending
+    ) -> [SshKeyRecord] {
+        VaultListing.sorted(
+            keys.filter { matches(query, [$0.label, $0.algorithm, $0.fingerprintSha256]) },
+            by: sort, name: \.label, tiebreak: \.itemId)
     }
 
-    static func identities(_ identities: [IdentityRecord], matching query: String) -> [IdentityRecord] {
-        identities.filter { matches(query, [$0.label, $0.username]) }
+    static func identities(
+        _ identities: [IdentityRecord], matching query: String, sort: HostSort = .nameAscending
+    ) -> [IdentityRecord] {
+        VaultListing.sorted(
+            identities.filter { matches(query, [$0.label, $0.username]) },
+            by: sort, name: \.label, tiebreak: \.itemId)
     }
 
     /// "Type ED25519", as Termius writes it.
@@ -25,6 +33,20 @@ enum KeychainListing {
         if identity.password != nil { parts.append("password") }
         if keyLabel == nil && identity.password == nil { parts.append("asks when connecting") }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// "SHA256:q3Xc2pVu9k1L…", short enough for the right of a list row.
+    static func shortFingerprint(_ fingerprint: String) -> String {
+        fingerprint.count > 20 ? String(fingerprint.prefix(19)) + "…" : fingerprint
+    }
+
+    /// "No hosts", "1 host", "3 hosts".
+    static func hostCountText(_ count: Int) -> String {
+        switch count {
+        case 0: "No hosts"
+        case 1: "1 host"
+        default: "\(count) hosts"
+        }
     }
 
     /// The hosts that sign in with this identity, directly or through their group.

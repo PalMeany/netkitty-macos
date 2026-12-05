@@ -40,15 +40,9 @@ extension VaultModel {
             let parent = group(groupId)?.id
             hosts = self.hosts.filter { host in group(host.groupId)?.id == parent }
         }
-        func ordered<T>(_ items: [T], by name: (T) -> String) -> [T] {
-            items.sorted {
-                let result = name($0).localizedStandardCompare(name($1))
-                return sort == .nameAscending
-                    ? result == .orderedAscending : result == .orderedDescending
-            }
-        }
         return HostListing(
-            groups: ordered(groups, by: \.name), hosts: ordered(hosts, by: \.label)
+            groups: VaultListing.sorted(groups, by: sort, name: \.name, tiebreak: \.itemId),
+            hosts: VaultListing.sorted(hosts, by: sort, name: \.label, tiebreak: \.itemId)
         )
     }
 
@@ -70,7 +64,7 @@ extension VaultModel {
     }
 
     var allTags: [String] {
-        Set(hosts.flatMap(\.tags)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        VaultListing.allTags(hosts, tags: \.tags)
     }
 
     /// The card's second line: protocol and user, as Termius shows it.
