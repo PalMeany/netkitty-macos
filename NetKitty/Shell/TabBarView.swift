@@ -10,6 +10,25 @@ struct TabBarView: View {
     @State private var renaming: SessionTab?
     @State private var renameText = ""
 
+    private var sessionTabs: some View {
+        HStack(spacing: 6) {
+            ForEach(sessions.orderedTabs) { tab in
+                SessionTabButton(
+                    tab: tab, isSelected: sessions.strip.selection == .session(tab.id)
+                )
+                .contextMenu { menu(for: tab) }
+                .draggable(tab.id.uuidString)
+                .dropDestination(for: String.self) { items, _ in
+                    guard let raw = items.first, let id = UUID(uuidString: raw),
+                        let target = sessions.strip.sessions.firstIndex(of: tab.id)
+                    else { return false }
+                    sessions.strip.move(id, to: target)
+                    return true
+                }
+            }
+        }
+    }
+
     var body: some View {
         HStack(spacing: 6) {
             PinnedTab(
@@ -38,21 +57,10 @@ struct TabBarView: View {
                     .padding(.horizontal, 2)
             }
 
-            HStack(spacing: 6) {
-                    ForEach(sessions.orderedTabs) { tab in
-                        SessionTabButton(
-                            tab: tab, isSelected: sessions.strip.selection == .session(tab.id)
-                        )
-                        .contextMenu { menu(for: tab) }
-                        .draggable(tab.id.uuidString)
-                        .dropDestination(for: String.self) { items, _ in
-                            guard let raw = items.first, let id = UUID(uuidString: raw),
-                                let target = sessions.strip.sessions.firstIndex(of: tab.id)
-                            else { return false }
-                            sessions.strip.move(id, to: target)
-                            return true
-                        }
-                    }
+            // The tabs scroll sideways once they no longer fit at their width, as in Termius.
+            ViewThatFits(in: .horizontal) {
+                sessionTabs
+                ScrollView(.horizontal, showsIndicators: false) { sessionTabs }
             }
 
             Button(action: onNewTab) {
@@ -192,12 +200,26 @@ private struct SessionTabButton: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
-            Image(systemName: tab.layout.isSplit
-                ? (tab.layout.axis == .horizontal ? "square.split.2x1" : "square.split.1x2")
-                : (tab.terminal.model.isLocal ? "laptopcomputer" : "apple.terminal"))
-                .font(.system(size: 12))
-                .foregroundStyle(state.color ?? (isSelected ? chrome.activeTabText : chrome.secondaryText))
-                .help(state.help)
+            if tab.broadcast {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.black.opacity(0.85))
+                    .frame(width: 16, height: 16)
+                    .background(Circle().fill(NK.Palette.warningFill))
+                    .help("Broadcast is on")
+                    .accessibilityLabel("Broadcast is on")
+            }
+            if tab.terminal.model.phase == .connecting {
+                TabSpinner(color: isSelected ? chrome.activeTabText : chrome.secondaryText)
+                    .help(state.help)
+            } else {
+                Image(systemName: tab.layout.isSplit
+                    ? (tab.layout.axis == .horizontal ? "square.split.2x1" : "square.split.1x2")
+                    : (tab.terminal.model.isLocal ? "laptopcomputer" : "apple.terminal"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(state.color ?? (isSelected ? chrome.activeTabText : chrome.secondaryText))
+                    .help(state.help)
+            }
         }
         .foregroundStyle(isSelected ? chrome.activeTabText : chrome.text)
         .padding(.leading, 6)
@@ -234,3 +256,23 @@ struct ChromeIconButtonStyle: ButtonStyle {
             .onHover { hovering = $0 }
     }
 }
+
+/// A small ring that turns while a tab connects, as Termius shows. Drawn rather than a
+/// `ProgressView`, so that it takes the tab's colour.
+private struct TabSpinner: View {
+    let color: Color
+    @State private var turning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0.1, to: 0.8)
+            .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            .frame(width: 11, height: 11)
+            .rotationEffect(.degrees(turning ? 360 : 0))
+            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
+            .frame(width: 16, height: 16)
+            .onAppear { turning = true }
+            .accessibilityLabel("Connecting")
+    }
+}
+

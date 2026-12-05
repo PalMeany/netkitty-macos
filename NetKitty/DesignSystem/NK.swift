@@ -46,6 +46,9 @@ enum NK {
         static let success = Color(T.Color.accentSuccess)
         static let warning = Color(T.Color.accentWarning)
         static let danger = Color(T.Color.accentDanger)
+        /// The dark theme's amber in both themes, for fills that carry dark glyphs (the
+        /// broadcast badge): the light theme's warning is a text colour, too dark to fill.
+        static let warningFill = Color(red: 0xE5 / 255, green: 0xA9 / 255, blue: 0x3D / 255)
         static let group = Color(T.Color.iconGroup)
     }
 

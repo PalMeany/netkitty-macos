@@ -110,7 +110,7 @@ private struct PaneView: View {
     private var outline: some View {
         let shape = RoundedRectangle(cornerRadius: NK.radius.xl)
         if isFocused {
-            shape.strokeBorder(broadcast ? NK.Palette.warning : chrome.secondaryText.opacity(0.6), lineWidth: 1.5)
+            shape.strokeBorder(broadcast ? NK.Palette.warning : chrome.accent.opacity(0.85), lineWidth: 1.5)
         } else if broadcast {
             shape.strokeBorder(NK.Palette.warning.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
         } else {
@@ -133,26 +133,35 @@ private struct PaneView: View {
     }
 }
 
-/// Shown while broadcast input is on, so that it is never on by surprise.
+/// Shown while broadcast input is on, so that it is never on by surprise. It keeps the
+/// terminal's own colours: the warning is a badge and a line under the bar, not a fill, so
+/// the text reads in every theme.
 private struct BroadcastBar: View {
     let count: Int
     let onStop: () -> Void
+    @Environment(\.chrome) private var chrome
 
     var body: some View {
         HStack(spacing: NK.space.sm) {
             Image(systemName: "dot.radiowaves.left.and.right")
-            Text(verbatim: "Typing goes to all \(count) panes")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.black.opacity(0.85))
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(NK.Palette.warningFill))
+            Text(verbatim: "Broadcast: typing goes to all \(count) panes")
                 .font(NK.Fonts.bodyMedium)
+                .foregroundStyle(chrome.text)
             Spacer()
             Button("Stop (⌘B)", action: onStop)
-                .buttonStyle(.plain)
-                .font(NK.Fonts.bodyMedium)
+                .buttonStyle(ChromeChipButtonStyle(prominent: true))
                 .accessibilityIdentifier("stopBroadcast")
         }
-        .foregroundStyle(.black.opacity(0.85))
         .padding(.horizontal, NK.space.md)
-        .frame(height: 30)
-        .background(NK.Palette.warning)
+        .frame(height: 34)
+        .background(chrome.surface)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(NK.Palette.warningFill).frame(height: 2)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("broadcastBar")
     }
