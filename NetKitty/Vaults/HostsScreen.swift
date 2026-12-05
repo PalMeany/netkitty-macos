@@ -413,6 +413,9 @@ struct HostsScreen: View {
                 .simultaneousGesture(TapGesture().onEnded { selection = host.id })
                 .contextMenu { menu(for: host) }
                 .help("\(host.address):\(host.port)")
+                // Double-click connects; VoiceOver and scripts get the same as named actions.
+                .accessibilityAction(named: "Connect") { sessions.openTerminal(hostId: host.itemId) }
+                .accessibilityAction(named: "Edit") { inspected = .host(host) }
                 .accessibilityIdentifier("hostCard")
             }
         }

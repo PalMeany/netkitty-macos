@@ -52,6 +52,8 @@ struct ConnectionProgressView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // The terminal's own background in a terminal tab, the app's elsewhere.
         .background(chrome.terminal)
+        // A container: its own id must not replace the ids of the buttons inside it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("connectionProgress")
     }
 
@@ -205,6 +207,8 @@ private struct LogList: View {
         .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: NK.radius.lg).strokeBorder(NK.Palette.subtleBorder))
         .clipShape(RoundedRectangle(cornerRadius: NK.radius.lg))
+        // A container: its own id must not replace the ids of the buttons inside it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("connectionLog")
     }
 

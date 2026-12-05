@@ -66,6 +66,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("appVersion")
             }
             .padding(NK.space.md)
+            // Clear of the window buttons: the page runs up under the title bar.
+            .padding(.top, 28)
             .frame(width: 210)
             .frame(maxHeight: .infinity)
             .background(NK.Palette.sidebar)
@@ -81,7 +83,23 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(NK.Palette.app)
         }
+        // Up under the title bar, so that it is not a separate white band over the page.
+        .ignoresSafeArea(.container, edges: .top)
         .frame(width: 980, height: 640)
+        .settingsTitleBarHidden()
+    }
+}
+
+private extension View {
+    /// No title and no bar behind it; the sidebar already says which page this is.
+    @ViewBuilder
+    func settingsTitleBarHidden() -> some View {
+        if #available(macOS 15.0, *) {
+            self.toolbar(removing: .title)
+                .toolbarBackground(.hidden, for: .windowToolbar)
+        } else {
+            self.toolbarBackground(.hidden, for: .windowToolbar)
+        }
     }
 }
 
@@ -203,12 +221,12 @@ private struct TerminalSettingsView: View {
         }
         SettingsCard(title: "Font") {
             NKPickerField(
-                symbol: "textformat", prompt: "System Monospaced",
+                symbol: "textformat", prompt: "Font",
                 selection: Binding(
                     get: { settings.fontName.isEmpty ? nil : settings.fontName },
                     set: { settings.fontName = $0 ?? "" }),
                 options: TerminalSettings.monospacedFamilies.map { ($0, $0) },
-                noneTitle: "System Monospaced", label: "")
+                noneTitle: "System Monospaced", label: "", noneIsChoice: true)
                 .accessibilityIdentifier("fontFamily")
             SettingsRow(title: "Text Size") {
                 HStack(spacing: 6) {

@@ -60,6 +60,7 @@ struct TerminalSidePanel: View {
         .frame(width: NK.size.sidePanelWidth)
         .background(RoundedRectangle(cornerRadius: NK.radius.xl).fill(chrome.background))
         .overlay(RoundedRectangle(cornerRadius: NK.radius.xl).strokeBorder(chrome.surface))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("terminalSidePanel")
     }
 }

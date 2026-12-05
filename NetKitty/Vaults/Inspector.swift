@@ -165,6 +165,9 @@ struct NKPickerField<Value: Hashable>: View {
     /// The name shown above a chosen value: the prompt by default, none when empty (a
     /// card's title already names the field).
     var label: String? = nil
+    /// Set when no choice is itself a setting, such as the system font: it then reads as a
+    /// value rather than as a prompt.
+    var noneIsChoice = false
 
     private var current: String? {
         options.first { $0.0 == selection }?.1
@@ -196,9 +199,9 @@ struct NKPickerField<Value: Hashable>: View {
                     .font(.system(size: 12))
                     .foregroundStyle(NK.Palette.tertiaryText)
                     .frame(width: 16)
-                Text(verbatim: current ?? prompt)
+                Text(verbatim: current ?? (noneIsChoice ? noneTitle : prompt))
                     .font(NK.Fonts.body)
-                    .foregroundStyle(current == nil ? NK.Palette.tertiaryText : NK.Palette.text)
+                    .foregroundStyle(current == nil && !noneIsChoice ? NK.Palette.tertiaryText : NK.Palette.text)
                 Spacer()
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10))

@@ -35,29 +35,34 @@ struct MainShell: View {
                     TabBarView(onNewTab: newTab)
                         .frame(width: max(240, width - 210), alignment: .leading)
                 }
+                // One item for both: an empty item still kept its slot, which pushed the lock
+                // away from the edge on every tab without a shell.
                 PlainToolbarItem(placement: .primaryAction) {
-                    // Only beside a working shell, as in Termius: there is nothing to paste
-                    // into or search while a tab connects or after it failed.
-                    if sessions.activeTab?.isLive == true {
-                        Button {
-                            sessions.toggleSidePanel()
-                        } label: {
-                            Image(systemName: "sidebar.right")
+                    HStack(spacing: 4) {
+                        // Only beside a working shell, as in Termius: there is nothing to paste
+                        // into or search while a tab connects or after it failed.
+                        if sessions.activeTab?.isLive == true {
+                            Button {
+                                sessions.toggleSidePanel()
+                            } label: {
+                                Image(systemName: "sidebar.right")
+                            }
+                            .buttonStyle(ChromeIconButtonStyle(isActive: sessions.sidePanel != nil))
+                            .help("Side Panel (⌘.)")
+                            .accessibilityLabel("Side Panel")
+                            .accessibilityIdentifier("toggleSidePanel")
                         }
-                        .buttonStyle(ChromeIconButtonStyle(isActive: sessions.sidePanel != nil))
-                        .help("Side Panel (⌘.)")
-                        .accessibilityLabel("Side Panel")
-                        .accessibilityIdentifier("toggleSidePanel")
+                        Button {
+                            app.lock()
+                        } label: {
+                            Image(systemName: "lock")
+                        }
+                        .buttonStyle(ChromeIconButtonStyle())
+                        .help("Lock NetKitty (⌃⌘L)")
                     }
-                }
-                PlainToolbarItem(placement: .primaryAction) {
-                    Button {
-                        app.lock()
-                    } label: {
-                        Image(systemName: "lock")
-                    }
-                    .buttonStyle(ChromeIconButtonStyle())
-                    .help("Lock NetKitty (⌃⌘L)")
+                    // The toolbar keeps an item at the width it first had, so the slot is fixed
+                    // and the lock keeps to its right edge whether the panel button shows or not.
+                    .frame(width: 60, alignment: .trailing)
                 }
             }
             .toolbarBackground(chrome.background, for: .windowToolbar)
@@ -115,6 +120,8 @@ struct MainShell: View {
                 }
                 .id(mode)
                 .padding(.top, 130)
+                // Never past the window's bottom edge: the list scrolls instead.
+                .padding(.bottom, NK.space.xl)
             }
             .transition(.opacity)
         }
@@ -264,6 +271,8 @@ private struct HostPickerRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .accessibilityLabel("\(host.label), \(host.address)")
+        .accessibilityIdentifier("pickHost")
     }
 }
 

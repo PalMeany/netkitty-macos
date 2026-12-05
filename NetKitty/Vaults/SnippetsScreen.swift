@@ -6,6 +6,8 @@ struct SnippetsScreen: View {
     @State private var search = ""
     @FocusState private var searchFocused: Bool
     @State private var editing: SnippetRecord?
+    /// The id a new snippet open in the inspector was saved as, so that it keeps its inspector.
+    @State private var savedDraftId: String?
 
     /// `editing` opens with that snippet in the inspector.
     init(editing: SnippetRecord? = nil) {
@@ -79,13 +81,23 @@ struct SnippetsScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let editing {
                 Divider().overlay(NK.Palette.subtleBorder)
-                SnippetInspector(record: editing, onOpen: { self.editing = $0 }) { self.editing = nil }
-                    .id(editing.id ?? "new")
+                SnippetInspector(
+                    record: editing, onOpen: { self.editing = $0 },
+                    onSaved: { saved in
+                        // The saved snippet's card takes the place of the draft's.
+                        savedDraftId = saved.id
+                        self.editing = saved
+                    }
+                ) { self.editing = nil }
+                    .id(editing.id == nil || editing.id == savedDraftId ? "new" : editing.id!)
                     .transition(.move(edge: .trailing))
             }
         }
         .background(NK.Palette.app)
         .animation(.easeOut(duration: NK.T.Motion.panel), value: editing?.id)
+        .onChange(of: editing?.id) { _, id in
+            if id != savedDraftId { savedDraftId = nil }
+        }
     }
 
     private var toolbar: some View {
@@ -150,6 +162,8 @@ struct SnippetsScreen: View {
 struct SnippetInspector: View {
     /// Opens another snippet in the inspector, as Duplicate does with its copy.
     var onOpen: (SnippetRecord) -> Void = { _ in }
+    /// Called when a new snippet is first written.
+    var onSaved: (SnippetRecord) -> Void = { _ in }
     let onClose: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
@@ -159,8 +173,12 @@ struct SnippetInspector: View {
     @State private var error: String?
     @State private var pendingSave: Task<Void, Never>?
 
-    init(record: SnippetRecord, onOpen: @escaping (SnippetRecord) -> Void = { _ in }, onClose: @escaping () -> Void) {
+    init(
+        record: SnippetRecord, onOpen: @escaping (SnippetRecord) -> Void = { _ in },
+        onSaved: @escaping (SnippetRecord) -> Void = { _ in }, onClose: @escaping () -> Void
+    ) {
         self.onOpen = onOpen
+        self.onSaved = onSaved
         self.onClose = onClose
         _record = State(initialValue: record)
         _package = State(initialValue: record.package ?? "")
@@ -325,7 +343,10 @@ struct SnippetInspector: View {
         if let existing = app.vault.snippets.first(where: { $0.id == snippet.id }), existing == snippet { return }
         do {
             snippet.id = try app.vault.save(snippet)
-            if record.id == nil { record.id = snippet.id }
+            if record.id == nil {
+                record.id = snippet.id
+                onSaved(snippet)
+            }
             error = nil
         } catch {
             self.error = error.displayMessage

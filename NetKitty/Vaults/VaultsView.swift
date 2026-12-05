@@ -173,6 +173,9 @@ private struct SidebarButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        // Its name, not its symbol's, with the count of conflicts when there are any.
+        .accessibilityLabel(badge > 0 ? "\(title), \(badge)" : title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

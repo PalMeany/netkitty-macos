@@ -243,6 +243,9 @@ private struct SessionTabButton: View {
                     .foregroundStyle(NK.Palette.danger)
                     .help(state.help)
                     .accessibilityLabel("Failed")
+            // While broadcasting, its badge stands in for the glyph, which leaves the title room.
+            case _ where tab.broadcast:
+                EmptyView()
             default:
                 Image(systemName: tab.terminal.model.isLocal ? "laptopcomputer" : "apple.terminal")
                     .font(.system(size: 12))

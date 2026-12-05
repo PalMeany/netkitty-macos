@@ -225,10 +225,12 @@ struct SftpBrowserView: View {
                         : ""
                 )
             }
+            // The name takes the room; the date needs no more than it shows.
+            .width(min: 150, ideal: 260)
             TableColumn("Date Modified", value: \RemoteEntry.sortDate) { (entry: RemoteEntry) in
                 Text(verbatim: FileText.date(entry.row.modified)).foregroundStyle(NK.Palette.secondaryText)
             }
-            .width(min: 110, ideal: 140)
+            .width(min: 110, ideal: 140, max: 170)
             TableColumn("Size", value: \RemoteEntry.sortSize) { (entry: RemoteEntry) in
                 Text(verbatim: entry.name == ".." ? "" : FileText.size(entry.row.size, isDirectory: entry.kind == .directory))
                     .foregroundStyle(NK.Palette.secondaryText)

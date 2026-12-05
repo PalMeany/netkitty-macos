@@ -17,12 +17,12 @@ struct RootView: View {
                     Text(verbatim: reason)
                 }
             case .welcome:
-                WelcomeView()
+                WelcomeView().plainTitleBar()
             case .locked:
-                UnlockView()
+                UnlockView().plainTitleBar()
             case .unlocked:
                 if app.awaitingFirstVault {
-                    FirstVaultView()
+                    FirstVaultView().plainTitleBar()
                 } else {
                     MainShell()
                 }
@@ -144,5 +144,14 @@ extension View {
         self.formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .frame(width: width)
+    }
+}
+
+private extension View {
+    /// The page's own colour up under the title bar, rather than a white band above it.
+    func plainTitleBar() -> some View {
+        self.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(NK.Palette.app.ignoresSafeArea())
+            .toolbarBackground(.hidden, for: .windowToolbar)
     }
 }

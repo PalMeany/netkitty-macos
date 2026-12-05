@@ -136,10 +136,12 @@ struct LocalPaneView: View {
                     mode: FileText.mode(entry.permissions, isDirectory: entry.isDirectory),
                     dimmed: entry.isHidden)
             }
+            // The name takes the room; the date needs no more than it shows.
+            .width(min: 150, ideal: 260)
             TableColumn("Date Modified", value: \LocalEntry.sortDate) { (entry: LocalEntry) in
                 Text(verbatim: FileText.date(entry.modified)).foregroundStyle(NK.Palette.secondaryText)
             }
-            .width(min: 110, ideal: 140)
+            .width(min: 110, ideal: 140, max: 170)
             TableColumn("Size", value: \LocalEntry.sortSize) { (entry: LocalEntry) in
                 Text(verbatim: entry.isParent ? "" : FileText.size(entry.size, isDirectory: entry.isDirectory))
                     .foregroundStyle(NK.Palette.secondaryText)

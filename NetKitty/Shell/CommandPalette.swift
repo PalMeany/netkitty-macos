@@ -37,6 +37,8 @@ struct CommandPalette: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var query = ""
     @State private var highlighted = 0
+    /// The list's own height, so that the palette is as tall as what it shows.
+    @State private var listHeight: CGFloat = 0
     @FocusState private var focused: Bool
 
     private var sections: [PaletteSectionData] {
@@ -144,13 +146,22 @@ struct CommandPalette: View {
                                         activate(flat)
                                     }
                                     .onHover { if $0 { highlighted = index } }
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityAction {
+                                        highlighted = index
+                                        activate(flat)
+                                    }
+                                    .accessibilityIdentifier("paletteRow")
                             }
                         }
                     }
                     // Room under the last row for the fade, so that a list that fits is not cut.
                     .padding(.bottom, 18)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
                 }
-                .frame(maxHeight: 440, alignment: .top)
+                // As tall as the list, up to 440 points, and less in a short window.
+                .frame(minHeight: 0, idealHeight: min(listHeight, 440), maxHeight: min(listHeight, 440), alignment: .top)
                 .clipped()
                 // A row cut by the edge fades out, so that it reads as "more below".
                 .mask {
@@ -173,6 +184,7 @@ struct CommandPalette: View {
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 24, y: 8)
         .onAppear { focused = true }
         .onChange(of: query) { _, _ in highlighted = 0 }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("commandPalette")
     }
 
