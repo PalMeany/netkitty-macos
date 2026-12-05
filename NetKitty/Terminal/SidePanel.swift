@@ -219,6 +219,18 @@ private struct PanelSearch: View {
                     .focused($focused)
                     .onSubmit { sessions.findNext() }
                     .accessibilityIdentifier("terminalSearchField")
+                if !sessions.search.query.isEmpty {
+                    Button {
+                        sessions.search.query = ""
+                        sessions.clearSearch()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(chrome.secondaryText)
+                    .help("Clear")
+                    .accessibilityLabel("Clear search")
+                }
                 Button { sessions.findPrevious() } label: { Image(systemName: "chevron.up") }
                     .buttonStyle(.plain)
                     .foregroundStyle(chrome.secondaryText)
@@ -549,10 +561,9 @@ private struct PanelHistory: View {
                         }
                     }
                 }
+                Rectangle().fill(chrome.surface).frame(height: 1)
                 Button("Clear History") { sessions.history.clear() }
-                    .buttonStyle(.plain)
-                    .font(NK.Fonts.caption)
-                    .foregroundStyle(chrome.secondaryText)
+                    .buttonStyle(ChromeChipButtonStyle())
                     .padding(.bottom, NK.space.sm)
             }
         }
@@ -600,10 +611,40 @@ private struct HistoryRow: View {
 /// The font, its size and the theme, applied live.
 private struct PanelAppearance: View {
     @Environment(AppModel.self) private var app
+    @Environment(SessionManager.self) private var sessions
     /// Folded by default, as in Termius, so that the themes start near the top.
     @State private var fontExpanded = false
     @Environment(\.chrome) private var chrome
     @Environment(\.colorScheme) private var scheme
+
+    /// The focused pane's host, when it has a theme of its own. Picking a theme then
+    /// changes that host's theme, so the terminal on screen always takes the pick.
+    private var themedHost: HostRecord? {
+        guard let model = sessions.activeTab?.terminal.model, !model.isLocal,
+            let host = app.vault.host(model.hostId), host.terminalThemeId != nil
+        else { return nil }
+        return host
+    }
+
+    private var selectedThemeId: String {
+        themedHost?.terminalThemeId ?? app.terminalSettings.themeId
+    }
+
+    private func pick(_ id: String) {
+        if var host = themedHost {
+            // Match System on a host means "as in Settings".
+            host.terminalThemeId = id == TerminalTheme.systemId ? nil : id
+            try? app.vault.save(host)
+        } else {
+            app.terminalSettings.themeId = id
+        }
+    }
+
+    private func useDefault() {
+        guard var host = themedHost else { return }
+        host.terminalThemeId = nil
+        try? app.vault.save(host)
+    }
 
     var body: some View {
         @Bindable var settings = app.terminalSettings
@@ -667,14 +708,26 @@ private struct PanelAppearance: View {
                 }
                 Rectangle().fill(chrome.surface).frame(height: 1)
                 PanelSectionTitle(title: "Themes")
+                if let host = themedHost {
+                    HStack(spacing: NK.space.sm) {
+                        Text(verbatim: "Theme for \(host.label) only")
+                            .font(NK.Fonts.caption)
+                            .foregroundStyle(chrome.secondaryText)
+                            .lineLimit(2)
+                        Spacer(minLength: NK.space.sm)
+                        Button("Use Default", action: useDefault)
+                            .buttonStyle(ChromeChipButtonStyle())
+                    }
+                    .accessibilityIdentifier("hostThemeNotice")
+                }
                 ThemeRow(
                     theme: .system(dark: scheme == .dark), name: "Match System",
-                    isSelected: settings.themeId == TerminalTheme.systemId, isSystem: true
-                ) { settings.themeId = TerminalTheme.systemId }
+                    isSelected: selectedThemeId == TerminalTheme.systemId, isSystem: true
+                ) { pick(TerminalTheme.systemId) }
                 .id(TerminalTheme.systemId)
                 ForEach(TerminalTheme.catalog) { theme in
-                    ThemeRow(theme: theme, name: theme.name, isSelected: settings.themeId == theme.id) {
-                        settings.themeId = theme.id
+                    ThemeRow(theme: theme, name: theme.name, isSelected: selectedThemeId == theme.id) {
+                        pick(theme.id)
                     }
                     .id(theme.id)
                 }
@@ -683,7 +736,7 @@ private struct PanelAppearance: View {
             .padding(.bottom, NK.space.md)
         }
         // The theme in use is in view when the page opens, as in Termius.
-        .onAppear { proxy.scrollTo(settings.themeId, anchor: .center) }
+        .onAppear { proxy.scrollTo(selectedThemeId, anchor: .center) }
         }
     }
 
