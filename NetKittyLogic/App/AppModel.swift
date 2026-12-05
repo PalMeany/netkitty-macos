@@ -37,6 +37,8 @@ final class AppModel {
     let forwards: ForwardsModel
     /// The Logs section: connections made from this Mac. Never synced.
     let history: ConnectionHistory
+    /// Hosts' own shell history, read on request for the side panel. Memory only.
+    let hostHistory = HostHistoryCache()
     let terminalSettings: TerminalSettings
     let appearance: AppearanceSetting
     let autoLock: AutoLock
@@ -237,6 +239,8 @@ final class AppModel {
     func lock() {
         guard let core, phase == .unlocked else { return }
         core.lock()
+        // Commands can hold secrets, so what was read from servers goes with the lock.
+        hostHistory.clear()
         // The core has just emptied any pending change, so its flow has to move on.
         credentialFlow?.vaultLocked()
         vault.clear()
@@ -278,6 +282,7 @@ final class AppModel {
         onVaultRemoved?()
         // The log names this vault's hosts, so it goes with them.
         history.clear()
+        hostHistory.clear()
         vault.clear()
         sync.reset()
         keyIsMissing = false

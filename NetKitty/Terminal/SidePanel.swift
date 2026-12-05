@@ -521,43 +521,207 @@ private struct SnippetEditor: View {
 
 // MARK: History
 
+/// What the panel sent, and on request the host's own shell history, read from
+/// `~/.bash_history` and `~/.zsh_history` over SFTP. Keystrokes are never recorded.
+/// Click pastes a command; Return in the search field, or the play button, runs it.
 private struct PanelHistory: View {
+    @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
     @Environment(\.chrome) private var chrome
     @State private var query = ""
+    @State private var selection: String?
+
+    /// One row: something the panel sent, or a line of the host's history.
+    private struct Row: Identifiable {
+        let id: String
+        let command: String
+        let subtitle: String?
+        let fromServer: Bool
+    }
+
+    /// The focused pane's host, when it is a saved or quick-connect host with a connection.
+    private var model: TerminalSessionModel? {
+        guard let model = sessions.activeTab?.terminal.model, !model.isLocal else { return nil }
+        return model
+    }
+
+    private var serverState: HostHistoryCache.State? {
+        model.flatMap { app.hostHistory.state(for: $0.hostId) }
+    }
+
+    private var sentRows: [Row] {
+        sessions.history.matching(query).map { entry in
+            Row(
+                id: "sent:" + entry.command, command: entry.command,
+                subtitle: "\(entry.hostLabel) · \(entry.date.formatted(date: .omitted, time: .shortened))",
+                fromServer: false)
+        }
+    }
+
+    private var serverRows: [Row] {
+        guard case .loaded(let loaded)? = serverState else { return [] }
+        return ShellHistory.matching(loaded.entries, query: query).map { entry in
+            Row(
+                id: "server:" + entry.command, command: entry.command,
+                subtitle: entry.date.map { $0.formatted(date: .abbreviated, time: .shortened) }, fromServer: true)
+        }
+    }
 
     var body: some View {
+        let sent = sentRows
+        let server = serverRows
+        let all = sent + server
+        let canSend = sessions.activeTab?.canSend == true
         VStack(spacing: NK.space.sm) {
-            PanelField(prompt: "Search history", text: $query, symbol: "magnifyingglass")
-            let entries = sessions.history.matching(query)
-            if sessions.history.entries.isEmpty {
-                PanelEmpty(
-                    symbol: "clock", title: "Nothing here yet",
-                    message: "Snippets you paste or run show up here. What you type is not recorded.")
-            } else if entries.isEmpty {
-                PanelEmpty(symbol: "magnifyingglass", title: "Nothing matches", message: "")
+            PanelField(prompt: "Search history", text: $query, symbol: "magnifyingglass") {
+                // Return runs the picked command, or the first match.
+                if let row = all.first(where: { $0.id == selection }) ?? all.first, canSend {
+                    sessions.send(row.command, run: true)
+                }
+            }
+            .onKeyPress(.downArrow) { move(1, in: all) }
+            .onKeyPress(.upArrow) { move(-1, in: all) }
+            .onChange(of: query) { _, _ in selection = nil }
+            if model != nil {
+                serverBar(count: server.count)
+            }
+            if all.isEmpty {
+                emptyState
             } else {
-                NKScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(entries) { entry in
-                            HistoryRow(entry: entry, canSend: sessions.activeTab?.canSend == true) { run in
-                                sessions.send(entry.command, run: run)
+                ScrollViewReader { proxy in
+                    NKScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            if !sent.isEmpty {
+                                if model != nil, !server.isEmpty { PanelSectionTitle(title: "Sent from NetKitty") }
+                                ForEach(sent) { row(for: $0, canSend: canSend) }
+                            }
+                            if !server.isEmpty {
+                                if !sent.isEmpty { PanelSectionTitle(title: "On the server").padding(.top, NK.space.sm) }
+                                ForEach(server) { row(for: $0, canSend: canSend) }
                             }
                         }
                     }
+                    .onChange(of: selection) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
                 }
-                Rectangle().fill(chrome.surface).frame(height: 1)
-                Button("Clear History") { sessions.history.clear() }
-                    .buttonStyle(ChromeChipButtonStyle())
-                    .padding(.bottom, NK.space.sm)
+                if !sessions.history.entries.isEmpty {
+                    Rectangle().fill(chrome.surface).frame(height: 1)
+                    Button("Clear Sent Commands") { sessions.history.clear() }
+                        .buttonStyle(ChromeChipButtonStyle())
+                        .padding(.bottom, NK.space.sm)
+                }
             }
         }
         .padding(.horizontal, NK.space.md)
     }
+
+    private func row(for row: Row, canSend: Bool) -> some View {
+        HistoryRow(
+            command: row.command, subtitle: row.subtitle, isSelected: selection == row.id, canSend: canSend
+        ) { run in
+            selection = row.id
+            sessions.send(row.command, run: run)
+        }
+        .id(row.id)
+    }
+
+    private func move(_ step: Int, in rows: [Row]) -> KeyPress.Result {
+        guard !rows.isEmpty else { return .ignored }
+        let current = rows.firstIndex { $0.id == selection } ?? (step > 0 ? -1 : rows.count)
+        selection = rows[min(max(current + step, 0), rows.count - 1)].id
+        return .handled
+    }
+
+    /// Load from server, its progress, or what was read.
+    @ViewBuilder
+    private func serverBar(count: Int) -> some View {
+        HStack(spacing: NK.space.sm) {
+            switch serverState {
+            case nil:
+                Button {
+                    load()
+                } label: {
+                    Label("Load history from server", systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ChromeChipButtonStyle(prominent: true))
+                .disabled(model?.connection?.ssh == nil)
+                .help("Reads ~/.bash_history and ~/.zsh_history once, over SFTP. Nothing is saved.")
+                .accessibilityIdentifier("loadServerHistory")
+            case .loading?:
+                ProgressView().controlSize(.small)
+                Text("Reading the history files…")
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(chrome.secondaryText)
+                Spacer(minLength: 0)
+            case .loaded(let loaded)?:
+                Text(verbatim: summary(loaded, shown: count))
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(chrome.secondaryText)
+                    .lineLimit(2)
+                    .help(loaded.skipped.joined(separator: "\n"))
+                Spacer(minLength: 0)
+                Button {
+                    load()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(ChromeIconButtonStyle())
+                .disabled(model?.connection?.ssh == nil)
+                .help("Read the files again")
+            case .failed(let message)?:
+                Text(verbatim: message)
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.danger)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                Button("Try Again", action: load)
+                    .buttonStyle(ChromeChipButtonStyle())
+                    .disabled(model?.connection?.ssh == nil)
+            }
+        }
+        .frame(minHeight: 28)
+    }
+
+    private func summary(_ loaded: ShellHistory.Loaded, shown: Int) -> String {
+        if loaded.files.isEmpty {
+            return loaded.skipped.first ?? "No history file in the home folder."
+        }
+        let total = loaded.entries.count
+        let commands = total == 1 ? "1 command" : "\(total) commands"
+        return query.isEmpty ? "\(commands) from the server" : "\(shown) of \(commands)"
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if !query.isEmpty {
+            PanelEmpty(symbol: "magnifyingglass", title: "Nothing matches", message: "")
+        } else if model != nil {
+            PanelEmpty(
+                symbol: "clock", title: "Nothing here yet",
+                message: "Load the host’s own history, or paste and run snippets. What you type is never recorded.")
+        } else {
+            PanelEmpty(
+                symbol: "clock", title: "Nothing here yet",
+                message: "Snippets you paste or run show up here. What you type is not recorded.")
+        }
+    }
+
+    /// Opens an SFTP channel on the tab's connection just to read the two files, then
+    /// closes it. The terminal is not touched.
+    private func load() {
+        guard let model, let ssh = model.connection?.ssh else { return }
+        app.hostHistory.load(hostId: model.hostId) {
+            try await ssh.openSftp(cancel: CancelHandle())
+        }
+    }
 }
 
 private struct HistoryRow: View {
-    let entry: CommandHistory.Entry
+    let command: String
+    let subtitle: String?
+    let isSelected: Bool
     let canSend: Bool
     let onSend: (_ run: Bool) -> Void
     @Environment(\.chrome) private var chrome
@@ -566,28 +730,36 @@ private struct HistoryRow: View {
     var body: some View {
         HStack(spacing: NK.space.sm) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: SnippetText.preview(entry.command))
+                // A command of several lines shows its first, marked as going on.
+                Text(verbatim: SnippetText.preview(command) + (command.contains("\n") ? " …" : ""))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(chrome.text)
                     .lineLimit(1)
-                Text(verbatim: "\(entry.hostLabel) · \(entry.date.formatted(date: .omitted, time: .shortened))")
-                    .font(NK.Fonts.micro)
-                    .foregroundStyle(chrome.secondaryText)
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(NK.Fonts.micro)
+                        .foregroundStyle(chrome.secondaryText)
+                }
             }
             Spacer(minLength: 0)
-            if hovering, canSend {
+            if hovering || isSelected, canSend {
                 Button { onSend(true) } label: { Image(systemName: "play.fill") }
                     .buttonStyle(ChromeIconButtonStyle())
-                    .help("Run again")
+                    .help("Run")
             }
         }
         .padding(.horizontal, NK.space.sm)
-        .frame(minHeight: 40)
-        .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(hovering ? chrome.surface : .clear))
+        .frame(minHeight: subtitle == nil ? 32 : 40)
+        .background(
+            RoundedRectangle(cornerRadius: NK.radius.md)
+                .fill(isSelected || hovering ? chrome.surface : .clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { if canSend { onSend(false) } }
+        .help(command.contains("\n") ? command : "")
         .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Paste") { if canSend { onSend(false) } }
+        .accessibilityAction(named: "Run") { if canSend { onSend(true) } }
     }
 }
 

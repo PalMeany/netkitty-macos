@@ -316,6 +316,35 @@ struct Snap {
                     .background(chrome.terminal)
                 }, "08-panel-\(page.rawValue)", CGSize(width: 1200, height: 760), theme.isDark)
         }
+        // The History page with the host's own history read from the server.
+        if let webTab {
+            let fixture = ShellHistory.parseZsh(Data("""
+                : 1780000000:0;cd /srv/app
+                : 1780000100:0;git pull --rebase
+                : 1780000200:0;docker compose up -d --build\\
+                  --remove-orphans
+                : 1780000300:0;journalctl -u app -f
+                : 1780000400:0;df -h
+
+                """.utf8))
+            app.hostHistory.setStateForRendering(
+                .loaded(ShellHistory.Loaded(
+                    entries: ShellHistory.merge([(fixture, nil)]), files: [".zsh_history"], skipped: [])),
+                hostId: webTab.terminal.model.hostId)
+            app.terminalSettings.themeId = "netkitty-dark"
+            sessions.sidePanel = .history
+            let theme = TerminalTheme.named("netkitty-dark")!
+            let chrome = Chrome(ChromePalette.derive(from: theme))
+            render(
+                window(app, sessions, dark: true, chrome: chrome) {
+                    HStack(spacing: 0) {
+                        chrome.terminal
+                        TerminalSidePanel(tab: webTab).padding([.top, .bottom, .trailing], 8)
+                    }
+                    .background(chrome.terminal)
+                }, "08c-panel-history-server", CGSize(width: 1200, height: 760), true)
+            app.hostHistory.clear()
+        }
         // The connection screen in web-1's tab: half way, asking about the host key, and failed.
         sessions.sidePanel = nil
         if let tab = sessions.orderedTabs.first(where: { $0.title == "web-1" }) {
