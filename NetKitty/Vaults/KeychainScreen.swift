@@ -30,6 +30,7 @@ enum KeychainItem: Equatable {
 struct KeychainScreen: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
     @State private var inspected: KeychainItem?
     /// A card whose Delete was picked from its menu, waiting for the answer.
     @State private var deleting: KeychainItem?
@@ -180,7 +181,8 @@ struct KeychainScreen: View {
             .buttonStyle(NKToolbarButtonStyle())
             .accessibilityIdentifier("addIdentity")
             Spacer()
-            NKSearchField(text: $search, prompt: "Search keys and identities")
+            NKSearchField(text: $search, prompt: "Search keys and identities", focus: $searchFocused)
+                .focusesOnFind($searchFocused)
                 .frame(maxWidth: 260)
         }
         .padding(.horizontal, NK.space.xl)

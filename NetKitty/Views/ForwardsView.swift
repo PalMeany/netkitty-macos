@@ -4,6 +4,7 @@ import SwiftUI
 struct ForwardsView: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
     @State private var editing: PortForwardRecord?
     @State private var hovered: String?
 
@@ -98,7 +99,8 @@ struct ForwardsView: View {
             }
             .disabled(app.vault.hosts.isEmpty)
             Spacer()
-            NKSearchField(text: $search, prompt: "Search rules")
+            NKSearchField(text: $search, prompt: "Search rules", focus: $searchFocused)
+                .focusesOnFind($searchFocused)
                 .frame(maxWidth: 260)
         }
         .padding(.horizontal, NK.space.xl)
@@ -434,6 +436,7 @@ private struct RouteDiagram: View {
 struct KnownHostsView: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
     @State private var inspected: KnownHostRecord?
     @State private var forgetting: KnownHostRecord?
     @State private var error: String?
@@ -443,7 +446,8 @@ struct KnownHostsView: View {
             VStack(spacing: 0) {
                 HStack {
                     Spacer()
-                    NKSearchField(text: $search, prompt: "Search known hosts").frame(maxWidth: 260)
+                    NKSearchField(text: $search, prompt: "Search known hosts", focus: $searchFocused).frame(maxWidth: 260)
+                        .focusesOnFind($searchFocused)
                 }
                 .padding(.horizontal, NK.space.xl)
                 .padding(.vertical, NK.space.md)

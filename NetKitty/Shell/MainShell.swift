@@ -266,3 +266,30 @@ private struct HostPickerRow: View {
     }
 }
 
+extension View {
+    /// Find (⌘F) on Vaults puts the cursor in this search field, on whichever section is
+    /// showing, as Termius does.
+    func focusesOnFind(_ focus: FocusState<Bool>.Binding) -> some View {
+        modifier(FindRequestModifier(focus: focus))
+    }
+}
+
+private struct FindRequestModifier: ViewModifier {
+    let focus: FocusState<Bool>.Binding
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: MainWindowRequests.shared.focusSearch) { _, requested in
+                if requested { take() }
+            }
+            .onAppear {
+                if MainWindowRequests.shared.focusSearch { take() }
+            }
+    }
+
+    private func take() {
+        MainWindowRequests.shared.focusSearch = false
+        focus.wrappedValue = true
+    }
+}
+

@@ -4,6 +4,7 @@ import SwiftUI
 struct SnippetsScreen: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
     @State private var editing: SnippetRecord?
 
     /// `editing` opens with that snippet in the inspector.
@@ -106,7 +107,8 @@ struct SnippetsScreen: View {
                 }
             }
             Spacer()
-            NKSearchField(text: $search, prompt: "Search snippets")
+            NKSearchField(text: $search, prompt: "Search snippets", focus: $searchFocused)
+                .focusesOnFind($searchFocused)
                 .frame(maxWidth: 260)
         }
         .padding(.horizontal, NK.space.xl)
