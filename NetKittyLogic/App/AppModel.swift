@@ -49,6 +49,8 @@ final class AppModel {
     #if DEBUG
         /// Sent to the first shell, for a scripted run. See `DebugSeed`.
         private(set) var firstCommand: String?
+        /// Put in the hosts omnibox once, for a scripted run. See `DebugSeed`.
+        var seedOmnibox: String?
     #endif
 
     init(environment: AppEnvironment) {
@@ -98,6 +100,7 @@ final class AppModel {
                     let seed = try DebugSeed.load(path: path)
                     try await seed.apply(to: self)
                     firstCommand = seed.firstCommand
+                    seedOmnibox = seed.omnibox
                 } catch {
                     phase = .unavailable("The test seed failed: \(error.displayMessage)")
                 }

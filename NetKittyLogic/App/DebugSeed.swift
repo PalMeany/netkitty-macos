@@ -16,6 +16,8 @@
         var port: UInt16
         /// Sent to the first shell, in place of typing it.
         var firstCommand: String?
+        /// Put in the hosts omnibox at launch, in place of typing it, to test quick connect.
+        var omnibox: String?
 
         static func load(path: String) throws -> DebugSeed {
             let data = try Data(contentsOf: URL(fileURLWithPath: path))

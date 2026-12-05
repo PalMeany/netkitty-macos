@@ -100,6 +100,7 @@ struct HostsScreen: View {
                 searchFocused = true
             }
         }
+        .seedsOmnibox($search)
         .onAppear {
             if requests.focusSearch {
                 requests.focusSearch = false
@@ -545,5 +546,30 @@ private struct OmniboxConnectStyle: ButtonStyle {
                     .fill(ready ? NK.Palette.accentFill : NK.Palette.hover)
             )
             .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// A scripted run puts its quick-connect line in the omnibox through the seed file, since a
+/// UI test may not type. Nothing in a Release build.
+private struct OmniboxSeed: ViewModifier {
+    @Binding var search: String
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        #if DEBUG
+            content.onChange(of: app.seedOmnibox, initial: true) { _, text in
+                guard let text else { return }
+                app.seedOmnibox = nil
+                search = text
+            }
+        #else
+            content
+        #endif
+    }
+}
+
+private extension View {
+    func seedsOmnibox(_ search: Binding<String>) -> some View {
+        modifier(OmniboxSeed(search: search))
     }
 }

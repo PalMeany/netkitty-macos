@@ -78,9 +78,19 @@ cat >"$WORK/seed.json" <<SEED
 }
 SEED
 
+# The same vault, with a quick-connect line in the omnibox, for the quick connect tests.
+python3 - "$WORK/seed.json" "$WORK/quick-seed.json" "$WORK/client_key" "$PORT" "$(id -un)" <<'PY'
+import json, sys
+seed = json.load(open(sys.argv[1]))
+seed["omnibox"] = f"ssh -i {sys.argv[3]} -p {sys.argv[4]} {sys.argv[5]}@127.0.0.1"
+json.dump(seed, open(sys.argv[2], "w"))
+PY
+
 cd "$ROOT"
 # The app reads the seed itself. No key or other secret passes through the environment.
 TEST_RUNNER_NETKITTY_UI_SEED_FILE="$WORK/seed.json" \
+TEST_RUNNER_NETKITTY_UI_QUICK_SEED_FILE="$WORK/quick-seed.json" \
+TEST_RUNNER_NETKITTY_UI_PORT="$PORT" \
   xcodebuild test -project NetKitty.xcodeproj -scheme NetKittyUI -configuration Debug \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath "${NETKITTY_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/NetKitty-UI}" \
     -collect-test-diagnostics never \
