@@ -59,7 +59,6 @@ struct SftpBrowserView: View {
             // The path stays under the header in every phase, so both panes line up.
             pathBar
                 .disabled(!isReady)
-                .opacity(isReady ? 1 : 0.45)
             Divider().overlay(NK.Palette.subtleBorder)
             ZStack {
             VStack(spacing: 0) {
@@ -336,6 +335,8 @@ struct SftpBrowserView: View {
             }
         }
         .buttonStyle(NKIconButtonStyle())
+        // Dimmed until the pane is connected; the bar itself keeps its colour.
+        .opacity(isReady ? 1 : 0.45)
         .padding(.horizontal, NK.space.sm)
         .frame(height: 40)
         .background(NK.Palette.sidebar)
