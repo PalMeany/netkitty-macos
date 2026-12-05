@@ -18,6 +18,8 @@ final class MainWindowRequests {
     var section: VaultSection?
     /// A host to open in the inspector, from the connection screen.
     var editHost: String?
+    /// Set while the palette picks a host for a new pane rather than a new tab.
+    var splitAxis: PaneLayout.Axis?
 }
 
 struct NetKittyCommands: Commands {
@@ -131,6 +133,27 @@ struct NetKittyCommands: Commands {
         }
 
         CommandMenu("Session") {
+            Button("Split Right") { sessions.split(.horizontal) }
+                .keyboardShortcut("d")
+                .disabled(sessions.activeTab?.layout.canSplit != true)
+            Button("Split Down") { sessions.split(.vertical) }
+                .keyboardShortcut("d", modifiers: [.command, .option])
+                .disabled(sessions.activeTab?.layout.canSplit != true)
+            Button("Split with Host…") {
+                MainWindowRequests.shared.splitAxis = .horizontal
+                MainWindowRequests.shared.palette = .hosts
+            }
+            .disabled(sessions.activeTab?.layout.canSplit != true)
+            Button("Next Pane") { sessions.activeTab?.focusNext() }
+                .keyboardShortcut("]")
+                .disabled(sessions.activeTab?.layout.isSplit != true)
+            Toggle("Broadcast Input", isOn: Binding(
+                get: { sessions.activeTab?.broadcast == true },
+                set: { _ in sessions.toggleBroadcast() }
+            ))
+            .keyboardShortcut("b")
+            .disabled(sessions.activeTab?.layout.isSplit != true)
+            Divider()
             Button("Reconnect") { sessions.activeTerminal?.reconnect() }
                 .keyboardShortcut("r")
                 .disabled(

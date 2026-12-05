@@ -124,6 +124,20 @@ struct Snap {
                     .background(chrome.terminal)
                 }, "08-panel-\(page.rawValue)", CGSize(width: 1200, height: 760), theme.isDark)
         }
+        // A split tab, broadcasting. The panes are still connecting to TEST-NET hosts.
+        sessions.sidePanel = nil
+        app.terminalSettings.themeId = "netkitty-dark"
+        if let db = app.vault.hosts.first(where: { $0.label == "db" }) {
+            sessions.split(.horizontal, hostId: db.itemId)
+        }
+        sessions.toggleBroadcast()
+        let splitTheme = TerminalTheme.named("netkitty-dark")!
+        let splitChrome = Chrome(ChromePalette.derive(from: splitTheme))
+        render(
+            window(app, sessions, dark: true, chrome: splitChrome) {
+                SessionPanesView(tab: sessions.activeTab!).background(splitChrome.terminal)
+            }, "09-split-broadcast", CGSize(width: 1400, height: 760), true)
+
         print("rendered to \(out.path)")
 
         func render<V: View>(_ view: V, _ name: String, _ size: CGSize, _ dark: Bool) {

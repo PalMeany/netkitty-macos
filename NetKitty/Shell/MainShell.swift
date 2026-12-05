@@ -60,6 +60,10 @@ struct MainShell: View {
             .environment(\.colorScheme, chrome.colorScheme ?? systemScheme)
             .overlay(alignment: .top) { palette }
             .onChange(of: sessions.strip.selection) { _, _ in focusActive() }
+            .onChange(of: MainWindowRequests.shared.palette == nil) { _, closed in
+                // A palette closed without a pick must not turn the next one into a split.
+                if closed { MainWindowRequests.shared.splitAxis = nil }
+            }
     }
 
     @ViewBuilder
@@ -72,8 +76,7 @@ struct MainShell: View {
         case .session:
             if let tab = sessions.activeTab {
                 HStack(spacing: 0) {
-                    TerminalSessionView(tab: tab.terminal) { sessions.close(tab.id) }
-                        .padding(10)
+                    SessionPanesView(tab: tab)
                         .id(tab.id)
                     if sessions.sidePanel != nil {
                         TerminalSidePanel(tab: tab)

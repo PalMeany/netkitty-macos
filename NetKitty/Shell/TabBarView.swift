@@ -95,6 +95,22 @@ struct TabBarView: View {
             renameText = tab.title
             renaming = tab
         }
+        Button("Split Right") {
+            sessions.strip.select(.session(tab.id))
+            sessions.split(.horizontal)
+        }
+        .disabled(!tab.layout.canSplit)
+        Button("Split Down") {
+            sessions.strip.select(.session(tab.id))
+            sessions.split(.vertical)
+        }
+        .disabled(!tab.layout.canSplit)
+        Button(tab.broadcast ? "Stop Broadcast" : "Broadcast Input") {
+            sessions.strip.select(.session(tab.id))
+            sessions.toggleBroadcast()
+        }
+        .disabled(!tab.layout.isSplit)
+        Divider()
         Button("Open Files") { sessions.openFiles(hostId: tab.hostId) }
         Divider()
         Button("Close Others") { sessions.closeOthers(than: tab.id) }

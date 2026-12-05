@@ -13,6 +13,7 @@ struct ConnectionProgressView: View {
     var onRetry: () -> Void = {}
     @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
+    @Environment(\.chrome) private var chrome
     @State private var showsLog = true
 
     private var host: HostRecord? { app.vault.host(hostId) }
@@ -38,7 +39,8 @@ struct ConnectionProgressView: View {
         }
         .padding(NK.space.xxxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(NK.Palette.app)
+        // The terminal's own background in a terminal tab, the app's elsewhere.
+        .background(chrome.terminal)
         .accessibilityIdentifier("connectionProgress")
     }
 

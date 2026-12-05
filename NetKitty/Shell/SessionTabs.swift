@@ -2,22 +2,76 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// One session tab of the main window.
+/// One session tab of the main window: one terminal, or up to four split side by side or
+/// stacked.
 @MainActor
 @Observable
 final class SessionTab: Identifiable {
     let id = UUID()
-    let terminal: TerminalTab
+    private(set) var layout: PaneLayout
+    private var panes: [UUID: TerminalTab] = [:]
     /// Set by Rename. Otherwise the tab shows the host's name.
     var customTitle: String?
 
     init(terminal: TerminalTab) {
-        self.terminal = terminal
+        layout = PaneLayout(first: terminal.model.id)
+        attach(terminal)
     }
 
+    /// The focused pane. Menus, the side panel and the tab's title act on it.
+    var terminal: TerminalTab { panes[layout.focused]! }
+    var orderedPanes: [TerminalTab] { layout.panes.compactMap { panes[$0] } }
+
     var hostId: String { terminal.model.hostId }
-    var title: String { customTitle ?? terminal.model.hostLabel }
-    var isLive: Bool { terminal.model.isLive }
+    var title: String {
+        if let customTitle { return customTitle }
+        return layout.isSplit ? "\(terminal.model.hostLabel) +\(layout.panes.count - 1)" : terminal.model.hostLabel
+    }
+    var isLive: Bool { panes.values.contains { $0.model.isLive } }
+    var liveCount: Int { panes.values.filter { $0.model.isLive }.count }
+
+    var broadcast: Bool {
+        get { layout.broadcast }
+        set { layout.broadcast = newValue }
+    }
+
+    func add(_ pane: TerminalTab, axis: PaneLayout.Axis) -> Bool {
+        guard layout.split(adding: pane.model.id, axis: axis) else { return false }
+        attach(pane)
+        return true
+    }
+
+    /// Returns false for the last pane: closing that closes the tab.
+    func remove(_ paneId: UUID) -> Bool {
+        guard layout.remove(paneId) else { return false }
+        panes.removeValue(forKey: paneId)?.close()
+        return true
+    }
+
+    func focus(_ paneId: UUID) { layout.focus(paneId) }
+
+    func focusNext() {
+        layout.focusNext()
+        terminal.view.window?.makeFirstResponder(terminal.view)
+    }
+
+    /// Ends every pane. The panes stay, so that a view drawn once more still finds them.
+    func closeAll() {
+        panes.values.forEach { $0.close() }
+    }
+
+    private func attach(_ pane: TerminalTab) {
+        let paneId = pane.model.id
+        panes[paneId] = pane
+        pane.view.onFocus = { [weak self] in self?.layout.focus(paneId) }
+        pane.inputRoute = { [weak self] bytes in self?.input(bytes, from: paneId) }
+    }
+
+    private func input(_ bytes: [UInt8], from source: UUID) {
+        for target in layout.targets(forInputFrom: source) {
+            panes[target]?.model.send(bytes)
+        }
+    }
 }
 
 /// The main window's tabs: the pinned Vaults and SFTP tabs, and one tab per session. Sessions
@@ -75,7 +129,42 @@ final class SessionManager {
     // MARK: Opening
 
     func openTerminal(hostId: String) {
-        guard let host = app.vault.host(hostId) else { return }
+        guard let terminal = makeTerminal(hostId: hostId) else { return }
+        let tab = SessionTab(terminal: terminal)
+        recent.record(hostId)
+        tabs[tab.id] = tab
+        strip.add(tab.id)
+        Task { await terminal.model.start() }
+    }
+
+    /// Splits the active tab with a new pane on a host, the tab's own host by default.
+    func split(_ axis: PaneLayout.Axis, hostId: String? = nil) {
+        guard let tab = activeTab, tab.layout.canSplit,
+            let terminal = makeTerminal(hostId: hostId ?? tab.hostId)
+        else { return }
+        guard tab.add(terminal, axis: axis) else { return terminal.close() }
+        recent.record(terminal.model.hostId)
+        Task { await terminal.model.start() }
+        DispatchQueue.main.async { terminal.view.window?.makeFirstResponder(terminal.view) }
+    }
+
+    /// Closes one pane of a split tab, or the tab when it is the last.
+    func closePane(_ paneId: UUID, in tabId: UUID) {
+        guard let tab = tabs[tabId] else { return }
+        guard tab.layout.isSplit else { return close(tabId) }
+        let pane = tab.orderedPanes.first { $0.model.id == paneId }
+        if pane?.model.isLive == true, !confirmClose(count: 1) { return }
+        _ = tab.remove(paneId)
+        DispatchQueue.main.async { tab.terminal.view.window?.makeFirstResponder(tab.terminal.view) }
+    }
+
+    func toggleBroadcast() {
+        guard let tab = activeTab, tab.layout.isSplit else { return }
+        tab.broadcast.toggle()
+    }
+
+    private func makeTerminal(hostId: String) -> TerminalTab? {
+        guard let host = app.vault.host(hostId) else { return nil }
         let terminal = TerminalTab(
             hostId: hostId, hostLabel: host.label, pool: app.pool, settings: app.terminalSettings
         )
@@ -83,11 +172,7 @@ final class SessionManager {
             attachOutputLog(to: terminal.model)
             terminal.model.firstCommand = app.firstCommand
         #endif
-        let tab = SessionTab(terminal: terminal)
-        recent.record(hostId)
-        tabs[tab.id] = tab
-        strip.add(tab.id)
-        Task { await terminal.model.start() }
+        return terminal
     }
 
     /// Shows the SFTP tab on this host.
@@ -122,14 +207,19 @@ final class SessionManager {
     /// Asks first when something is running in the tab.
     func close(_ id: UUID) {
         guard let tab = tabs[id] else { return }
-        if tab.isLive, !confirmClose(count: 1) { return }
+        if tab.isLive, !confirmClose(count: tab.liveCount) { return }
         discard(id)
     }
 
-    /// ⌘W: closes the session tab that is showing. On a pinned tab it closes the window.
+    /// ⌘W: closes the focused pane of a split tab, the session tab that is showing, or on a
+    /// pinned tab the window.
     func closeActive() {
         if let id = strip.selectedSession {
-            close(id)
+            if let tab = tabs[id], tab.layout.isSplit {
+                closePane(tab.layout.focused, in: id)
+            } else {
+                close(id)
+            }
         } else {
             NSApp.keyWindow?.performClose(nil)
         }
@@ -137,13 +227,13 @@ final class SessionManager {
 
     func closeOthers(than id: UUID) {
         let others = strip.sessions.filter { $0 != id }
-        let live = others.filter { tabs[$0]?.isLive == true }.count
+        let live = others.compactMap { tabs[$0]?.liveCount }.reduce(0, +)
         if live > 0, !confirmClose(count: live) { return }
         others.forEach(discard)
     }
 
     private func discard(_ id: UUID) {
-        tabs[id]?.terminal.close()
+        tabs[id]?.closeAll()
         tabs[id] = nil
         strip.remove(id)
     }
@@ -157,7 +247,7 @@ final class SessionManager {
     }
 
     /// Live sessions that would end when the window closes.
-    var liveCount: Int { tabs.values.filter(\.isLive).count }
+    var liveCount: Int { tabs.values.map(\.liveCount).reduce(0, +) }
 
     private func confirmClose(count: Int) -> Bool {
         let alert = NSAlert()

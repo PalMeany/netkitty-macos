@@ -30,6 +30,20 @@ extension TerminalSettings {
 /// SwiftTerm's view, with our theme and a hook for appearance changes.
 final class NetKittyTerminalView: TerminalView, TerminalScreen {
     var settings: TerminalSettings?
+    /// Told when a click lands in this view, so that a split tab knows which pane is
+    /// focused. SwiftTerm doesn't let `becomeFirstResponder` or `mouseDown` be overridden;
+    /// `hitTest` it does, and a click always asks it.
+    var onFocus: (() -> Void)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        if hit != nil, let event = NSApp.currentEvent,
+            event.type == .leftMouseDown || event.type == .rightMouseDown
+        {
+            onFocus?()
+        }
+        return hit
+    }
 
     func show(bytes: [UInt8]) {
         feed(byteArray: bytes[...])
@@ -86,6 +100,12 @@ final class TerminalTab {
         view.terminalDelegate = bridge
     }
 
+    /// Where keys typed here go. Unset, they go to this pane's own session.
+    var inputRoute: (([UInt8]) -> Void)? {
+        get { bridge.route }
+        set { bridge.route = newValue }
+    }
+
     func close() {
         model.close()
         view.terminalDelegate = nil
@@ -95,6 +115,7 @@ final class TerminalTab {
 /// `TerminalViewDelegate`. SwiftTerm calls this on the main thread.
 private final class TerminalViewBridge: TerminalViewDelegate {
     private weak var model: TerminalSessionModel?
+    var route: (([UInt8]) -> Void)?
 
     @MainActor
     init(model: TerminalSessionModel) {
@@ -113,7 +134,9 @@ private final class TerminalViewBridge: TerminalViewDelegate {
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
         let bytes = Array(data)
-        MainActor.assumeIsolated { model?.send(bytes) }
+        MainActor.assumeIsolated {
+            if let route { route(bytes) } else { model?.send(bytes) }
+        }
     }
 
     func scrolled(source: TerminalView, position: Double) {}

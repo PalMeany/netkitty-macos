@@ -212,7 +212,12 @@ struct CommandPalette: View {
             id: prefix + host.itemId, title: host.label,
             subtitle: path.isEmpty ? host.address : path, badge: .host(host)
         ) {
-            sessions.openTerminal(hostId: host.itemId)
+            if let axis = MainWindowRequests.shared.splitAxis {
+                MainWindowRequests.shared.splitAxis = nil
+                sessions.split(axis, hostId: host.itemId)
+            } else {
+                sessions.openTerminal(hostId: host.itemId)
+            }
         }
     }
 
