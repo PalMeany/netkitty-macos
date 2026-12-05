@@ -36,6 +36,7 @@ final class AppModel {
     let pool: ConnectionPool
     let forwards: ForwardsModel
     let terminalSettings: TerminalSettings
+    let appearance: AppearanceSetting
     let autoLock: AutoLock
     private(set) var unlockInProgress = false
     private var syncBridge: SyncBridge?
@@ -57,6 +58,7 @@ final class AppModel {
         pool = ConnectionPool()
         forwards = ForwardsModel()
         terminalSettings = TerminalSettings(defaults: environment.defaults)
+        appearance = AppearanceSetting(defaults: environment.defaults)
         autoLock = AutoLock(defaults: environment.defaults)
         forwards.pool = pool
         pool.vault = vault

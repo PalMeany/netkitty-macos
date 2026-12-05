@@ -96,3 +96,18 @@ final class HostOSTests: XCTestCase {
         XCTAssertEqual(HostOS.guess(label: "my win box"), .windows)
     }
 }
+
+@MainActor
+final class AppearanceSettingTests: XCTestCase {
+    func testDefaultsToAutoAndRemembersAChoice() {
+        let defaults = MemoryPreferences()
+        let setting = AppearanceSetting(defaults: defaults)
+        XCTAssertEqual(setting.mode, .auto)
+        XCTAssertNil(setting.forcesDark)
+        setting.mode = .light
+        XCTAssertEqual(setting.forcesDark, false)
+        XCTAssertEqual(AppearanceSetting(defaults: defaults).mode, .light)
+        defaults.set("purple", forKey: DefaultsKey.appearance)
+        XCTAssertEqual(AppearanceSetting(defaults: defaults).mode, .auto, "an unknown value falls back")
+    }
+}

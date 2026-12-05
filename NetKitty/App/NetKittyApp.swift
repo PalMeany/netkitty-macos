@@ -46,6 +46,7 @@ struct NetKittyApp: App {
             RootView()
                 .environment(app)
                 .environment(sessions)
+                .modifier(AppearanceApplier(setting: app.appearance))
         }
         .defaultSize(width: 1280, height: 800)
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
@@ -57,6 +58,25 @@ struct NetKittyApp: App {
             SettingsView()
                 .environment(app)
                 .environment(sessions)
+        }
+    }
+}
+
+/// Sets the whole app light, dark or back to the system's choice.
+private struct AppearanceApplier: ViewModifier {
+    let setting: AppearanceSetting
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: apply)
+            .onChange(of: setting.mode) { _, _ in apply() }
+    }
+
+    private func apply() {
+        switch setting.forcesDark {
+        case nil: NSApp.appearance = nil
+        case true?: NSApp.appearance = NSAppearance(named: .darkAqua)
+        case false?: NSApp.appearance = NSAppearance(named: .aqua)
         }
     }
 }

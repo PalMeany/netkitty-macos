@@ -79,6 +79,7 @@ enum DefaultsKey {
     static let terminalTheme = "terminalTheme"
     static let terminalOptionAsMeta = "terminalOptionAsMeta"
     static let terminalScrollback = "terminalScrollback"
+    static let appearance = "appearance"
     static let integrityReplays = "integrityReplays"
     static let integrityTampered = "integrityTampered"
     static let integrityUnreadableRows = "integrityUnreadableRows"

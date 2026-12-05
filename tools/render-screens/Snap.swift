@@ -86,6 +86,10 @@ struct Snap {
                     KnownHostsView()
                 }
             }, "14-known-hosts-\(suffix)", size, dark)
+            render(
+                SettingsView().environment(app).environment(sessions)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "15-settings-\(suffix)", CGSize(width: 820, height: 580), dark)
             // The connection screen, half way and failed.
             let web = app.vault.hosts.first { $0.label == "web-1" }!
             let start = Date(timeIntervalSince1970: 1_780_000_000)

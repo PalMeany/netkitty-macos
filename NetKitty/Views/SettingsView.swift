@@ -1,21 +1,143 @@
 import LocalAuthentication
 import SwiftUI
 
-struct SettingsView: View {
-    var body: some View {
-        TabView {
-            GeneralSettings()
-                .tabItem { Label("General", systemImage: "gearshape") }
-            AccountSettings()
-                .tabItem { Label("Account", systemImage: "person.crop.circle") }
-            TerminalSettingsView()
-                .tabItem { Label("Terminal", systemImage: "terminal") }
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case account, security, terminal, shortcuts
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .account: "Account"
+        case .security: "Security"
+        case .terminal: "Terminal"
+        case .shortcuts: "Shortcuts"
         }
-        .frame(width: 560)
+    }
+
+    var symbol: String {
+        switch self {
+        case .account: "person.crop.circle"
+        case .security: "lock"
+        case .terminal: "terminal"
+        case .shortcuts: "command"
+        }
     }
 }
 
-private struct GeneralSettings: View {
+/// Settings as Termius lays them out: pages on the left, the theme at their foot, and
+/// cards of rows on the right.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var app
+    @State private var page: SettingsPage = .terminal
+
+    var body: some View {
+        @Bindable var appearance = app.appearance
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(SettingsPage.allCases) { item in
+                    Button {
+                        page = item
+                    } label: {
+                        Label(item.title, systemImage: item.symbol)
+                            .font(NK.Fonts.body)
+                            .foregroundStyle(NK.Palette.text)
+                            .padding(.horizontal, NK.space.md)
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: NK.radius.md)
+                                    .fill(page == item ? NK.Palette.selected : .clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(page == item ? .isSelected : [])
+                }
+                Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, NK.space.sm)
+                HStack {
+                    Text("Theme").font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
+                    Spacer()
+                    Picker("Theme", selection: $appearance.mode) {
+                        ForEach(AppearanceSetting.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                .padding(.horizontal, NK.space.md)
+                Spacer()
+            }
+            .padding(NK.space.md)
+            .frame(width: 210)
+            .frame(maxHeight: .infinity)
+            .background(NK.Palette.sidebar)
+            Divider().overlay(NK.Palette.subtleBorder)
+            Group {
+                switch page {
+                case .account: AccountSettings()
+                case .security: SettingsCards { SecuritySettings() }
+                case .terminal: SettingsCards { TerminalSettingsView() }
+                case .shortcuts: SettingsCards { ShortcutsSettings() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(NK.Palette.app)
+        }
+        .frame(width: 820, height: 580)
+    }
+}
+
+/// The scrolling column of cards on a settings page.
+private struct SettingsCards<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        NKScrollView {
+            VStack(spacing: NK.space.lg) { content }
+                .frame(maxWidth: 560)
+                .padding(NK.space.xxl)
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// A card of settings rows with a title.
+struct SettingsCard<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: NK.space.md) {
+            Text(verbatim: title).font(NK.Fonts.title).foregroundStyle(NK.Palette.text)
+            content
+        }
+        .padding(NK.space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: NK.radius.xl).fill(NK.Palette.surface))
+    }
+}
+
+/// One row: a label at the left, its control at the right.
+struct SettingsRow<Control: View>: View {
+    let title: String
+    var detail: String? = nil
+    @ViewBuilder var control: Control
+
+    var body: some View {
+        HStack(alignment: .center, spacing: NK.space.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title).font(NK.Fonts.bodyMedium).foregroundStyle(NK.Palette.text)
+                if let detail {
+                    Text(verbatim: detail).font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: NK.space.md)
+            control
+        }
+        .frame(minHeight: 30)
+    }
+}
+
+private struct SecuritySettings: View {
     @Environment(AppModel.self) private var app
 
     private var keychainLine: String {
@@ -39,62 +161,114 @@ private struct GeneralSettings: View {
 
     var body: some View {
         @Bindable var autoLock = app.autoLock
-        Form {
-            Section("Security") {
+        SettingsCard(title: "Lock") {
+            SettingsRow(title: "Lock after") {
                 Picker("Lock after", selection: $autoLock.minutes) {
                     ForEach(AutoLock.choices, id: \.minutes) { choice in
                         Text(verbatim: choice.title).tag(choice.minutes)
                     }
                 }
-                Toggle("Lock when the Mac sleeps or the screen locks", isOn: $autoLock.lockOnSleep)
-                LabeledContent("Keys are kept") {
-                    Text(verbatim: keychainLine)
-                        .multilineTextAlignment(.trailing)
-                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            SettingsRow(title: "Lock when the Mac sleeps or the screen locks") {
+                Toggle("", isOn: $autoLock.lockOnSleep).toggleStyle(.switch).labelsHidden().tint(NK.Palette.accentFill)
             }
         }
-        .formStyle(.grouped)
-        .frame(height: 220)
+        SettingsCard(title: "Keys") {
+            SettingsRow(title: "Where keys are kept", detail: keychainLine) { EmptyView() }
+        }
     }
 }
 
 private struct TerminalSettingsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         @Bindable var settings = app.terminalSettings
-        Form {
-            Section("Font") {
-                Picker("Family", selection: $settings.fontName) {
-                    Text("System Monospaced").tag("")
-                    ForEach(TerminalSettings.monospacedFamilies, id: \.self) { family in
-                        Text(verbatim: family).tag(family)
-                    }
-                }
-                Stepper(
-                    "Size: \(Int(settings.fontSize))", value: $settings.fontSize,
-                    in: TerminalSettings.fontSizes
-                )
+        SettingsCard(title: "Terminal settings") {
+            SettingsRow(title: "Use Option as Meta key", detail: "Option-letter sends Esc-letter, as Emacs and readline expect.") {
+                Toggle("", isOn: $settings.optionAsMeta).toggleStyle(.switch).labelsHidden().tint(NK.Palette.accentFill)
             }
-            Section("Appearance") {
-                Picker("Theme", selection: $settings.themeId) {
-                    Text("Match System").tag(TerminalTheme.systemId)
-                    ForEach(TerminalTheme.catalog) { theme in
-                        Text(verbatim: theme.name).tag(theme.id)
-                    }
-                }
-            }
-            Section("Behavior") {
-                Toggle("Use Option as Meta key", isOn: $settings.optionAsMeta)
+            SettingsRow(title: "Scrollback") {
                 Picker("Scrollback", selection: $settings.scrollback) {
                     Text("1,000 lines").tag(1_000)
                     Text("10,000 lines").tag(10_000)
                     Text("50,000 lines").tag(50_000)
                 }
+                .labelsHidden()
+                .fixedSize()
+            }
+            SettingsRow(title: "Terminal emulation type") {
+                Text("xterm-256color").font(NK.Fonts.body).foregroundStyle(NK.Palette.secondaryText)
             }
         }
-        .formStyle(.grouped)
-        .frame(height: 400)
+        SettingsCard(title: "Font") {
+            Picker("Family", selection: $settings.fontName) {
+                Text("System Monospaced").tag("")
+                ForEach(TerminalSettings.monospacedFamilies, id: \.self) { family in
+                    Text(verbatim: family).tag(family)
+                }
+            }
+            .labelsHidden()
+            SettingsRow(title: "Text Size") {
+                HStack(spacing: 6) {
+                    Button { settings.decreaseFont() } label: { Image(systemName: "minus") }
+                        .buttonStyle(NKChipButtonStyle())
+                    Text(verbatim: "\(Int(settings.fontSize))")
+                        .font(NK.Fonts.body.monospacedDigit())
+                        .frame(width: 40, height: 28)
+                        .background(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
+                    Button { settings.increaseFont() } label: { Image(systemName: "plus") }
+                        .buttonStyle(NKChipButtonStyle())
+                }
+            }
+        }
+        SettingsCard(title: "Theme") {
+            Picker("Theme", selection: $settings.themeId) {
+                Text("Match System").tag(TerminalTheme.systemId)
+                ForEach(TerminalTheme.catalog) { theme in
+                    Text(verbatim: theme.name).tag(theme.id)
+                }
+            }
+            .labelsHidden()
+            HStack(spacing: NK.space.sm) {
+                ThemeSwatch(theme: settings.theme(darkAppearance: scheme == .dark))
+                Text("The tab bar and side panel take this theme’s colors in a terminal tab. Change it live from a terminal’s side panel (⌘.).")
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.secondaryText)
+            }
+        }
+    }
+}
+
+/// The keys that matter, in one place, as Termius lists them.
+private struct ShortcutsSettings: View {
+    private let groups: [(String, [(String, String)])] = [
+        ("Tabs", [
+            ("New tab", "⌘T"), ("Command palette", "⌘K"), ("Jump to", "⌘J"), ("Close tab or pane", "⌘W"),
+            ("Duplicate tab", "⇧⌘D"), ("Next / previous tab", "⇧⌘] / ⇧⌘["), ("Go to tab 1–9", "⌘1 … ⌘9"),
+            ("Show Vaults", "⌘0"),
+        ]),
+        ("Terminal", [
+            ("Local terminal", "⌘L"), ("Side panel", "⌘."), ("Find", "⌘F"), ("Split right", "⌘D"),
+            ("Split down", "⌥⌘D"), ("Next pane", "⌘]"), ("Broadcast input", "⌘B"), ("Reconnect", "⌘R"),
+            ("Bigger / smaller text", "⌘+ / ⌘−"),
+        ]),
+        ("Vaults", [
+            ("New host", "⌘N"), ("New group", "⇧⌘N"), ("Open files", "⇧⌘O"), ("Lock NetKitty", "⌃⌘L"),
+        ]),
+    ]
+
+    var body: some View {
+        ForEach(groups, id: \.0) { group in
+            SettingsCard(title: group.0) {
+                ForEach(group.1, id: \.0) { item in
+                    SettingsRow(title: item.0) { NKKeycap(text: item.1) }
+                }
+            }
+        }
     }
 }
 
