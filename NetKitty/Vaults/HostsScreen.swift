@@ -272,7 +272,8 @@ struct HostsScreen: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(NK.Palette.tertiaryText)
                 if group.id == groupId {
-                    Text(verbatim: group.name).foregroundStyle(NK.Palette.text)
+                    // The group you are in is quiet; the links back are the ones to click.
+                    Text(verbatim: group.name).foregroundStyle(NK.Palette.secondaryText)
                 } else {
                     Button(group.name) { groupId = group.id }
                         .buttonStyle(.plain)

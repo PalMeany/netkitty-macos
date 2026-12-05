@@ -98,7 +98,8 @@ struct CommandPalette: View {
             .padding(.horizontal, NK.space.md)
             .frame(height: 38)
             .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
-            if mode == .hosts {
+            // Picking a host to split with stays on that: no way off to Jump To.
+            if mode == .hosts, MainWindowRequests.shared.splitAxis == nil {
                 Button {
                     switchMode(.jump)
                 } label: {
@@ -237,7 +238,7 @@ struct CommandPalette: View {
 
     private var hostSections: [PaletteSectionData] {
         var result: [PaletteSectionData] = []
-        if let target = QuickConnectTarget.parse(query) {
+        if MainWindowRequests.shared.splitAxis == nil, let target = QuickConnectTarget.parse(query) {
             let label = [target.username, target.host].compactMap { $0 }.joined(separator: "@")
             result.append(PaletteSectionData(title: "Quick connect", entries: [
                 PaletteEntry(
@@ -350,7 +351,7 @@ struct CommandPalette: View {
         return [
             PaletteSectionData(title: "Tabs", entries: tabs.filter { matches($0.title) }),
             PaletteSectionData(title: "Quick connect", entries: [
-                PaletteEntry(id: "jump:local", title: "Local Terminal", badge: .symbol("laptopcomputer"), shortcut: "⌘L") {
+                PaletteEntry(id: "jump:local", title: "Local Terminal", badge: .symbol("apple.terminal"), shortcut: "⌘L") {
                     sessions.openLocalTerminal()
                 }
             ].filter { matches($0.title) }),

@@ -208,7 +208,7 @@ private struct TerminalSettingsView: View {
                     get: { settings.fontName.isEmpty ? nil : settings.fontName },
                     set: { settings.fontName = $0 ?? "" }),
                 options: TerminalSettings.monospacedFamilies.map { ($0, $0) },
-                noneTitle: "System Monospaced")
+                noneTitle: "System Monospaced", label: "")
                 .accessibilityIdentifier("fontFamily")
             SettingsRow(title: "Text Size") {
                 HStack(spacing: 6) {
@@ -542,14 +542,15 @@ private struct AccountSettings: View {
 
     private var accountSection: some View {
         SettingsCard(title: "Account") {
-            SettingsRow(title: "Email") { Text(verbatim: app.status?.email ?? "").foregroundStyle(NK.Palette.secondaryText) }
-            SettingsRow(title: "Server") { Text(verbatim: app.status?.serverUrl ?? "").foregroundStyle(NK.Palette.secondaryText) }
+            SettingsRow(title: "Email") { Text(verbatim: app.status?.email ?? "").font(NK.Fonts.body).foregroundStyle(NK.Palette.secondaryText) }
+            SettingsRow(title: "Server") { Text(verbatim: app.status?.serverUrl ?? "").font(NK.Fonts.body).foregroundStyle(NK.Palette.secondaryText) }
             if let account {
                 SettingsRow(title: "Stored") {
                     Text(
                         verbatim: ByteCountFormatter.string(
                             fromByteCount: Int64(clamping: account.usageBytes), countStyle: .file
                         ))
+                    .font(NK.Fonts.body)
                     .foregroundStyle(NK.Palette.secondaryText)
                 }
                 if !account.emailVerified {

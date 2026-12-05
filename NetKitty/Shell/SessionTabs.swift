@@ -182,7 +182,8 @@ final class SessionManager {
             let terminal = makeTerminal(hostId: hostId ?? tab.hostId)
         else { return }
         guard tab.add(terminal, axis: axis) else { return terminal.close() }
-        recent.record(terminal.model.hostId)
+        // Recent connections are hosts; a local shell is not one.
+        if !terminal.model.isLocal { recent.record(terminal.model.hostId) }
         Task { await terminal.model.start() }
         DispatchQueue.main.async { terminal.view.window?.makeFirstResponder(terminal.view) }
     }

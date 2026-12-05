@@ -161,6 +161,9 @@ struct NKPickerField<Value: Hashable>: View {
     let options: [(Value, String)]
     /// The menu item that clears the choice.
     var noneTitle = "None"
+    /// The name shown above a chosen value: the prompt by default, none when empty (a
+    /// card's title already names the field).
+    var label: String? = nil
 
     private var current: String? {
         options.first { $0.0 == selection }?.1
@@ -168,7 +171,8 @@ struct NKPickerField<Value: Hashable>: View {
 
     /// A chosen value keeps its field's name above it, as the text fields do.
     var body: some View {
-        FilledLabel(title: prompt.replacingOccurrences(of: " *", with: ""), filled: current != nil) { menu }
+        let title = label ?? prompt.replacingOccurrences(of: " *", with: "")
+        FilledLabel(title: title, filled: current != nil && !title.isEmpty) { menu }
     }
 
     private var menu: some View {
@@ -523,7 +527,8 @@ struct HostInspector: View {
                         selection: Binding(
                             get: { record.identityId },
                             set: { record.identityId = $0; replacingCredentials = false }),
-                        options: app.vault.identities.map { ($0.itemId, "\($0.label) (\($0.username))") })
+                        options: app.vault.identities.map { ($0.itemId, "\($0.label) (\($0.username))") },
+                        label: "Identity")
                 }
             }
         }

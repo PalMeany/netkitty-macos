@@ -175,7 +175,8 @@ struct PromptCard<Content: View, Buttons: View>: View {
                 .padding(.top, NK.space.xs)
         }
         .padding(NK.space.xl)
-        .frame(width: 460)
+        // Narrows with a split pane instead of spilling out of it.
+        .frame(minWidth: 280, maxWidth: 460)
         // The shadow is the card's alone: on the shape, not on what is inside it.
         .background(
             RoundedRectangle(cornerRadius: NK.radius.xl)
