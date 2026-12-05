@@ -438,3 +438,45 @@ struct FilledLabel<Field: View>: View {
     }
 }
 
+/// A choice shown as its value and a chevron, flat, as Termius's settings show them: no
+/// bezel, a pill under the pointer.
+struct NKInlineMenu<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    @State private var hovering = false
+
+    private var current: String { options.first { $0.0 == selection }?.1 ?? "" }
+
+    var body: some View {
+        Menu {
+            ForEach(options, id: \.0) { option in
+                Button {
+                    selection = option.0
+                } label: {
+                    if option.0 == selection {
+                        Label(option.1, systemImage: "checkmark")
+                    } else {
+                        Text(verbatim: option.1)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: current)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+            }
+            .font(NK.Fonts.body)
+            .foregroundStyle(NK.Palette.text)
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(hovering ? NK.Palette.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hovering = $0 }
+    }
+}
+

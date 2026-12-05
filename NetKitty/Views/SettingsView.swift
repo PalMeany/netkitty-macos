@@ -47,31 +47,15 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(SettingsPage.allCases) { item in
-                    Button {
-                        page = item
-                    } label: {
-                        Label(item.title, systemImage: item.symbol)
-                            .font(NK.Fonts.body)
-                            .foregroundStyle(NK.Palette.text)
-                            .padding(.horizontal, NK.space.md)
-                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: NK.radius.md)
-                                    .fill(page == item ? NK.Palette.selected : .clear))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(page == item ? .isSelected : [])
+                    SettingsNavItem(page: item, isSelected: page == item) { page = item }
                 }
                 Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, NK.space.sm)
                 HStack {
                     Text("Theme").font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
                     Spacer()
-                    Picker("Theme", selection: $appearance.mode) {
-                        ForEach(AppearanceSetting.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
+                    NKInlineMenu(
+                        selection: $appearance.mode,
+                        options: AppearanceSetting.Mode.allCases.map { ($0, $0.title) })
                 }
                 .padding(.horizontal, NK.space.md)
                 Spacer()
@@ -186,13 +170,7 @@ private struct SecuritySettings: View {
         @Bindable var autoLock = app.autoLock
         SettingsCard(title: "Lock") {
             SettingsRow(title: "Lock after") {
-                Picker("Lock after", selection: $autoLock.minutes) {
-                    ForEach(AutoLock.choices, id: \.minutes) { choice in
-                        Text(verbatim: choice.title).tag(choice.minutes)
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
+                NKInlineMenu(selection: $autoLock.minutes, options: AutoLock.choices.map { ($0.minutes, $0.title) })
             }
             SettingsRow(title: "Lock when the Mac sleeps or the screen locks") {
                 Toggle("", isOn: $autoLock.lockOnSleep).toggleStyle(.switch).labelsHidden().tint(NK.Palette.accentFill)
@@ -215,13 +193,9 @@ private struct TerminalSettingsView: View {
                 Toggle("", isOn: $settings.optionAsMeta).toggleStyle(.switch).labelsHidden().tint(NK.Palette.accentFill)
             }
             SettingsRow(title: "Scrollback") {
-                Picker("Scrollback", selection: $settings.scrollback) {
-                    Text("1,000 lines").tag(1_000)
-                    Text("10,000 lines").tag(10_000)
-                    Text("50,000 lines").tag(50_000)
-                }
-                .labelsHidden()
-                .fixedSize()
+                NKInlineMenu(
+                    selection: $settings.scrollback,
+                    options: [(1_000, "1,000 lines"), (10_000, "10,000 lines"), (50_000, "50,000 lines")])
             }
             SettingsRow(title: "Terminal emulation type") {
                 Text("xterm-256color").font(NK.Fonts.body).foregroundStyle(NK.Palette.secondaryText)
@@ -276,6 +250,31 @@ private struct TerminalSettingsView: View {
 }
 
 /// The keys that matter, in one place, as Termius lists them.
+/// A page in the Settings sidebar, lit under the pointer as the Vaults sidebar is.
+private struct SettingsNavItem: View {
+    let page: SettingsPage
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(page.title, systemImage: page.symbol)
+                .font(NK.Fonts.body)
+                .foregroundStyle(NK.Palette.text)
+                .padding(.horizontal, NK.space.md)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: NK.radius.md)
+                        .fill(isSelected ? NK.Palette.selected : (hovering ? NK.Palette.hover : .clear)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 /// A terminal theme as a card: its colours, its name and a mark when it is in use.
 private struct ThemeCard: View {
     let name: String
@@ -283,6 +282,7 @@ private struct ThemeCard: View {
     let selected: Bool
     var isSystem = false
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -298,7 +298,7 @@ private struct ThemeCard: View {
                 }
             }
             .padding(NK.space.sm)
-            .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
+            .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(hovering ? NK.Palette.hover : NK.Palette.surface))
             .overlay(
                 RoundedRectangle(cornerRadius: NK.radius.lg)
                     .strokeBorder(selected ? NK.Palette.accent : NK.Palette.subtleBorder, lineWidth: selected ? 2 : 1)
@@ -306,6 +306,7 @@ private struct ThemeCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .accessibilityLabel(name)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -323,7 +324,7 @@ private struct ShortcutKeys: View {
     var body: some View {
         HStack(spacing: 3) {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                if part == "/" || part == "…" {
+                if part == "/" || part == "…" || part == "+" {
                     Text(verbatim: part).font(NK.Fonts.caption).foregroundStyle(NK.Palette.tertiaryText)
                         .padding(.horizontal, 2)
                 } else {
@@ -343,17 +344,18 @@ private struct ShortcutsSettings: View {
         ("Tabs", [
             ("New tab", "⌘T"), ("Command palette", "⌘K"), ("Jump to", "⌘J"), ("Close tab or pane", "⌘W"),
             ("Duplicate tab", "⇧⌘D"), ("Next / previous tab", "⇧⌘] / ⇧⌘["), ("Go to tab 1–9", "⌘1 … ⌘9"),
-            ("Show Vaults", "⌘0"), ("Port Forwarding", "⌘P"), ("Snippets", "⇧⌘S"),
+            ("Show Vaults", "⌘0"),
         ]),
         ("Terminal", [
             ("Local terminal", "⌘L"), ("Side panel", "⌘."), ("Find", "⌘F"), ("Split right", "⌘D"),
-            ("Split down", "⌥⌘D"), ("Next pane", "⌘]"), ("Move focus", "⌥⌘ ←→↑↓"),
+            ("Split down", "⌥⌘D"), ("Next pane", "⌘]"), ("Move focus", "⌥⌘ + ←→↑↓"),
             ("Maximize pane", "⇧⌘↩"), ("Broadcast input", "⌘B"), ("Reconnect", "⌘R"),
             ("Find next / previous", "⌘G / ⇧⌘G"), ("Bigger / smaller text", "⌘+ / ⌘−"), ("Actual size", "⌥⌘0"),
         ]),
         ("Vaults", [
             ("New host", "⌘N"), ("New group", "⇧⌘N"), ("Open files", "⇧⌘O"), ("Sync now", "⌥⌘S"),
-            ("Lock NetKitty", "⌃⌘L"),
+            ("Port Forwarding", "⌘P"), ("Snippets", "⇧⌘S"), ("Connect to the selected host", "↩"),
+            ("Edit the selected card", "E"), ("Remove the selected card", "⌫"), ("Lock NetKitty", "⌃⌘L"),
         ]),
     ]
 
