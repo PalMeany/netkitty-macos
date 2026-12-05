@@ -159,41 +159,65 @@ struct ConflictsView: View {
         return entry.kind
     }
 
+    /// Cards on the app's ground, as the other sections: what was kept, what happened,
+    /// and the two answers.
     var body: some View {
-        List(app.vault.conflicts, id: \.conflictId) { entry in
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: title(entry))
+        Group {
+            if app.vault.conflicts.isEmpty {
+                NKEmptyState(
+                    symbol: "checkmark.circle", title: "No conflicts",
+                    message: "When two devices change the same item, the version not kept shows up here.")
+            } else {
+                NKScrollView {
+                    VStack(alignment: .leading, spacing: NK.space.md) {
+                        GridSectionTitle(title: "Conflicts")
+                        ForEach(app.vault.conflicts, id: \.conflictId) { entry in
+                            card(entry)
+                        }
+                        FormError(message: error)
+                    }
+                    .padding(NK.space.xl)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(NK.Palette.app)
+    }
+
+    private func card(_ entry: ConflictEntry) -> some View {
+        HStack(alignment: .top, spacing: NK.space.md) {
+            SymbolBadge(symbol: "exclamationmark.arrow.triangle.2.circlepath", color: NK.Palette.group)
+            VStack(alignment: .leading, spacing: NK.space.xs) {
+                Text(verbatim: title(entry)).font(NK.Fonts.bodyMedium).foregroundStyle(NK.Palette.text)
                 Text(verbatim:
                     "\(entry.kind), kept "
                     + Date(timeIntervalSince1970: Double(entry.recordedAtMs) / 1000)
                     .formatted(date: .abbreviated, time: .shortened)
                 )
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(NK.Fonts.caption)
+                .foregroundStyle(NK.Palette.secondaryText)
                 Text(verbatim: entry.direction.summary)
-                    .font(.callout)
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.text)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack {
+                HStack(spacing: NK.space.sm) {
                     Spacer()
                     Button(entry.direction.restoreTitle) {
                         run { try app.vault.restoreConflict(entry.conflictId) }
                     }
+                    .buttonStyle(NKToolbarButtonStyle(prominent: true))
                     .help(entry.direction.restoreHelp)
                     Button(entry.direction.keepTitle) {
                         run { try app.vault.dismissConflict(entry.conflictId) }
                     }
+                    .buttonStyle(NKPrimaryButtonStyle())
                     .help(entry.direction.keepHelp)
                 }
-            }
-            .padding(.vertical, 2)
-        }
-        .overlay {
-            if app.vault.conflicts.isEmpty {
-                ContentUnavailableView("No conflicts", systemImage: "checkmark.circle")
+                .padding(.top, NK.space.xs)
             }
         }
-        .safeAreaInset(edge: .bottom) { FormError(message: error).padding(8) }
-        .sectionHeader("Conflicts") { EmptyView() }
+        .padding(NK.space.md)
+        .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
     }
 
     private func run(_ action: () throws -> Void) {
