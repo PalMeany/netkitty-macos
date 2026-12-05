@@ -140,6 +140,31 @@ struct Snap {
                     KnownHostsView()
                 }
             }, "14-known-hosts-\(suffix)", size, dark)
+            // The New Rule wizard: the kind with its picture, for each kind, then the fields
+            // with what is missing.
+            for kind in ForwardForm.Kind.allCases where dark || kind == .local {
+                var draft = PortForwardRecord.draft(hostId: rule.hostId)
+                draft.kind = kind.rawValue
+                if kind != .local { draft.bindPort = kind == .remote ? 8080 : 1080 }
+                render(window(app, sessions, dark: dark) {
+                    HStack(spacing: 0) {
+                        VaultSidebar(section: .constant(.forwards))
+                        Divider().overlay(NK.Palette.subtleBorder)
+                        ForwardsView(editing: draft)
+                    }
+                }, "13c-wizard-\(kind.rawValue)-\(suffix)", size, dark)
+            }
+            var halfDone = PortForwardRecord.draft(hostId: rule.hostId)
+            halfDone.bindPort = 15432
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.forwards))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    ForwardsView()
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    ForwardInspector(record: halfDone, step: .details, showsProblems: true) {}
+                }
+            }, "13d-wizard-fields-\(suffix)", size, dark)
             // The other sections as lists, each keeping its own choice, sorted Z–a.
             for section in [VaultViewSection.keychain, .snippets, .forwards, .knownHosts] {
                 UserDefaults.standard.set(VaultLayout.list.rawValue, forKey: section.layoutKey)

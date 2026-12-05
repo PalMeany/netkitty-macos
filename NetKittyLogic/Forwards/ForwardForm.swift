@@ -24,26 +24,15 @@ enum ForwardForm {
         ["127.0.0.1", "::1", "localhost"].contains(address.trimmingCharacters(in: .whitespaces).lowercased())
     }
 
-    /// Why the rule can't be saved yet, or nil when it can.
+    /// Why the rule can't be saved yet, or nil when it can: the first field's problem.
     static func problem(
         kind: Kind, label: String, hostId: String, bindAddress: String, bindPort: String,
         destAddress: String, destPort: String
     ) -> String? {
-        if label.trimmingCharacters(in: .whitespaces).isEmpty { return "Give the rule a label." }
-        if hostId.isEmpty { return "Pick the host to forward through." }
-        if bindAddress.trimmingCharacters(in: .whitespaces).isEmpty { return "Enter a bind address." }
-        guard let port = UInt16(bindPort.trimmingCharacters(in: .whitespaces)), port > 0 else {
-            return "The port to listen on is a number from 1 to 65535."
-        }
-        if kind == .dynamic {
-            // The SOCKS proxy has no password, so anyone who can reach it uses the host.
-            return isLoopback(bindAddress) ? nil : "A SOCKS proxy has no password, so keep it on 127.0.0.1."
-        }
-        if destAddress.trimmingCharacters(in: .whitespaces).isEmpty { return "Enter the destination address." }
-        guard let dest = UInt16(destPort.trimmingCharacters(in: .whitespaces)), dest > 0 else {
-            return "The destination port is a number from 1 to 65535."
-        }
-        return nil
+        let found = problems(
+            kind: kind, label: label, hostId: hostId, bindAddress: bindAddress, bindPort: bindPort,
+            destAddress: destAddress, destPort: destPort)
+        return Field.allCases.lazy.compactMap { found[$0] }.first
     }
 
     /// Rules whose label, host or route hold every word of the query, by label A–z or Z–a.

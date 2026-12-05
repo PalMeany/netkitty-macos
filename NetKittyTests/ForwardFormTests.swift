@@ -58,3 +58,68 @@ final class ForwardFormTests: XCTestCase {
         XCTAssertNotEqual(KnownHostListing.firstSeen(known), known.firstSeenAt)
     }
 }
+
+final class ForwardWizardTests: XCTestCase {
+    func testEveryFieldGetsItsOwnMessage() {
+        let found = ForwardForm.problems(
+            kind: .local, label: "", hostId: "", bindAddress: "", bindPort: "x", destAddress: " ", destPort: "0")
+        XCTAssertEqual(Set(found.keys), Set(ForwardForm.Field.allCases))
+        XCTAssertEqual(found[.host], "Pick the host to forward through.")
+        XCTAssertEqual(
+            ForwardForm.problem(
+                kind: .local, label: "", hostId: "", bindAddress: "", bindPort: "x", destAddress: "", destPort: ""),
+            "Give the rule a label.")
+        XCTAssertTrue(
+            ForwardForm.problems(
+                kind: .remote, label: "r", hostId: "h", bindAddress: "0.0.0.0", bindPort: "80",
+                destAddress: "localhost", destPort: "8080"
+            ).isEmpty)
+    }
+
+    func testDynamicAsksForNoDestinationAndFlagsTheBindAddress() {
+        let found = ForwardForm.problems(
+            kind: .dynamic, label: "s", hostId: "h", bindAddress: "0.0.0.0", bindPort: "1080",
+            destAddress: "", destPort: "")
+        XCTAssertEqual(Array(found.keys), [.bindAddress])
+        XCTAssertEqual(found[.bindAddress], "A SOCKS proxy has no password, so keep it on 127.0.0.1.")
+    }
+
+    func testThePictureFollowsTheKind() {
+        let local = ForwardWizard.diagram(
+            kind: .local, hostLabel: "db", bindAddress: "127.0.0.1", bindPort: "15432",
+            destAddress: "localhost", destPort: "5432")
+        XCTAssertEqual(local.nodes.map(\.role), [.mac, .host, .destination])
+        XCTAssertTrue(local.flowsRight)
+        XCTAssertEqual(local.nodes[0].caption, "Listens on 127.0.0.1:15432")
+        XCTAssertEqual(local.nodes[1].title, "db")
+        XCTAssertEqual(local.nodes[2].caption, "localhost:5432")
+        XCTAssertEqual(local.links.map(\.isTunnel), [true, false])
+
+        let remote = ForwardWizard.diagram(
+            kind: .remote, hostLabel: nil, bindAddress: "0.0.0.0", bindPort: "8080", destAddress: "", destPort: "")
+        XCTAssertEqual(remote.nodes.map(\.role), [.destination, .mac, .host])
+        XCTAssertFalse(remote.flowsRight)
+        XCTAssertEqual(remote.nodes[2].title, "SSH host")
+        XCTAssertEqual(remote.nodes[2].caption, "Listens on 0.0.0.0:8080")
+        XCTAssertTrue(remote.nodes[2].listens)
+        XCTAssertEqual(remote.nodes[0].caption, "an address")
+        XCTAssertEqual(remote.links.map(\.isTunnel), [false, true])
+
+        let dynamic = ForwardWizard.diagram(
+            kind: .dynamic, hostLabel: "  ", bindAddress: "::1", bindPort: "1080", destAddress: "", destPort: "")
+        XCTAssertEqual(dynamic.nodes.map(\.role), [.mac, .host, .anywhere])
+        XCTAssertEqual(dynamic.nodes[0].caption, "SOCKS on [::1]:1080")
+        XCTAssertEqual(dynamic.nodes[1].title, "SSH host")
+        XCTAssertNotEqual(ForwardWizard.summary(.local), ForwardWizard.summary(.remote))
+        XCTAssertEqual(ForwardWizard.Step.details.number, ForwardWizard.Step.count)
+    }
+}
+
+extension ForwardWizardTests {
+    func testAPortNotTypedYetIsSaidSo() {
+        let diagram = ForwardWizard.diagram(
+            kind: .local, hostLabel: "db", bindAddress: "127.0.0.1", bindPort: "", destAddress: "", destPort: "")
+        XCTAssertEqual(diagram.nodes[0].caption, "Listens on a port on 127.0.0.1")
+        XCTAssertEqual(diagram.links.first?.label, "SSH")
+    }
+}
