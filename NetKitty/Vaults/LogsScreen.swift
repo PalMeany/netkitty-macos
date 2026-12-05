@@ -91,7 +91,6 @@ struct LogsScreen: View {
         HStack(spacing: NK.space.md) {
             Text("Date").frame(width: LogColumns.date, alignment: .leading)
             Text("Host").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Address").frame(width: LogColumns.address, alignment: .leading)
             Text("Duration").frame(width: LogColumns.duration, alignment: .leading)
             Text("Result").frame(width: LogColumns.result, alignment: .leading)
             Color.clear.frame(width: LogColumns.actions)
@@ -158,10 +157,11 @@ struct LogsScreen: View {
 }
 
 private enum LogColumns {
-    static let date: CGFloat = 170
-    static let address: CGFloat = 170
-    static let duration: CGFloat = 110
-    static let result: CGFloat = 210
+    // Narrow enough for the smallest window beside the sidebar: the address goes under the
+    // host, as Termius shows it, rather than in a column of its own.
+    static let date: CGFloat = 130
+    static let duration: CGFloat = 100
+    static let result: CGFloat = 170
     static let actions: CGFloat = 64
 }
 
@@ -195,18 +195,14 @@ private struct LogRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: host?.label ?? record.hostLabel)
                         .font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
-                    Text(verbatim: [record.protocolText, record.username].compactMap { $0 }.joined(separator: ", "))
+                    Text(verbatim: [record.protocolText, record.username].compactMap { $0 }.joined(separator: ", ")
+                        + " · " + record.address)
                         .font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
+                        .truncationMode(.middle)
                 }
                 .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(verbatim: record.address)
-                .font(NK.Fonts.caption)
-                .foregroundStyle(NK.Palette.secondaryText)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: LogColumns.address, alignment: .leading)
+            .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
             Text(verbatim: record.durationText() ?? "—")
                 .font(NK.Fonts.caption)
                 .foregroundStyle(NK.Palette.secondaryText)

@@ -51,6 +51,8 @@ struct MainView: View {
         .onChange(of: MainWindowRequests.shared.section) { _, requested in
             if let requested {
                 MainWindowRequests.shared.section = nil
+                // Going somewhere from the menu closes an open palette, as picking from it does.
+                MainWindowRequests.shared.palette = nil
                 section = requested
             }
         }
@@ -60,6 +62,7 @@ struct MainView: View {
         .onAppear {
             if let requested = MainWindowRequests.shared.section {
                 MainWindowRequests.shared.section = nil
+                MainWindowRequests.shared.palette = nil
                 section = requested
             }
             if let hostId = MainWindowRequests.shared.editHost { edit(hostId) }
