@@ -59,6 +59,7 @@ struct SftpBrowserView: View {
             // The path stays under the header in every phase, so both panes line up.
             pathBar
                 .disabled(!isReady)
+                .opacity(isReady ? 1 : 0.45)
             Divider().overlay(NK.Palette.subtleBorder)
             ZStack {
             VStack(spacing: 0) {
@@ -256,6 +257,7 @@ struct SftpBrowserView: View {
         }
         .accessibilityIdentifier("sftpTable")
         .dropDestination(for: URL.self) { urls, _ in
+            guard isReady else { return false }
             receive(urls)
             return true
         } isTargeted: {
@@ -360,7 +362,7 @@ struct SftpBrowserView: View {
             Divider()
             Button("Delete…", role: .destructive) { deleting = entries }
         }
-        Divider()
+        if !entries.isEmpty { Divider() }
         Button("New Folder…") { newFolderName = "" }
         Button("Refresh") { Task { await model.refresh() } }
     }

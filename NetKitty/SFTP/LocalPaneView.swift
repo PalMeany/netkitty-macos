@@ -172,7 +172,7 @@ struct LocalPaneView: View {
             if !entries.isEmpty {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(entries.map(\.url)) }
             }
-            Divider()
+            if !entries.isEmpty { Divider() }
             Button("New Folder…") { newFolder = true }
             Button("Refresh") { model.reload() }
             if !entries.isEmpty {

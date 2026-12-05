@@ -37,25 +37,9 @@ struct TerminalSidePanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 ForEach(TerminalPanelPage.allCases) { page in
-                    let selected = sessions.sidePanel == page
-                    Button {
+                    PanelPageButton(page: page, selected: sessions.sidePanel == page) {
                         sessions.sidePanel = page
-                    } label: {
-                        Image(systemName: page.symbol)
-                            .font(.system(size: 13, weight: .medium))
-                            // The open page in the theme's accent, as the active tab is.
-                            .foregroundStyle(selected ? chrome.activeTabText : chrome.secondaryText)
-                            .frame(width: 32, height: 28)
-                            .background(
-                                RoundedRectangle(cornerRadius: NK.radius.md)
-                                    .fill(selected ? chrome.activeTab : .clear)
-                            )
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .help(page.title)
-                    .accessibilityLabel(page.title)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
                 // No close button here: the toolbar's sidebar button and ⌘. hide the panel,
                 // as in Termius.
@@ -366,7 +350,7 @@ private struct PanelSnippets: View {
     }
 
     private func row(_ snippet: SnippetRecord) -> some View {
-        SnippetRow(snippet: snippet, canSend: sessions.activeTab?.isLive == true) { run in
+        SnippetRow(snippet: snippet, canSend: sessions.activeTab?.canSend == true) { run in
             sessions.send(snippet.script, run: run)
         }
         .contextMenu {
@@ -555,7 +539,7 @@ private struct PanelHistory: View {
                 NKScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(entries) { entry in
-                            HistoryRow(entry: entry, canSend: sessions.activeTab?.isLive == true) { run in
+                            HistoryRow(entry: entry, canSend: sessions.activeTab?.canSend == true) { run in
                                 sessions.send(entry.command, run: run)
                             }
                         }
@@ -737,6 +721,10 @@ private struct PanelAppearance: View {
         }
         // The theme in use is in view when the page opens, as in Termius.
         .onAppear { proxy.scrollTo(selectedThemeId, anchor: .center) }
+        // Another tab, or a host with its own theme, brings its theme into view too.
+        .onChange(of: selectedThemeId) { _, id in
+            withAnimation { proxy.scrollTo(id, anchor: .center) }
+        }
         }
     }
 
@@ -831,3 +819,32 @@ struct ThemeSwatch: View {
         RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: width, height: 4)
     }
 }
+
+/// One of the panel's pages in its header: the open one in the theme's accent, as the active
+/// tab is, and the others lit under the pointer.
+private struct PanelPageButton: View {
+    let page: TerminalPanelPage
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.chrome) private var chrome
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: page.symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(selected ? chrome.activeTabText : (hovering ? chrome.text : chrome.secondaryText))
+                .frame(width: 32, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: NK.radius.md)
+                        .fill(selected ? chrome.activeTab : (hovering ? chrome.surface : .clear)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(page.title)
+        .accessibilityLabel(page.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+

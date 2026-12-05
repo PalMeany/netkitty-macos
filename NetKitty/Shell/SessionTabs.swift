@@ -77,6 +77,15 @@ final class SessionTab: Identifiable {
         pane.inputRoute = { [weak self] bytes in self?.input(bytes, from: paneId) }
     }
 
+    /// Text from the side panel: it goes where typing in the focused pane goes, so to every
+    /// pane while broadcasting.
+    func send(_ bytes: [UInt8]) {
+        input(bytes, from: layout.focused)
+    }
+
+    /// The side panel sends to the focused pane, so that pane has to be up.
+    var canSend: Bool { terminal.model.isLive }
+
     private func input(_ bytes: [UInt8], from source: UUID) {
         for target in layout.targets(forInputFrom: source) {
             panes[target]?.model.send(bytes)
@@ -126,8 +135,8 @@ final class SessionManager {
 
     /// Pastes or runs text in the active terminal, and remembers it.
     func send(_ script: String, run: Bool) {
-        guard let tab = activeTab, tab.isLive else { return }
-        tab.terminal.model.send(SnippetText.bytes(for: script, run: run))
+        guard let tab = activeTab, tab.canSend else { return }
+        tab.send(SnippetText.bytes(for: script, run: run))
         history.record(script, hostLabel: tab.title)
         let view = tab.terminal.view
         view.window?.makeFirstResponder(view)
