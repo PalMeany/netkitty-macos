@@ -122,10 +122,9 @@ private struct PaneView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(highlighted ? NK.Palette.warning : chrome.secondaryText)
                 .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(highlighted ? chrome.selected : .clear))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PaneHeaderButtonStyle(highlighted: highlighted))
         .help(help)
         .accessibilityLabel(help)
     }
@@ -171,6 +170,7 @@ private struct BroadcastPill: View {
     let isOn: Bool
     let action: () -> Void
     @Environment(\.chrome) private var chrome
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -180,18 +180,35 @@ private struct BroadcastPill: View {
                 Text("Broadcast")
                     .font(NK.Fonts.micro.weight(.medium))
             }
-            .foregroundStyle(isOn ? SwiftUI.Color.black.opacity(0.85) : chrome.secondaryText)
+            .foregroundStyle(isOn ? SwiftUI.Color.black.opacity(0.85) : (hovering ? chrome.text : chrome.secondaryText))
             .padding(.horizontal, 7)
             .frame(height: 22)
             .background(
                 RoundedRectangle(cornerRadius: NK.radius.sm)
-                    .fill(isOn ? NK.Palette.warningFill : chrome.selected.opacity(0.6)))
+                    .fill(isOn ? NK.Palette.warningFill : chrome.selected.opacity(hovering ? 1 : 0.6))
+                    .opacity(isOn && hovering ? 0.85 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .help(isOn ? "Stop Broadcast (⌘B)" : "Broadcast Input (⌘B)")
         .accessibilityLabel(isOn ? "Stop Broadcast" : "Broadcast Input")
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A pane header's icon button: lit under the pointer, as every chrome button is.
+private struct PaneHeaderButtonStyle: ButtonStyle {
+    let highlighted: Bool
+    @Environment(\.chrome) private var chrome
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: NK.radius.sm)
+                    .fill(highlighted || hovering || configuration.isPressed ? chrome.selected : .clear))
+            .onHover { hovering = $0 }
     }
 }
 
