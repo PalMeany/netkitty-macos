@@ -159,6 +159,8 @@ struct NKPickerField<Value: Hashable>: View {
     let prompt: String
     @Binding var selection: Value?
     let options: [(Value, String)]
+    /// The menu item that clears the choice.
+    var noneTitle = "None"
 
     private var current: String? {
         options.first { $0.0 == selection }?.1
@@ -166,7 +168,7 @@ struct NKPickerField<Value: Hashable>: View {
 
     var body: some View {
         Menu {
-            Button("None") { selection = nil }
+            Button(noneTitle) { selection = nil }
             Divider()
             ForEach(options, id: \.0) { option in
                 Button(option.1) { selection = option.0 }

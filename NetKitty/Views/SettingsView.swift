@@ -228,13 +228,14 @@ private struct TerminalSettingsView: View {
             }
         }
         SettingsCard(title: "Font") {
-            Picker("Family", selection: $settings.fontName) {
-                Text("System Monospaced").tag("")
-                ForEach(TerminalSettings.monospacedFamilies, id: \.self) { family in
-                    Text(verbatim: family).tag(family)
-                }
-            }
-            .labelsHidden()
+            NKPickerField(
+                symbol: "textformat", prompt: "System Monospaced",
+                selection: Binding(
+                    get: { settings.fontName.isEmpty ? nil : settings.fontName },
+                    set: { settings.fontName = $0 ?? "" }),
+                options: TerminalSettings.monospacedFamilies.map { ($0, $0) },
+                noneTitle: "System Monospaced")
+                .accessibilityIdentifier("fontFamily")
             SettingsRow(title: "Text Size") {
                 HStack(spacing: 6) {
                     Button { settings.decreaseFont() } label: { Image(systemName: "minus") }
@@ -400,7 +401,8 @@ private struct AccountSettings: View {
             if signedIn, app.isLocked {
                 SettingsCard(title: "Account") {
                     Text("Unlock NetKitty to manage your account.")
-                        .foregroundStyle(.secondary)
+                        .font(NK.Fonts.body)
+                        .foregroundStyle(NK.Palette.secondaryText)
                 }
             } else if signedIn {
                 accountSection
@@ -546,6 +548,7 @@ private struct AccountSettings: View {
                         verbatim: ByteCountFormatter.string(
                             fromByteCount: Int64(clamping: account.usageBytes), countStyle: .file
                         ))
+                    .foregroundStyle(NK.Palette.secondaryText)
                 }
                 if !account.emailVerified {
                     Text("This email address has not been confirmed.")
@@ -615,6 +618,7 @@ private struct ServerRow: View {
             Toggle("Allow plain HTTP on a trusted network", isOn: $form.allowInsecure)
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .tint(NK.Palette.accentFill)
         }
         HStack(spacing: NK.space.sm) {
             Button("Check and Use") {

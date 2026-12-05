@@ -94,8 +94,8 @@ struct FormError: View {
             } icon: {
                 Image(systemName: waiting ? "clock" : "exclamationmark.triangle.fill")
             }
-            .foregroundStyle(waiting ? Color.secondary : Color.red)
-            .font(.callout)
+            .foregroundStyle(waiting ? NK.Palette.secondaryText : NK.Palette.danger)
+            .font(NK.Fonts.caption)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("formError")
         }

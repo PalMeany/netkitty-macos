@@ -259,7 +259,7 @@ struct CommandPalette: View {
                     .map { (host, $0) }
             }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.label < $1.0.label }
-            .prefix(query.isEmpty ? 12 : 24)
+            .prefix(query.isEmpty ? 10 : 24)
             .map { hostEntry($0.0, prefix: "host:") }
         if !hosts.isEmpty { result.append(PaletteSectionData(title: "Hosts", entries: Array(hosts))) }
         let tabs = sessions.orderedTabs

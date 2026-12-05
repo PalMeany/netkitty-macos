@@ -77,7 +77,7 @@ struct SyncFooter: View {
                 Spacer()
                 if app.status?.signedIn == true, let pending = app.status?.pendingItems, pending > 0 {
                     Text("\(pending) waiting")
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(NK.Palette.tertiaryText)
                 }
                 if app.status?.signedIn == true {
                     Button {
@@ -111,7 +111,7 @@ struct SyncFooter: View {
             }
             if app.keychainMode == .loginKeychain {
                 Text("Development build: secrets are in the login keychain, without Touch ID.")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(NK.Palette.warning)
             }
         }
         .font(NK.Fonts.caption)
