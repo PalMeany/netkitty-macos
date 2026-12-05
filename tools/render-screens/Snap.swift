@@ -27,6 +27,13 @@ struct Snap {
         for dark in [true, false] {
             let suffix = dark ? "dark" : "light"
             render(window(app, sessions, dark: dark) { MainView() }, "01-hosts-\(suffix)", size, dark)
+            // Before the vault: the first launch, and the lock screen.
+            // These have no tab bar: the window shows them alone.
+            for (screen, name) in [(AnyView(WelcomeView()), "00-welcome"), (AnyView(UnlockView()), "00b-unlock")] {
+                render(
+                    screen.environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                    "\(name)-\(suffix)", size, dark)
+            }
             let host = app.vault.hosts.first { $0.label == "web-1" }!
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {

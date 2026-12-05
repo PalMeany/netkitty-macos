@@ -9,13 +9,13 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 22) {
             VStack(spacing: 10) {
-                Image(systemName: "terminal.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.tint)
+                SymbolBadge(symbol: "terminal.fill", color: NK.Palette.accentFill, size: 64)
                 Text("Welcome to NetKitty")
-                    .font(.largeTitle.weight(.semibold))
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(NK.Palette.text)
                 Text("SSH, SFTP and port forwarding, with an encrypted vault you control.")
-                    .foregroundStyle(.secondary)
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.secondaryText)
             }
 
             VStack(spacing: 10) {
@@ -25,15 +25,14 @@ struct WelcomeView: View {
                     Text("Create a Vault on This Mac")
                         .frame(width: 260)
                 }
-                .controlSize(.large)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(NKPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(working)
                 .accessibilityIdentifier("createLocalVault")
 
                 Text("No account needed. You can add one later without losing anything.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.secondaryText)
             }
 
             HStack(spacing: 16) {
@@ -43,7 +42,7 @@ struct WelcomeView: View {
                     .accessibilityIdentifier("createAccount")
                 Button("Recover Account…") { app.credentialFlow = .recover(RecoveryFlow(app: app)) }
             }
-            .buttonStyle(.link)
+            .buttonStyle(NKToolbarButtonStyle(prominent: true))
 
             FormError(message: error)
 
@@ -52,13 +51,15 @@ struct WelcomeView: View {
                 Text(verbatim: app.status?.serverUrl ?? "")
                     .textSelection(.enabled)
                 Button("Change…") { editingServer = true }
-                    .buttonStyle(.link)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(NK.Palette.accent)
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(NK.Fonts.caption)
+            .foregroundStyle(NK.Palette.secondaryText)
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(NK.Palette.app)
         .sheet(isPresented: $editingServer) { ServerSheet() }
     }
 
@@ -81,19 +82,22 @@ struct UnlockView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(.secondary)
+            SymbolBadge(symbol: "lock.fill", size: 64)
             Text("NetKitty is locked")
-                .font(.title.weight(.semibold))
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(NK.Palette.text)
 
             if app.keyIsMissing {
                 Text(verbatim: app.unlockError ?? "")
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(NK.Palette.text)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
                 HStack {
                     Button("Sign In…") { signingIn = true }
+                        .buttonStyle(NKPrimaryButtonStyle())
                     Button("Remove Vault…", role: .destructive) { confirmRemove = true }
+                        .buttonStyle(NKChipButtonStyle(tint: NK.Palette.danger))
                 }
             } else {
                 Button {
@@ -102,8 +106,7 @@ struct UnlockView: View {
                     Label("Unlock", systemImage: "touchid")
                         .frame(width: 160)
                 }
-                .controlSize(.large)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(NKPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(app.unlockInProgress)
                 .accessibilityIdentifier("unlock")
@@ -113,6 +116,7 @@ struct UnlockView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(NK.Palette.app)
         .sheet(isPresented: $signingIn) { SignInSheet() }
         .confirmationDialog(
             "Remove the vault from this Mac?", isPresented: $confirmRemove
@@ -129,27 +133,5 @@ struct UnlockView: View {
         } message: {
             Text("Anything that was not synced is lost for good.")
         }
-    }
-}
-
-/// Covers a session window while the app is locked.
-struct LockedCover: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 34))
-                .foregroundStyle(.secondary)
-            Text("NetKitty is locked")
-                .font(.title2.weight(.semibold))
-            Text("This session is still connected.")
-                .foregroundStyle(.secondary)
-            Button("Unlock") { Task { await app.unlock() } }
-                .buttonStyle(.borderedProminent)
-                .disabled(app.unlockInProgress)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
