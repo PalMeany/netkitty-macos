@@ -69,6 +69,17 @@ final class LocalTerminalTests: XCTestCase {
         XCTAssertEqual(model.phase, .running, "the first shell's late exit doesn't end the second")
     }
 
+    func testStartupInputIsTypedOnceWhenTheShellIsUp() async {
+        let shell = FakeShell()
+        let model = make(shell, RecordingScreen())
+        model.startupInput = Array("uptime\r".utf8)
+        await model.start()
+        XCTAssertEqual(shell.written, Array("uptime\r".utf8))
+        shell.exited?(0)
+        await model.start()
+        XCTAssertEqual(shell.written, Array("uptime\r".utf8), "a restart does not run it again")
+    }
+
     func testAFailedStartIsShown() async {
         let shell = FakeShell()
         shell.failure = "No shell"

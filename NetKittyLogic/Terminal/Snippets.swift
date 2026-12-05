@@ -31,6 +31,58 @@ enum SnippetText {
     }
 }
 
+/// A snippet's package: the folder it is listed under. It lives in `extraJson`, which the
+/// core keeps as it is and other clients pass through, so no schema change is needed.
+extension SnippetRecord {
+    static let packageKey = "netkittyPackage"
+
+    var package: String? {
+        get {
+            guard let data = extraJson.data(using: .utf8),
+                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let value = object[Self.packageKey] as? String
+            else { return nil }
+            let trimmed = value.trimmingCharacters(in: .whitespaces)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        set {
+            var object: [String: Any] = [:]
+            if let data = extraJson.data(using: .utf8),
+                let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            {
+                object = existing
+            }
+            let trimmed = newValue?.trimmingCharacters(in: .whitespaces) ?? ""
+            object[Self.packageKey] = trimmed.isEmpty ? nil : trimmed
+            if object.isEmpty {
+                extraJson = ""
+            } else if let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+                let text = String(data: data, encoding: .utf8)
+            {
+                extraJson = text
+            }
+        }
+    }
+}
+
+extension SnippetText {
+    /// Snippets with no package first, then each package by name.
+    static func grouped(_ snippets: [SnippetRecord]) -> [(package: String?, snippets: [SnippetRecord])] {
+        let byPackage = Dictionary(grouping: snippets) { $0.package }
+        let names = byPackage.keys.compactMap { $0 }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        var result: [(String?, [SnippetRecord])] = []
+        if let loose = byPackage[nil] { result.append((nil, loose)) }
+        for name in names { result.append((name, byPackage[name] ?? [])) }
+        return result
+    }
+
+    static func packages(_ snippets: [SnippetRecord]) -> [String] {
+        Array(Set(snippets.compactMap(\.package)))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+}
+
 /// What NetKitty itself sent to terminals: snippets and commands from the side panel.
 /// Keystrokes are never recorded, because a password typed at a prompt would end up here.
 struct CommandHistory: Equatable {

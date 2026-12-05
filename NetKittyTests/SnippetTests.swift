@@ -64,3 +64,46 @@ final class SnippetTests: XCTestCase {
         XCTAssertTrue(app.vault.snippets.isEmpty)
     }
 }
+
+@MainActor
+final class SnippetPackageTests: XCTestCase {
+    func testPackageLivesInExtraJsonAndKeepsOtherFields() {
+        var snippet = SnippetRecord.draft()
+        XCTAssertNil(snippet.package)
+        snippet.package = "  Deploy "
+        XCTAssertEqual(snippet.package, "Deploy")
+        snippet.extraJson = #"{"futureField":1,"netkittyPackage":"Deploy"}"#
+        snippet.package = "Ops"
+        XCTAssertTrue(snippet.extraJson.contains("futureField"))
+        XCTAssertEqual(snippet.package, "Ops")
+        snippet.package = nil
+        XCTAssertEqual(snippet.extraJson, #"{"futureField":1}"#)
+        snippet.extraJson = ""
+        snippet.package = ""
+        XCTAssertEqual(snippet.extraJson, "")
+    }
+
+    func testGroupedPutsLooseSnippetsFirst() {
+        func make(_ label: String, _ package: String?) -> SnippetRecord {
+            var s = SnippetRecord.draft()
+            s.label = label
+            s.package = package
+            return s
+        }
+        let groups = SnippetText.grouped([make("a", "ops"), make("b", nil), make("c", "Deploy"), make("d", "ops")])
+        XCTAssertEqual(groups.map(\.package), [nil, "Deploy", "ops"])
+        XCTAssertEqual(groups.last?.snippets.map(\.label), ["a", "d"])
+        XCTAssertEqual(SnippetText.packages([make("a", "ops"), make("d", "ops"), make("c", "Deploy")]), ["Deploy", "ops"])
+    }
+
+    func testPackageSurvivesTheVault() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        var snippet = SnippetRecord.draft()
+        snippet.label = "Restart"
+        snippet.script = "systemctl restart app"
+        snippet.package = "Deploy"
+        try app.vault.save(snippet)
+        XCTAssertEqual(app.vault.snippets.first?.package, "Deploy")
+    }
+}

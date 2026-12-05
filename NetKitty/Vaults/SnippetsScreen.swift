@@ -1,0 +1,270 @@
+import SwiftUI
+
+/// Vaults → Snippets: cards by package, and the snippet's inspector with targets to run on.
+struct SnippetsScreen: View {
+    @Environment(AppModel.self) private var app
+    @State private var search = ""
+    @State private var editing: SnippetRecord?
+
+    private var groups: [(package: String?, snippets: [SnippetRecord])] {
+        SnippetText.grouped(SnippetText.filter(app.vault.snippets, query: search))
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                toolbar
+                if app.vault.snippets.isEmpty {
+                    NKEmptyState(
+                        symbol: "curlybraces", title: "Create snippets from your commands",
+                        message: "Keep the commands you use most, then paste or run them from a terminal’s side panel (⌘.) or on several hosts at once."
+                    ) {
+                        Button("New Snippet") { editing = .draft() }
+                            .buttonStyle(NKPrimaryButtonStyle())
+                    }
+                } else {
+                    NKScrollView {
+                        VStack(alignment: .leading, spacing: NK.space.md) {
+                            ForEach(groups, id: \.package) { group in
+                                GridSectionTitle(title: group.package ?? "Snippets")
+                                LazyVGrid(
+                                    columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
+                                    spacing: NK.space.md
+                                ) {
+                                    ForEach(group.snippets, id: \.itemId) { snippet in
+                                        card(snippet)
+                                    }
+                                }
+                            }
+                            if groups.isEmpty {
+                                Text("No snippets match.")
+                                    .font(NK.Fonts.body)
+                                    .foregroundStyle(NK.Palette.secondaryText)
+                            }
+                        }
+                        .padding(NK.space.xl)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let editing {
+                Divider().overlay(NK.Palette.subtleBorder)
+                SnippetInspector(record: editing) { self.editing = nil }
+                    .id(editing.id ?? "new")
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .background(NK.Palette.app)
+        .animation(.easeOut(duration: NK.T.Motion.panel), value: editing?.id)
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: NK.space.sm) {
+            Button {
+                editing = .draft()
+            } label: {
+                Label("New snippet", systemImage: "plus")
+            }
+            .buttonStyle(NKToolbarButtonStyle(prominent: true))
+            .accessibilityIdentifier("newSnippetButton")
+            Spacer()
+            NKSearchField(text: $search, prompt: "Search snippets")
+                .frame(maxWidth: 260)
+        }
+        .padding(.horizontal, NK.space.xl)
+        .padding(.vertical, NK.space.md)
+        .background(NK.Palette.sidebar)
+        .overlay(alignment: .bottom) { Divider().overlay(NK.Palette.subtleBorder) }
+    }
+
+    private func card(_ snippet: SnippetRecord) -> some View {
+        VaultCard(
+            title: snippet.label.isEmpty ? SnippetText.preview(snippet.script, limit: 40) : snippet.label,
+            subtitle: SnippetText.preview(snippet.script, limit: 60),
+            isSelected: editing?.id != nil && editing?.id == snippet.id,
+            locked: snippet.readOnly, onEdit: { editing = snippet }
+        ) {
+            SymbolBadge(symbol: "curlybraces", color: NK.Palette.group)
+        }
+        .onTapGesture { editing = snippet }
+        .contextMenu {
+            Button("Edit", systemImage: "pencil") { editing = snippet }
+            Button("Duplicate", systemImage: "plus.square.on.square") {
+                var copy = snippet
+                copy.id = nil
+                copy.label = snippet.label.isEmpty ? "" : "\(snippet.label) copy"
+                _ = try? app.vault.save(copy)
+            }
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                if editing?.id == snippet.id { editing = nil }
+                try? app.vault.delete(snippet.itemId)
+            }
+            .disabled(snippet.readOnly)
+        }
+    }
+}
+
+/// A snippet's details: name, package, script and tags, saved as you type, and the hosts
+/// to run it on.
+struct SnippetInspector: View {
+    let onClose: () -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(SessionManager.self) private var sessions
+    @State private var record: SnippetRecord
+    @State private var package: String
+    @State private var targets: [String] = []
+    @State private var error: String?
+    @State private var pendingSave: Task<Void, Never>?
+
+    init(record: SnippetRecord, onClose: @escaping () -> Void) {
+        self.onClose = onClose
+        _record = State(initialValue: record)
+        _package = State(initialValue: record.package ?? "")
+    }
+
+    private var hasScript: Bool { !record.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        InspectorPanel(title: record.id == nil ? "New Snippet" : "Snippet", onClose: close) {
+            Button("Delete Snippet", role: .destructive) { remove() }
+                .disabled(record.id == nil || record.readOnly)
+        } content: {
+            InspectorSection {
+                NKField(prompt: "Action description", text: $record.label, identifier: "snippetLabel")
+                HStack(spacing: NK.space.xs) {
+                    NKField(symbol: "shippingbox", prompt: "Add a Package", text: $package, identifier: "snippetPackage")
+                    let packages = SnippetText.packages(app.vault.snippets)
+                    if !packages.isEmpty {
+                        Menu {
+                            ForEach(packages, id: \.self) { name in
+                                Button(name) { package = name }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .frame(width: 28)
+                        .help("Existing packages")
+                    }
+                }
+                ZStack(alignment: .topLeading) {
+                    if record.script.isEmpty {
+                        Text("Script *")
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(NK.Palette.tertiaryText)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 8)
+                    }
+                    TextEditor(text: $record.script)
+                        .font(.system(size: 13, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(4)
+                        .accessibilityLabel("Script")
+                        .accessibilityIdentifier("snippetScript")
+                }
+                .frame(minHeight: 140)
+                .background(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
+                NKTagField(tags: $record.tags)
+            }
+            InspectorSection(title: "Targets for execution") {
+                Text("Pick hosts and run the snippet on each, in a tab of its own.")
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.secondaryText)
+                ForEach(targets, id: \.self) { id in
+                    if let host = app.vault.host(id) {
+                        HStack(spacing: NK.space.sm) {
+                            OSBadge(hostLabel: host.label, tags: host.tags, size: 24)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(verbatim: host.label).font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
+                                Text(verbatim: host.address).font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
+                            }
+                            Spacer()
+                            Button {
+                                targets.removeAll { $0 == id }
+                            } label: {
+                                Image(systemName: "xmark")
+                            }
+                            .buttonStyle(NKIconButtonStyle())
+                            .help("Remove")
+                        }
+                    }
+                }
+                Menu {
+                    ForEach(app.vault.hosts.filter { !targets.contains($0.itemId) }, id: \.itemId) { host in
+                        Button(host.label) { targets.append(host.itemId) }
+                    }
+                } label: {
+                    Label("Add a host", systemImage: "plus")
+                        .font(NK.Fonts.body)
+                        .foregroundStyle(NK.Palette.accent)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(app.vault.hosts.count == targets.count)
+                .accessibilityIdentifier("snippetAddTarget")
+            }
+            FormError(message: error)
+        } footer: {
+            Button(targets.count > 1 ? "Run on \(targets.count) hosts" : "Run") { run() }
+                .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
+                .disabled(targets.isEmpty || !hasScript)
+                .accessibilityIdentifier("runSnippet")
+        }
+        .onChange(of: record.label) { _, _ in scheduleSave() }
+        .onChange(of: record.script) { _, _ in scheduleSave() }
+        .onChange(of: record.tags) { _, _ in scheduleSave() }
+        .onChange(of: package) { _, _ in scheduleSave() }
+        .onDisappear { pendingSave?.cancel(); saveNow() }
+    }
+
+    private func scheduleSave() {
+        guard !record.readOnly else { return }
+        pendingSave?.cancel()
+        pendingSave = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            saveNow()
+        }
+    }
+
+    /// A snippet with no script is not worth keeping, so a blank draft is never saved.
+    private func saveNow() {
+        guard !record.readOnly, hasScript else { return }
+        var snippet = record
+        snippet.label = snippet.label.trimmingCharacters(in: .whitespaces)
+        snippet.package = package
+        if let existing = app.vault.snippets.first(where: { $0.id == snippet.id }), existing == snippet { return }
+        do {
+            snippet.id = try app.vault.save(snippet)
+            if record.id == nil { record.id = snippet.id }
+            error = nil
+        } catch {
+            self.error = error.displayMessage
+        }
+    }
+
+    private func run() {
+        pendingSave?.cancel()
+        saveNow()
+        sessions.run(record.script, on: targets)
+    }
+
+    private func close() {
+        pendingSave?.cancel()
+        saveNow()
+        onClose()
+    }
+
+    private func remove() {
+        do {
+            if let id = record.id { try app.vault.delete(id) }
+            pendingSave?.cancel()
+            onClose()
+        } catch {
+            self.error = error.displayMessage
+        }
+    }
+}

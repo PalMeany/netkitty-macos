@@ -302,6 +302,7 @@ struct CommandPalette: View {
             ("Hosts", "server.rack", VaultSection.hosts),
             ("Keychain", "key", .keychain),
             ("Port Forwarding", "arrow.left.arrow.right", .forwards),
+            ("Snippets", "curlybraces", .snippets),
             ("Known Hosts", "checkmark.shield", .knownHosts),
         ].map { title, symbol, section in
             PaletteEntry(id: "go:\(title)", title: title, subtitle: "Vaults", badge: .symbol(symbol)) {

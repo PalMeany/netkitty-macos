@@ -56,6 +56,14 @@ struct Snap {
                     CommandPalette(mode: .jump) {}.padding(.top, 130)
                 }
             }, "04-jump-\(suffix)", size, dark)
+            let snippet = app.vault.snippets.first { $0.label == "Restart nginx" }!
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.snippets))
+                    SnippetsScreen()
+                    SnippetInspector(record: snippet) {}
+                }
+            }, "11-snippets-\(suffix)", size, dark)
             // The connection screen, half way and failed.
             let web = app.vault.hosts.first { $0.label == "web-1" }!
             let start = Date(timeIntervalSince1970: 1_780_000_000)
@@ -244,6 +252,7 @@ struct Snap {
         ] {
             var snippet = SnippetRecord.draft()
             snippet.label = label
+            snippet.package = label == "Disk usage" ? nil : "Web"
             snippet.script = script
             snippet.tags = tags
             try app.vault.save(snippet)

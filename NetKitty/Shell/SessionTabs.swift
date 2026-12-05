@@ -132,13 +132,26 @@ final class SessionManager {
 
     // MARK: Opening
 
-    func openTerminal(hostId: String) {
+    func openTerminal(hostId: String, startupInput: [UInt8]? = nil) {
         guard let terminal = makeTerminal(hostId: hostId) else { return }
+        terminal.model.startupInput = startupInput
         let tab = SessionTab(terminal: terminal)
         recent.record(hostId)
         tabs[tab.id] = tab
         strip.add(tab.id)
         Task { await terminal.model.start() }
+    }
+
+    /// Runs a snippet on each host, in a tab of its own, once the shell is up. Every tab
+    /// asks for whatever its host needs, as a normal connection does.
+    func run(_ script: String, on hostIds: [String]) {
+        let bytes = SnippetText.bytes(for: script, run: true)
+        for hostId in hostIds {
+            openTerminal(hostId: hostId, startupInput: bytes)
+        }
+        if let host = hostIds.first.flatMap(app.vault.host) {
+            history.record(script, hostLabel: hostIds.count > 1 ? "\(host.label) +\(hostIds.count - 1)" : host.label)
+        }
     }
 
     /// ⌘L: a shell on this Mac, in a new tab.

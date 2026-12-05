@@ -47,6 +47,8 @@ final class TerminalSessionModel: Identifiable {
     /// What the remote side set as its title. Comes from the server, and is untrusted.
     private(set) var remoteTitle = ""
     private(set) var connection: ManagedConnection?
+    /// Typed into the shell once it is up, for a snippet run on this host. Used once.
+    @ObservationIgnored var startupInput: [UInt8]?
 
     @ObservationIgnored private let screen: TerminalScreen
     @ObservationIgnored private let pool: ConnectionPool
@@ -148,6 +150,10 @@ final class TerminalSessionModel: Identifiable {
             }
         )
         phase = failure.map(Phase.failed) ?? .running
+        if phase == .running, let pending = startupInput {
+            startupInput = nil
+            shell.write(pending)
+        }
     }
 
     private func openShell(on ssh: SshConnection, generation current: Int) async {
@@ -201,6 +207,10 @@ final class TerminalSessionModel: Identifiable {
         inputTask?.cancel()
         let (stream, continuation) = AsyncStream<Input>.makeStream()
         input = continuation
+        if let pending = startupInput {
+            startupInput = nil
+            continuation.yield(.bytes(pending))
+        }
         #if DEBUG
             if let firstCommand {
                 self.firstCommand = nil
