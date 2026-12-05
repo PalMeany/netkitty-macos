@@ -102,6 +102,7 @@ final class SftpBrowserModel: Identifiable {
     var selection: Set<String> = []
     var errorMessage: String?
     private(set) var transfers: [TransferItem] = []
+    private(set) var history = NavigationHistory<String>()
     private(set) var connection: ManagedConnection?
 
     @ObservationIgnored private let pool: ConnectionPool
@@ -200,11 +201,26 @@ final class SftpBrowserModel: Identifiable {
     // MARK: Navigation
 
     func navigate(to target: String) async {
+        await list(target, recording: true)
+    }
+
+    func goBack() async {
+        guard let previous = history.goBack(from: path) else { return }
+        await list(previous, recording: false)
+    }
+
+    func goForward() async {
+        guard let next = history.goForward(from: path) else { return }
+        await list(next, recording: false)
+    }
+
+    private func list(_ target: String, recording: Bool) async {
         guard let sftp else { return }
         isLoading = true
         defer { isLoading = false }
         do {
             let listed = try await sftp.list(path: target)
+            if recording, !path.isEmpty { history.visit(from: path, to: target) }
             path = target
             entries = Self.sorted(listed)
             selection = []

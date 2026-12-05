@@ -88,6 +88,10 @@ final class SessionManager {
     var sidePanel: TerminalPanelPage?
     /// What the side panel sent to terminals, newest first. Kept for this run only.
     var history = CommandHistory()
+    /// The local pane of the SFTP tab. It keeps its folder while other tabs are shown.
+    let local = LocalBrowserModel()
+    /// Files the local pane sends to the remote pane.
+    var uploadRequest: [URL] = []
     /// For the palette's Recent connections.
     let recent = RecentHosts()
 

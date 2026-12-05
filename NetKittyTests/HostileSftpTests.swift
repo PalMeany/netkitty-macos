@@ -89,6 +89,25 @@ final class HostileSftpTests: XCTestCase {
 
     private var root: String { folder.standardizedFileURL.resolvingSymlinksInPath().path + "/" }
 
+    func testRemoteBackAndForward() async throws {
+        let sftp = HostileSftp(listings: [
+            "/home/victim": [entry("srv", path: "/srv", kind: .directory)],
+            "/srv": [entry("app", path: "/srv/app", kind: .directory)],
+        ])
+        let model = try await browser(sftp)
+        XCTAssertEqual(model.path, "/home/victim")
+        XCTAssertFalse(model.history.canGoBack, "the first listing is not a step")
+        await model.open(model.entries[0])
+        await model.open(model.entries[0])
+        XCTAssertEqual(model.path, "/srv/app")
+        await model.goBack()
+        await model.goBack()
+        XCTAssertEqual(model.path, "/home/victim")
+        await model.goForward()
+        XCTAssertEqual(model.path, "/srv")
+        XCTAssertTrue(model.history.canGoForward)
+    }
+
     func testTraversalNamesAreRefusedAndReportedVisibly() async throws {
         let sftp = HostileSftp()
         let model = try await browser(sftp)

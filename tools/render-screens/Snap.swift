@@ -124,6 +124,19 @@ struct Snap {
                     .background(chrome.terminal)
                 }, "08-panel-\(page.rawValue)", CGSize(width: 1200, height: 760), theme.isDark)
         }
+        // The SFTP tab: the local pane (on a scratch folder, not the real home) and the
+        // remote pane connecting.
+        let scratch = data.appendingPathComponent("Local/projects", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        sessions.local.navigate(to: scratch)
+        if let web = app.vault.hosts.first(where: { $0.label == "web-1" }) {
+            sessions.openFiles(hostId: web.itemId)
+        }
+        for dark in [true, false] {
+            render(window(app, sessions, dark: dark) { SftpTabView() }, "10-sftp-\(dark ? "dark" : "light")", size, dark)
+        }
+        sessions.strip.select(.session(sessions.orderedTabs.last!.id))
+
         // A split tab, broadcasting. The panes are still connecting to TEST-NET hosts.
         sessions.sidePanel = nil
         app.terminalSettings.themeId = "netkitty-dark"

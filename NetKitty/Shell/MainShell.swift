@@ -131,15 +131,32 @@ struct SftpTabView: View {
     @State private var search = ""
 
     var body: some View {
-        if let files = sessions.files {
-            SftpBrowserView(model: files) { sessions.closeFiles() }
-                .id(ObjectIdentifier(files))
-        } else {
-            HostPicker(search: $search, title: "Connect to host",
-                       message: "Pick a host to browse its files.") { host in
-                sessions.openFiles(hostId: host.itemId)
+        @Bindable var sessions = sessions
+        HStack(spacing: 0) {
+            LocalPaneView(
+                model: sessions.local,
+                onUpload: sessions.files == nil ? nil : { sessions.uploadRequest = $0 }
+            )
+            .frame(minWidth: 320)
+            Divider().overlay(NK.Palette.subtleBorder)
+            Group {
+                if let files = sessions.files {
+                    SftpBrowserView(
+                        model: files, onClose: { sessions.closeFiles() },
+                        localFolder: sessions.local.folder,
+                        onDownloaded: { sessions.local.reload() },
+                        uploadRequest: $sessions.uploadRequest
+                    )
+                    .id(ObjectIdentifier(files))
+                } else {
+                    HostPicker(search: $search, title: "Connect to host",
+                               message: "Pick a host to browse its files.") { host in
+                        sessions.openFiles(hostId: host.itemId)
+                    }
+                    .background(NK.Palette.app)
+                }
             }
-            .background(NK.Palette.app)
+            .frame(minWidth: 320)
         }
     }
 }

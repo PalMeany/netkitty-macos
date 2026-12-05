@@ -5,6 +5,13 @@ import UniformTypeIdentifiers
 struct SftpBrowserView: View {
     @Bindable var model: SftpBrowserModel
     var onClose: () -> Void = {}
+    /// The folder the local pane shows. Downloads can go straight there.
+    var localFolder: URL?
+    /// Called when a download into `localFolder` has finished.
+    var onDownloaded: () -> Void = {}
+    /// Files the local pane asks to upload. Taken and cleared here, so that a name that
+    /// would replace something still asks first.
+    @Binding var uploadRequest: [URL]
     @State private var isDropTarget = false
     @State private var newFolderName: String?
     @State private var renaming: RemoteEntry?
@@ -74,6 +81,11 @@ struct SftpBrowserView: View {
             }
         }
         .connectionPrompts(model.connection, holder: model.id)
+        .onChange(of: uploadRequest) { _, urls in
+            guard !urls.isEmpty else { return }
+            uploadRequest = []
+            receive(urls)
+        }
         .alert(
             "Something went wrong",
             isPresented: Binding(
@@ -143,7 +155,10 @@ struct SftpBrowserView: View {
             presenting: pendingDownload
         ) { pending in
             Button("Replace", role: .destructive) {
-                Task { await model.download(pending.entries, to: pending.folder) }
+                Task {
+                    await model.download(pending.entries, to: pending.folder)
+                    onDownloaded()
+                }
             }
         } message: { pending in
             Text(
@@ -160,31 +175,6 @@ struct SftpBrowserView: View {
             Task { await model.start() }
         } catch {
             keyError = error.displayMessage
-        }
-    }
-
-    private var pathBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                ForEach(Array(RemotePath.crumbs(of: model.path).enumerated()), id: \.offset) {
-                    index, crumb in
-                    if index > 1 {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                    Button {
-                        let path = crumb.path
-                        Task { await model.navigate(to: path) }
-                    } label: {
-                        Text(verbatim: UntrustedText.visible(crumb.name))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
         }
     }
 
@@ -262,51 +252,87 @@ struct SftpBrowserView: View {
                 .foregroundStyle(NK.Palette.text)
                 .lineLimit(1)
             Spacer()
-            Button {
-                Task { await model.goUp() }
+            Menu {
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                Button("New Folder…", systemImage: "folder.badge.plus") { newFolderName = "" }
+                Divider()
+                Button("Upload…", systemImage: "square.and.arrow.up", action: chooseUpload)
+                if let localFolder {
+                    Button("Download to Local", systemImage: "arrow.left") {
+                        download(selected, to: localFolder)
+                    }
+                    .disabled(selected.isEmpty)
+                }
+                Button("Download…", systemImage: "square.and.arrow.down") { chooseDownload(selected) }
+                    .disabled(selected.isEmpty)
+                Divider()
+                Button("Close and Pick Another Host", systemImage: "xmark", action: onClose)
             } label: {
-                Image(systemName: "chevron.up")
+                HStack(spacing: 4) {
+                    Text("Actions")
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                }
+                .font(NK.Fonts.body)
+                .foregroundStyle(NK.Palette.text)
             }
-            .help("Enclosing Folder")
-            .disabled(model.path == "/")
-            Button {
-                Task { await model.refresh() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityIdentifier("sftpActions")
+        }
+        .padding(.horizontal, NK.space.lg)
+        .frame(height: 48)
+        .background(NK.Palette.sidebar)
+    }
+
+    private var pathBar: some View {
+        HStack(spacing: 4) {
+            Button { Task { await model.goBack() } } label: { Image(systemName: "chevron.left") }
+                .disabled(!model.history.canGoBack)
+                .help("Back")
+            Button { Task { await model.goForward() } } label: { Image(systemName: "chevron.right") }
+                .disabled(!model.history.canGoForward)
+                .help("Forward")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(Array(RemotePath.crumbs(of: model.path).enumerated()), id: \.offset) {
+                        index, crumb in
+                        if index > 1 {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(NK.Palette.tertiaryText)
+                        }
+                        Button {
+                            let path = crumb.path
+                            Task { await model.navigate(to: path) }
+                        } label: {
+                            Label {
+                                Text(verbatim: UntrustedText.visible(crumb.name))
+                            } icon: {
+                                Image(systemName: "folder.fill").foregroundStyle(NK.Palette.accent)
+                            }
+                            .font(NK.Fonts.body)
+                            .foregroundStyle(NK.Palette.text)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
-            .help("Refresh")
-            Button {
-                newFolderName = ""
-            } label: {
-                Image(systemName: "folder.badge.plus")
-            }
-            .help("New Folder")
-            Button(action: chooseUpload) {
-                Image(systemName: "square.and.arrow.up")
-            }
-            .help("Upload")
-            Button {
-                chooseDownload(selected)
-            } label: {
-                Image(systemName: "square.and.arrow.down")
-            }
-            .help("Download")
-            .disabled(selected.isEmpty)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-            }
-            .help("Close and pick another host")
         }
         .buttonStyle(NKIconButtonStyle())
-        .padding(.horizontal, NK.space.md)
-        .frame(height: 44)
-        .background(NK.Palette.surface)
+        .padding(.horizontal, NK.space.sm)
+        .frame(height: 40)
+        .background(NK.Palette.sidebar)
     }
 
     @ViewBuilder
     private func menu(for paths: Set<String>) -> some View {
         let entries = model.entries.filter { paths.contains($0.rowId) && !$0.unsafeName }
         if !entries.isEmpty {
+            if let localFolder {
+                Button("Download to Local") { download(entries, to: localFolder) }
+            }
             Button("Download…") { chooseDownload(entries) }
         }
         if let entry = entries.first, entries.count == 1 {
@@ -367,9 +393,16 @@ struct SftpBrowserView: View {
         panel.canCreateDirectories = true
         panel.prompt = "Download Here"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
+        download(entries, to: folder)
+    }
+
+    private func download(_ entries: [RemoteEntry], to folder: URL) {
         let collisions = model.collisions(downloading: entries, to: folder)
         if collisions.isEmpty {
-            Task { await model.download(entries, to: folder) }
+            Task {
+                await model.download(entries, to: folder)
+                onDownloaded()
+            }
         } else {
             pendingDownload = PendingDownload(
                 entries: entries, folder: folder, collisions: collisions
@@ -487,7 +520,7 @@ private struct TransferRow: View {
     }
 }
 
-private struct NameSheet: View {
+struct NameSheet: View {
     let title: String
     let confirm: String
     let initial: String
