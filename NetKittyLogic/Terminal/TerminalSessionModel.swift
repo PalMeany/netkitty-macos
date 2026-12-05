@@ -45,9 +45,38 @@ final class TerminalSessionModel: Identifiable {
     let hostLabel: String
     private(set) var phase: Phase = .connecting
 
+    /// Counting down to reopening a dropped session, or given up on it. See `autoReconnect`.
+    private(set) var reconnectSchedule = ReconnectSchedule()
+    /// Whole seconds until the next automatic try, while counting down.
+    private(set) var reconnectSecondsLeft: Int?
+    /// Why the last automatic try failed, for the bar under the terminal.
+    private(set) var reconnectError: String?
+    /// The bell rang while this tab was out of sight. Cleared when it is shown.
+    private(set) var bellBadge = false
+
+    /// `TERM` for the next shell. Settings sets it; an open shell keeps its own.
+    @ObservationIgnored var term = TerminalSettings.defaultTerminalType
+    /// Reopen the shell when the connection drops. Settings sets it.
+    @ObservationIgnored var autoReconnect = false
+    /// The clock the reconnect countdown reads. Tests replace it.
+    @ObservationIgnored var now: () -> Date = Date.init
+    @ObservationIgnored private var reconnectTicker: Task<Void, Never>?
+
     #if DEBUG
         /// For the offscreen screen renderer only: a tab drawn in a given state.
         func setPhaseForRendering(_ phase: Phase) { self.phase = phase }
+
+        /// For the offscreen screen renderer only: the countdown bar after a drop.
+        func setReconnectForRendering(secondsLeft: Int, attempt: Int) {
+            phase = .lost
+            reconnectSchedule = ReconnectSchedule()
+            reconnectSchedule.dropped(at: Date())
+            for _ in 1..<attempt {
+                _ = reconnectSchedule.beginNow()
+                reconnectSchedule.attemptFailed(at: Date())
+            }
+            reconnectSecondsLeft = secondsLeft
+        }
     #endif
     /// What the remote side set as its title. Comes from the server, and is untrusted.
     private(set) var remoteTitle = ""
@@ -181,7 +210,7 @@ final class TerminalSessionModel: Identifiable {
         connection?.noteOpening("a shell")
         do {
             let session = try await ssh.openTerminal(
-                cols: UInt32(opened.cols), rows: UInt32(opened.rows), term: "xterm-256color",
+                cols: UInt32(opened.cols), rows: UInt32(opened.rows), term: term,
                 delegate: pump, cancel: cancel
             )
             guard current == generation else {
@@ -245,12 +274,14 @@ final class TerminalSessionModel: Identifiable {
         } else {
             phase = status == nil ? .lost : .ended(exitStatus: status)
         }
+        if phase == .lost { connectionDropped() }
     }
 
     /// Stops opening, at whatever stage that has reached. The call that is waiting then
     /// fails with `Cancelled`, and that is what moves the phase on.
     func cancelConnecting() {
         guard phase == .connecting else { return }
+        stopAutoReconnect()
         if let openCancel {
             openCancel.cancel()
         } else if connection?.state == .connecting {
@@ -263,12 +294,14 @@ final class TerminalSessionModel: Identifiable {
 
     func reconnect() {
         guard !isLive else { return }
+        stopAutoReconnect()
         feedLocal(isLocal ? "\r\n\u{1B}[2m--- new shell ---\u{1B}[0m\r\n" : "\r\n\u{1B}[2m--- reconnecting ---\u{1B}[0m\r\n")
         Task { await start() }
     }
 
     /// Ends this tab's shell. The connection stays while another tab uses it.
     func disconnect() {
+        stopAutoReconnect()
         if let localShell {
             generation += 1
             localShell.terminate()
@@ -296,6 +329,121 @@ final class TerminalSessionModel: Identifiable {
 
     private func feedLocal(_ text: String) {
         screen.show(text: text)
+    }
+
+    // MARK: Reconnecting on its own
+
+    /// The connection went away without the user ending it. Only a remote shell drops:
+    /// a local one that ends has exited.
+    func connectionDropped() {
+        guard autoReconnect, !isLocal, phase == .lost else { return }
+        reconnectError = nil
+        reconnectSchedule.dropped(at: now())
+        tickReconnect()
+    }
+
+    /// Reconnect Now in the bar: the next try starts at once.
+    func reconnectNow() {
+        guard reconnectSchedule.beginNow() else { return reconnect() }
+        attemptReconnect()
+    }
+
+    /// Cancel in the bar: the tab stays as it is, with Reconnect.
+    func cancelAutoReconnect() {
+        stopAutoReconnect()
+    }
+
+    private func stopAutoReconnect() {
+        reconnectTicker?.cancel()
+        reconnectTicker = nil
+        reconnectSchedule.cancel()
+        reconnectSecondsLeft = nil
+        reconnectError = nil
+    }
+
+    /// Moves the countdown on, and starts the try when its time comes. Returns whether
+    /// to keep ticking.
+    @discardableResult
+    func tickReconnect() -> Bool {
+        let time = now()
+        if reconnectSchedule.beginIfDue(at: time) {
+            reconnectSecondsLeft = nil
+            attemptReconnect()
+            return false
+        }
+        reconnectSecondsLeft = reconnectSchedule.secondsLeft(at: time)
+        guard reconnectSecondsLeft != nil else { return false }
+        if reconnectTicker == nil {
+            reconnectTicker = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled, let keepGoing = self?.tickReconnectFromTimer(), keepGoing
+                    else { return }
+                }
+            }
+        }
+        return true
+    }
+
+    private func tickReconnectFromTimer() -> Bool {
+        let keepGoing = tickReconnect()
+        if !keepGoing { reconnectTicker = nil }
+        return keepGoing
+    }
+
+    private func attemptReconnect() {
+        reconnectTicker?.cancel()
+        reconnectTicker = nil
+        reconnectSecondsLeft = nil
+        feedLocal("\r\n\u{1B}[2m--- reconnecting ---\u{1B}[0m\r\n")
+        Task {
+            await start()
+            finishAutoAttempt()
+        }
+    }
+
+    /// After an automatic try: done, or on to the next one. A failed try keeps the terminal
+    /// on screen with the countdown, rather than the connection screen, until the last.
+    func finishAutoAttempt() {
+        guard case .trying = reconnectSchedule.state else { return }
+        switch phase {
+        case .running:
+            reconnectSchedule.succeeded(at: now())
+            reconnectError = nil
+        case .connecting:
+            // A changed host key waits for the user, and that is not something to retry.
+            stopAutoReconnect()
+        case .failed(let message):
+            reconnectError = message
+            retryLater()
+        case .ended, .lost:
+            retryLater()
+        }
+    }
+
+    private func retryLater() {
+        reconnectSchedule.attemptFailed(at: now())
+        if reconnectSchedule.isActive {
+            phase = .lost
+            tickReconnect()
+        } else if case .ended = phase {
+            // Given up. A failure keeps the connection screen, which shows the log.
+            phase = .lost
+        }
+    }
+
+    // MARK: Bell
+
+    /// The bell rang. Out of sight, the tab is marked until it is shown. Returns whether to
+    /// play the sound or the flash.
+    func bellRang(_ mode: BellMode, shown: Bool) -> Bool {
+        guard mode != .none else { return false }
+        if !shown { bellBadge = true }
+        return true
+    }
+
+    func bellSeen() {
+        if bellBadge { bellBadge = false }
     }
 
     // MARK: From the terminal view

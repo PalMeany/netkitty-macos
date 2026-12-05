@@ -188,6 +188,11 @@ private struct SessionTabButton: View {
         return .running
     }
 
+    /// A bell rang in one of its panes while the tab was in the background.
+    private var rang: Bool {
+        !isSelected && tab.orderedPanes.contains { $0.model.bellBadge }
+    }
+
     private var state: (color: Color?, help: String) {
         switch phase {
         case .running: (nil, "Connected")
@@ -224,6 +229,13 @@ private struct SessionTabButton: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
+            if rang {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(NK.Palette.accent)
+                    .help("The bell rang")
+                    .accessibilityLabel("The bell rang")
+            }
             if tab.broadcast {
                 Image(systemName: "dot.radiowaves.left.and.right")
                     .font(.system(size: 9, weight: .bold))

@@ -207,16 +207,38 @@ private struct TerminalSettingsView: View {
     var body: some View {
         @Bindable var settings = app.terminalSettings
         SettingsCard(title: "Terminal settings") {
+            SettingsRow(title: "Autoreconnect", detail: "When a connection drops, try again after 1, 2, 5, 10 and 30 seconds.") {
+                SettingsSwitch(isOn: $settings.autoReconnect, identifier: "autoReconnect")
+            }
+            SettingsRow(title: "Select text to copy & Right click to paste") {
+                SettingsSwitch(isOn: $settings.selectToCopy, identifier: "selectToCopy")
+            }
+            SettingsRow(title: "Bell", detail: "A tab in the background shows a bell when it rings.") {
+                NKInlineMenu(selection: $settings.bell, options: BellMode.allCases.map { ($0, $0.title) })
+                    .accessibilityIdentifier("bell")
+            }
             SettingsRow(title: "Use Option as Meta key", detail: "Option-letter sends Esc-letter, as Emacs and readline expect.") {
-                Toggle("", isOn: $settings.optionAsMeta).toggleStyle(.switch).labelsHidden().tint(NK.Palette.accentFill)
+                SettingsSwitch(isOn: $settings.optionAsMeta, identifier: "optionAsMeta")
+            }
+            SettingsRow(title: "Use bright colors for bold text") {
+                SettingsSwitch(isOn: $settings.boldIsBright, identifier: "boldIsBright")
+            }
+            SettingsRow(title: "Terminal emulation type", detail: "For new connections.") {
+                NKInlineMenu(selection: $settings.terminalType, options: TerminalSettings.terminalTypes.map { ($0, $0) })
+                    .accessibilityIdentifier("terminalType")
             }
             SettingsRow(title: "Scrollback") {
                 NKInlineMenu(
                     selection: $settings.scrollback,
                     options: [(1_000, "1,000 lines"), (10_000, "10,000 lines"), (50_000, "50,000 lines")])
             }
-            SettingsRow(title: "Terminal emulation type") {
-                Text("xterm-256color").font(NK.Fonts.body).foregroundStyle(NK.Palette.secondaryText)
+        }
+        SettingsCard(title: "Cursor") {
+            SettingsRow(title: "Style") {
+                CursorShapePicker(selection: $settings.cursorShape)
+            }
+            SettingsRow(title: "Blink") {
+                SettingsSwitch(isOn: $settings.cursorBlink, identifier: "cursorBlink")
             }
         }
         SettingsCard(title: "Font") {
@@ -267,7 +289,77 @@ private struct TerminalSettingsView: View {
     }
 }
 
-/// The keys that matter, in one place, as Termius lists them.
+/// A switch at the right of a settings row, in the accent.
+private struct SettingsSwitch: View {
+    @Binding var isOn: Bool
+    let identifier: String
+
+    var body: some View {
+        Toggle("", isOn: $isOn)
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(NK.Palette.accentFill)
+            .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Block, underline and bar as three small cards that draw the cursor, the chosen one in
+/// the accent.
+private struct CursorShapePicker: View {
+    @Binding var selection: CursorShape
+
+    var body: some View {
+        HStack(spacing: NK.space.xs) {
+            ForEach(CursorShape.allCases, id: \.self) { shape in
+                let selected = selection == shape
+                Button {
+                    selection = shape
+                } label: {
+                    HStack(spacing: NK.space.xs) {
+                        CursorGlyph(shape: shape, color: selected ? NK.Palette.accent : NK.Palette.secondaryText)
+                        Text(verbatim: shape.title).font(NK.Fonts.body)
+                    }
+                    .foregroundStyle(selected ? NK.Palette.text : NK.Palette.secondaryText)
+                    .padding(.horizontal, NK.space.sm)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: NK.radius.md)
+                            .fill(selected ? NK.Palette.selected : .clear))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: NK.radius.md)
+                            .strokeBorder(selected ? NK.Palette.accent : NK.Palette.subtleBorder))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(shape.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Cursor style")
+        .accessibilityIdentifier("cursorStyle")
+    }
+}
+
+/// A letter cell with the cursor drawn in it.
+private struct CursorGlyph: View {
+    let shape: CursorShape
+    let color: Color
+
+    var body: some View {
+        ZStack(alignment: shape == .bar ? .leading : .bottom) {
+            Color.clear
+            switch shape {
+            case .block: RoundedRectangle(cornerRadius: 1).fill(color)
+            case .underline: Rectangle().fill(color).frame(height: 2)
+            case .bar: Rectangle().fill(color).frame(width: 2)
+            }
+        }
+        .frame(width: 8, height: 14)
+        .accessibilityHidden(true)
+    }
+}
+
 /// A page in the Settings sidebar, lit under the pointer as the Vaults sidebar is.
 private struct SettingsNavItem: View {
     let page: SettingsPage

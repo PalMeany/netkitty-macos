@@ -19,6 +19,24 @@ extension TerminalSettings {
         return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
+    /// SwiftTerm's cursor for the shape and blink chosen in Settings.
+    var cursorStyle: CursorStyle {
+        switch (cursorShape, cursorBlink) {
+        case (.block, true): .blinkBlock
+        case (.block, false): .steadyBlock
+        case (.underline, true): .blinkUnderline
+        case (.underline, false): .steadyUnderline
+        case (.bar, true): .blinkBar
+        case (.bar, false): .steadyBar
+        }
+    }
+
+    /// What a new view starts with. A program's own reset of the cursor (DECSCUSR 0) goes
+    /// back to this, so it has to be set when the view is made.
+    var terminalOptions: TerminalOptions {
+        TerminalOptions(termName: terminalType, cursorStyle: cursorStyle, scrollback: scrollback)
+    }
+
     static var monospacedFamilies: [String] {
         NSFontManager.shared.availableFontFamilies.filter { family in
             guard let font = NSFont(name: family, size: 12) else { return false }
@@ -49,6 +67,60 @@ final class NetKittyTerminalView: TerminalView, TerminalScreen {
         return hit
     }
 
+    /// Settings → Select text to copy: the selection goes to the clipboard when the button
+    /// comes up, as in Termius. Only a selection made here, so a click alone copies nothing.
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        guard settings?.selectToCopy == true, selectionActive,
+            let text = getSelection(), !text.isEmpty
+        else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// With select-to-copy, a right click pastes, unless a program in the terminal (such as
+    /// htop or vim with the mouse on) has asked for the clicks.
+    override func rightMouseDown(with event: NSEvent) {
+        if settings?.selectToCopy == true, currentMouseMode == .off {
+            paste(self)
+            return
+        }
+        super.rightMouseDown(with: event)
+    }
+
+    /// Shown in a window and not behind another tab.
+    var isOnScreen: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
+
+    /// The visual bell: the terminal flashes once in its own text color.
+    func flash() {
+        guard let layer else { return }
+        let flash = CALayer()
+        flash.frame = bounds
+        flash.backgroundColor = nativeForegroundColor.cgColor
+        flash.opacity = 0
+        layer.addSublayer(flash)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { flash.removeFromSuperlayer() }
+        let animation = CAKeyframeAnimation(keyPath: "opacity")
+        animation.values = [0.0, 0.25, 0.0]
+        animation.keyTimes = [0, 0.3, 1]
+        animation.duration = 0.2
+        flash.add(animation, forKey: "bell")
+        CATransaction.commit()
+    }
+
+    // MARK: Menu commands
+
+    /// Clear Screen: drops the scrollback here and asks the shell to redraw its screen with
+    /// Control-L, so that the prompt comes back at the top.
+    func clearScreen(send: ([UInt8]) -> Void) {
+        clearScrollback()
+        send([0x0C])
+    }
+
+    func scrollToTop() { scroll(toPosition: 0) }
+    func scrollToBottom() { scroll(toPosition: 1) }
+
     func show(bytes: [UInt8]) {
         feed(byteArray: bytes[...])
     }
@@ -62,6 +134,13 @@ final class NetKittyTerminalView: TerminalView, TerminalScreen {
         font = settings.font
         optionAsMetaKey = settings.optionAsMeta
         changeScrollback(settings.scrollback)
+        setCursorStyle(settings.cursorStyle)
+        useBrightColors = settings.boldIsBright
+        // Off, bold leaves the color alone but explicit bright colors stay bright.
+        collapseBrightColorsToBase = false
+        // Every bell reaches the delegate, which plays it as Settings says and marks a tab
+        // in the background; SwiftTerm still drops bursts of them.
+        bellStyle = .sound
         applyTheme()
     }
 
@@ -95,23 +174,45 @@ final class TerminalTab {
     private let bridge: TerminalViewBridge
 
     init(hostId: String, hostLabel: String, pool: ConnectionPool, settings: TerminalSettings) {
-        view = NetKittyTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
-        view.apply(settings)
+        view = Self.makeView(settings)
         model = TerminalSessionModel(
             hostId: hostId, hostLabel: hostLabel, pool: pool, screen: view
         )
-        bridge = TerminalViewBridge(model: model)
+        bridge = TerminalViewBridge(model: model, view: view)
         view.terminalDelegate = bridge
+        apply(settings)
     }
 
     /// A shell on this Mac.
     init(localWith pool: ConnectionPool, settings: TerminalSettings) {
-        view = NetKittyTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
-        view.apply(settings)
+        view = Self.makeView(settings)
         let name = Host.current().localizedName ?? "This Mac"
-        model = TerminalSessionModel(local: LocalShellProcess(), label: name, pool: pool, screen: view)
-        bridge = TerminalViewBridge(model: model)
+        let shell = LocalShellProcess()
+        shell.term = settings.terminalType
+        model = TerminalSessionModel(local: shell, label: name, pool: pool, screen: view)
+        bridge = TerminalViewBridge(model: model, view: view)
         view.terminalDelegate = bridge
+        apply(settings)
+    }
+
+    private static func makeView(_ settings: TerminalSettings) -> NetKittyTerminalView {
+        NetKittyTerminalView(
+            frame: NSRect(x: 0, y: 0, width: 800, height: 500), font: settings.font,
+            options: settings.terminalOptions)
+    }
+
+    /// Settings changed: the view redraws with them, and the session takes what it needs
+    /// for its next connection.
+    func apply(_ settings: TerminalSettings) {
+        view.apply(settings)
+        model.term = settings.terminalType
+        model.autoReconnect = settings.autoReconnect
+        // Turned off while counting down: stop.
+        if !settings.autoReconnect, model.reconnectSchedule.isActive { model.cancelAutoReconnect() }
+    }
+
+    func clearScreen() {
+        view.clearScreen { [weak self] bytes in self?.model.send(bytes) }
     }
 
     /// Where keys typed here go. Unset, they go to this pane's own session.
@@ -129,11 +230,13 @@ final class TerminalTab {
 /// `TerminalViewDelegate`. SwiftTerm calls this on the main thread.
 private final class TerminalViewBridge: TerminalViewDelegate {
     private weak var model: TerminalSessionModel?
+    private weak var view: NetKittyTerminalView?
     var route: (([UInt8]) -> Void)?
 
     @MainActor
-    init(model: TerminalSessionModel) {
+    init(model: TerminalSessionModel, view: NetKittyTerminalView) {
         self.model = model
+        self.view = view
     }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
@@ -164,7 +267,16 @@ private final class TerminalViewBridge: TerminalViewDelegate {
     }
 
     func bell(source: TerminalView) {
-        MainActor.assumeIsolated { NSSound.beep() }
+        MainActor.assumeIsolated {
+            guard let model, let view, let mode = view.settings?.bell else { return }
+            let shown = view.isOnScreen
+            guard model.bellRang(mode, shown: shown) else { return }
+            switch mode {
+            case .sound: NSSound.beep()
+            case .visual: if shown { view.flash() }
+            case .none: break
+            }
+        }
     }
 
     /// OSC 52 would let any server overwrite the Mac's clipboard, so it does nothing.

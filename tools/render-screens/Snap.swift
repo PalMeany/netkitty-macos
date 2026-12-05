@@ -198,6 +198,9 @@ struct Snap {
         let web = app.vault.hosts.first { $0.label == "web-1" }!
         let start = Date(timeIntervalSince1970: 1_780_000_000)
         let fingerprint = "SHA256:q3Xc2pVu9k1Lr7mN0bT4yH6sDfG8aZeW5"
+        // The bell rang in a tab in the background: its tab shows a bell.
+        _ = sessions.orderedTabs.first { $0.terminal.model.hostLabel == "edge" }?
+            .terminal.model.bellRang(.sound, shown: false)
         for dark in [true, false] {
             let suffix = dark ? "dark" : "light"
             app.terminalSettings.themeId = dark ? "netkitty-dark" : "netkitty-light"
@@ -230,6 +233,22 @@ struct Snap {
                     hostId: web.itemId, title: "web-1", log: log,
                     failure: "Permission denied (publickey, password).")
             }, "07-connection-failed-\(suffix)", size, dark)
+
+            // The bar under a dropped session: counting down to the next try, and given up.
+            render(
+                VStack(spacing: 0) {
+                    Spacer()
+                    SessionEndedBar(
+                        text: "The connection dropped. Reconnecting in 5 s…",
+                        detail: "Connection refused.", countingDown: true, onReconnect: {})
+                    Spacer()
+                    SessionEndedBar(
+                        text: "The connection dropped. Could not reconnect after 8 tries.", onReconnect: {})
+                }
+                .background(chrome.terminal)
+                .environment(\.chrome, chrome)
+                .environment(\.colorScheme, dark ? .dark : .light),
+                "08b-reconnect-\(suffix)", CGSize(width: 900, height: 220), dark)
         }
 
         // The SFTP tab: the local pane (on a scratch folder, not the real home) and the

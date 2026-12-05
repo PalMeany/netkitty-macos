@@ -7,6 +7,8 @@ import SwiftTerm
 final class LocalShellProcess: LocalShell {
     private var process: LocalProcess?
     private var delegate: Delegate?
+    /// `TERM` for the shell, from Settings.
+    var term = TerminalSettings.defaultTerminalType
 
     /// The account's shell from the user database, as Terminal uses, else zsh.
     static var loginShell: String {
@@ -28,7 +30,7 @@ final class LocalShellProcess: LocalShell {
         self.process = process
         let shell = Self.loginShell
         var environment = ProcessInfo.processInfo.environment
-        environment["TERM"] = "xterm-256color"
+        environment["TERM"] = term
         environment["COLORTERM"] = "truecolor"
         environment["TERM_PROGRAM"] = "NetKitty"
         environment.removeValue(forKey: "TERM_SESSION_ID")

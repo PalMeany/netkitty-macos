@@ -21,7 +21,8 @@ struct TerminalSessionView: View {
         ZStack {
             TerminalRepresentable(tab: tab)
                 .accessibilityIdentifier("terminal")
-                .onChange(of: fontSignature) { tab.view.apply(app.terminalSettings) }
+                .onChange(of: app.terminalSettings.signature) { tab.apply(app.terminalSettings) }
+                .onAppear { model.bellSeen() }
                 .onChange(of: hostThemeId, initial: true) { _, id in tab.view.hostThemeId = id }
 
             if case .failed(.hostKeyChanged(let host, let port, let trusted, let presented))? =
@@ -43,7 +44,12 @@ struct TerminalSessionView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let line = endedLine {
-                SessionEndedBar(text: line) { model.reconnect() }
+                SessionEndedBar(
+                    text: line, detail: model.reconnectSecondsLeft == nil ? nil : model.reconnectError,
+                    countingDown: model.reconnectSecondsLeft != nil,
+                    onReconnect: { model.reconnectNow() },
+                    onCancel: { model.cancelAutoReconnect() }
+                )
             }
         }
         .connectionPrompts(connection, holder: model.id)
@@ -51,13 +57,6 @@ struct TerminalSessionView: View {
 
     private var hostThemeId: String? {
         model.isLocal ? nil : app.vault.host(model.hostId)?.terminalThemeId
-    }
-
-    /// The settings the view has to be rebuilt for.
-    private var fontSignature: String {
-        let settings = app.terminalSettings
-        return "\(settings.fontName)|\(settings.fontSize)|\(settings.themeId)|"
-            + "\(settings.optionAsMeta)|\(settings.scrollback)"
     }
 
     private var failure: String? {
@@ -73,6 +72,12 @@ struct TerminalSessionView: View {
             if let status { return "The session ended with status \(status)." }
             return "Disconnected."
         case .lost:
+            if let seconds = model.reconnectSecondsLeft {
+                return "The connection dropped. Reconnecting in \(seconds) s…"
+            }
+            if case .gaveUp(let attempts) = model.reconnectSchedule.state {
+                return "The connection dropped. Could not reconnect after \(attempts) tries."
+            }
             return "The connection dropped."
         case .failed:
             // The connection screen shows it, with the log.
@@ -93,22 +98,42 @@ struct TerminalSessionView: View {
 
 struct SessionEndedBar: View {
     let text: String
+    /// Why the last automatic try failed, under the text.
+    var detail: String? = nil
+    /// Reconnecting on its own: Cancel stops it, Reconnect Now skips the wait.
+    var countingDown = false
     let onReconnect: () -> Void
+    var onCancel: () -> Void = {}
 
     @Environment(\.chrome) private var chrome
 
     /// In the terminal's own colours, as the rest of a terminal tab's chrome.
     var body: some View {
         HStack(spacing: NK.space.sm) {
-            Image(systemName: "bolt.horizontal.circle")
+            Image(systemName: countingDown ? "arrow.clockwise.circle" : "bolt.horizontal.circle")
                 .foregroundStyle(chrome.secondaryText)
-            Text(verbatim: text)
-                .font(NK.Fonts.body)
-                .foregroundStyle(chrome.text)
-                .lineLimit(3)
-                .accessibilityIdentifier("sessionStatus")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: text)
+                    .font(NK.Fonts.body)
+                    .foregroundStyle(chrome.text)
+                    .monospacedDigit()
+                    .lineLimit(3)
+                    .accessibilityIdentifier("sessionStatus")
+                if let detail {
+                    Text(verbatim: detail)
+                        .font(NK.Fonts.caption)
+                        .foregroundStyle(chrome.secondaryText)
+                        .lineLimit(2)
+                }
+            }
             Spacer()
-            Button("Reconnect", action: onReconnect)
+            if countingDown {
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(ChromeChipButtonStyle())
+                    // No Escape: a program in another pane may need it.
+                    .accessibilityIdentifier("cancelReconnect")
+            }
+            Button(countingDown ? "Reconnect Now" : "Reconnect", action: onReconnect)
                 .buttonStyle(ChromeChipButtonStyle(prominent: true))
                 .keyboardShortcut("r")
                 .accessibilityIdentifier("reconnect")

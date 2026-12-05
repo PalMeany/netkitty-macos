@@ -32,12 +32,52 @@ struct TerminalTheme: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Font and color settings, shared by every terminal.
+/// The cursor's shape. A program in the terminal may change it for a while, as vim does.
+enum CursorShape: String, CaseIterable, Sendable {
+    case block, underline, bar
+
+    var title: String {
+        switch self {
+        case .block: "Block"
+        case .underline: "Underline"
+        case .bar: "Bar"
+        }
+    }
+}
+
+/// What the terminal bell (BEL) does. A sound or a flash also marks a tab in the background.
+enum BellMode: String, CaseIterable, Sendable {
+    case none, sound, visual
+
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .sound: "Sound"
+        case .visual: "Flash"
+        }
+    }
+}
+
+extension DefaultsKey {
+    static let terminalCursorShape = "terminalCursorShape"
+    static let terminalCursorBlink = "terminalCursorBlink"
+    static let terminalBell = "terminalBell"
+    static let terminalSelectToCopy = "terminalSelectToCopy"
+    static let terminalBoldIsBright = "terminalBoldIsBright"
+    static let terminalAutoReconnect = "terminalAutoReconnect"
+    static let terminalType = "terminalType"
+}
+
+/// Font, color and behavior settings, shared by every terminal.
 @MainActor
 @Observable
 final class TerminalSettings {
     static let defaultFontSize = DesignTokens.FontSize.terminal
     static let fontSizes = 8.0...36.0
+    /// The `TERM` values a shell can be opened with. The emulator is xterm-compatible, so
+    /// these are xterm and the older terminals it covers.
+    static let terminalTypes = ["xterm-256color", "xterm", "xterm-16color", "vt220", "vt100"]
+    static let defaultTerminalType = "xterm-256color"
 
     var fontName: String { didSet { defaults.set(fontName, forKey: DefaultsKey.terminalFontName) } }
     var fontSize: Double {
@@ -48,6 +88,29 @@ final class TerminalSettings {
         didSet { defaults.set(optionAsMeta, forKey: DefaultsKey.terminalOptionAsMeta) }
     }
     var scrollback: Int { didSet { defaults.set(scrollback, forKey: DefaultsKey.terminalScrollback) } }
+    var cursorShape: CursorShape {
+        didSet { defaults.set(cursorShape.rawValue, forKey: DefaultsKey.terminalCursorShape) }
+    }
+    var cursorBlink: Bool {
+        didSet { defaults.set(cursorBlink, forKey: DefaultsKey.terminalCursorBlink) }
+    }
+    var bell: BellMode { didSet { defaults.set(bell.rawValue, forKey: DefaultsKey.terminalBell) } }
+    /// Copies a selection when the mouse is released, and a right click pastes.
+    var selectToCopy: Bool {
+        didSet { defaults.set(selectToCopy, forKey: DefaultsKey.terminalSelectToCopy) }
+    }
+    /// Bold text in one of the first eight colors takes its bright variant.
+    var boldIsBright: Bool {
+        didSet { defaults.set(boldIsBright, forKey: DefaultsKey.terminalBoldIsBright) }
+    }
+    /// Opens the shell again after the connection drops, but not after the user ends it.
+    var autoReconnect: Bool {
+        didSet { defaults.set(autoReconnect, forKey: DefaultsKey.terminalAutoReconnect) }
+    }
+    /// `TERM` for new shells. A shell that is already open keeps what it started with.
+    var terminalType: String {
+        didSet { defaults.set(terminalType, forKey: DefaultsKey.terminalType) }
+    }
 
     @ObservationIgnored private let defaults: PreferenceStore
 
@@ -61,6 +124,23 @@ final class TerminalSettings {
         optionAsMeta = defaults.object(forKey: DefaultsKey.terminalOptionAsMeta) as? Bool ?? true
         let lines = defaults.integer(forKey: DefaultsKey.terminalScrollback)
         scrollback = lines > 0 ? lines : 10_000
+        cursorShape = defaults.string(forKey: DefaultsKey.terminalCursorShape).flatMap(CursorShape.init) ?? .block
+        cursorBlink = defaults.object(forKey: DefaultsKey.terminalCursorBlink) as? Bool ?? true
+        bell = defaults.string(forKey: DefaultsKey.terminalBell).flatMap(BellMode.init) ?? .sound
+        selectToCopy = defaults.object(forKey: DefaultsKey.terminalSelectToCopy) as? Bool ?? false
+        boldIsBright = defaults.object(forKey: DefaultsKey.terminalBoldIsBright) as? Bool ?? false
+        autoReconnect = defaults.object(forKey: DefaultsKey.terminalAutoReconnect) as? Bool ?? true
+        let type = defaults.string(forKey: DefaultsKey.terminalType) ?? ""
+        terminalType = Self.terminalTypes.contains(type) ? type : Self.defaultTerminalType
+    }
+
+    /// Everything a terminal view draws or behaves by, to redo it when one changes.
+    var signature: String {
+        [
+            fontName, "\(fontSize)", themeId, "\(optionAsMeta)", "\(scrollback)", cursorShape.rawValue,
+            "\(cursorBlink)", bell.rawValue, "\(selectToCopy)", "\(boldIsBright)", "\(autoReconnect)",
+            terminalType,
+        ].joined(separator: "|")
     }
 
     /// The theme to draw with under this appearance.
