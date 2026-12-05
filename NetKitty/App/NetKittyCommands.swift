@@ -31,6 +31,9 @@ struct NetKittyCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Host…") {
                 openWindow(id: "main")
+                // From any tab, as in Termius: the host is made on Vaults → Hosts.
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .hosts
                 MainWindowRequests.shared.newHost = true
             }
             .keyboardShortcut("n")
@@ -38,6 +41,8 @@ struct NetKittyCommands: Commands {
 
             Button("New Group…") {
                 openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .hosts
                 MainWindowRequests.shared.newGroup = true
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -91,6 +96,20 @@ struct NetKittyCommands: Commands {
                 sessions.strip.select(.vaults)
             }
             .keyboardShortcut("0")
+            Button("Show Port Forwarding") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .forwards
+            }
+            .keyboardShortcut("p")
+            .disabled(app.isLocked)
+            Button("Show Snippets") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .snippets
+            }
+            .keyboardShortcut("s", modifiers: [.command, .shift])
+            .disabled(app.isLocked)
             Button("Show SFTP") { sessions.strip.select(.sftp) }
                 .disabled(app.isLocked)
             Divider()
@@ -118,7 +137,14 @@ struct NetKittyCommands: Commands {
             Divider()
             // In a terminal tab, Find is the side panel's Search page, as in Termius.
             Button("Find…") {
-                if sessions.activeTab != nil { sessions.openSearch() } else { sendFind(.showFindInterface) }
+                if sessions.activeTab != nil {
+                    sessions.openSearch()
+                } else if sessions.strip.selection == .vaults {
+                    // On Vaults, Find goes to the search field of the screen.
+                    MainWindowRequests.shared.focusSearch = true
+                } else {
+                    sendFind(.showFindInterface)
+                }
             }
             .keyboardShortcut("f")
             Button("Find Next") {

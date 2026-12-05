@@ -342,7 +342,7 @@ private struct ShortcutsSettings: View {
         ("Tabs", [
             ("New tab", "⌘T"), ("Command palette", "⌘K"), ("Jump to", "⌘J"), ("Close tab or pane", "⌘W"),
             ("Duplicate tab", "⇧⌘D"), ("Next / previous tab", "⇧⌘] / ⇧⌘["), ("Go to tab 1–9", "⌘1 … ⌘9"),
-            ("Show Vaults", "⌘0"),
+            ("Show Vaults", "⌘0"), ("Port Forwarding", "⌘P"), ("Snippets", "⇧⌘S"),
         ]),
         ("Terminal", [
             ("Local terminal", "⌘L"), ("Side panel", "⌘."), ("Find", "⌘F"), ("Split right", "⌘D"),

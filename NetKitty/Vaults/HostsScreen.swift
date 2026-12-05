@@ -101,6 +101,14 @@ struct HostsScreen: View {
                 requests.focusSearch = false
                 searchFocused = true
             }
+            // Asked for from another tab or section, before this screen was on.
+            if requests.newHost {
+                requests.newHost = false
+                inspected = .host(.draft(groupId: groupId))
+            } else if requests.newGroup {
+                requests.newGroup = false
+                inspected = .group(.draft(parentId: groupId))
+            }
         }
         .alert(
             deleting.count == 1 ? "Delete this host?" : "Delete \(deleting.count) hosts?",
