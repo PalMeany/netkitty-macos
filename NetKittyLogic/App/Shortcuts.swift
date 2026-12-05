@@ -90,7 +90,7 @@ enum ShortcutAction: String, CaseIterable, Sendable {
     // SFTP
     case openFiles, showSFTP
     // Navigation
-    case showVaults, showPortForwarding, showSnippets, connectToSelection, editSelection
+    case showVaults, showPortForwarding, showSnippets, showLogs, connectToSelection, editSelection
     case removeSelection
 }
 
@@ -207,6 +207,7 @@ enum Shortcuts {
         entry(.showVaults, "Show Vaults", .navigation, [KeyCombo("0")]),
         entry(.showPortForwarding, "Open Port Forwarding", .navigation, [KeyCombo("p")]),
         entry(.showSnippets, "Open Snippets", .navigation, [KeyCombo("s", [.shift, .command])]),
+        entry(.showLogs, "Open Logs", .navigation, []),
         entry(.connectToSelection, "Connect to the selected host", .navigation,
               [KeyCombo(.returnKey, [])], scope: .hostList),
         entry(.editSelection, "Edit the selected card", .navigation, [KeyCombo("e", [])], scope: .hostList),

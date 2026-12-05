@@ -165,6 +165,49 @@ struct Snap {
                     ForwardInspector(record: halfDone, step: .details, showsProblems: true) {}
                 }
             }, "13d-wizard-fields-\(suffix)", size, dark)
+            // Logs: a day of connections, ended in every way a connection ends.
+            let logStart = Date().addingTimeInterval(-3 * 3600)
+            func entry(
+                _ label: String, _ minutesAgo: Double, up: Double?, _ outcome: ConnectionRecord.Outcome,
+                reason: String? = nil, channels: [ConnectionRecord.Channel] = [.shell], quick: Bool = false
+            ) -> ConnectionRecord {
+                let host = quick ? nil : app.vault.hosts.first { $0.label == label }
+                let start = logStart.addingTimeInterval(-minutesAgo * 60)
+                return ConnectionRecord(
+                    id: UUID(), hostId: host?.itemId ?? "", hostLabel: quick ? "me@198.51.100.7" : label,
+                    address: host.map(ConnectionPool.target) ?? "198.51.100.7",
+                    username: host.flatMap { app.vault.resolvedIdentity(for: $0)?.username } ?? "me",
+                    quickConnect: quick ? "me@198.51.100.7" : nil, startedAt: start,
+                    connectedAt: up == nil ? nil : start + 3,
+                    endedAt: outcome == .connected || up == nil && outcome != .failed ? nil
+                        : start + (up ?? 0) * 60 + 3,
+                    outcome: outcome, reason: reason, channels: channels)
+            }
+            app.history.setRecordsForRendering([
+                entry("web-1", -170, up: 0, .connected, channels: [.shell, .sftp]),
+                entry("db", 10, up: 42, .disconnected),
+                entry("edge", 70, up: nil, .failed, reason: "Permission denied (publickey, password)."),
+                entry("nas", 150, up: 1, .disconnected, channels: [.sftp]),
+                entry("bastion", 600, up: 1_250, .dropped),
+                entry("mail", 900, up: nil, .failed, reason: "The host key has changed"),
+                entry("web-1", 1_500, up: nil, .cancelled, quick: true),
+                entry("build-runner", 2_900, up: 95, .interrupted),
+            ])
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.logs))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    LogsScreen()
+                }
+            }, "16-logs-\(suffix)", size, dark)
+            app.history.setRecordsForRendering([])
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.logs))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    LogsScreen()
+                }
+            }, "16b-logs-empty-\(suffix)", size, dark)
             // The other sections as lists, each keeping its own choice, sorted Z–a.
             for section in [VaultViewSection.keychain, .snippets, .forwards, .knownHosts] {
                 UserDefaults.standard.set(VaultLayout.list.rawValue, forKey: section.layoutKey)

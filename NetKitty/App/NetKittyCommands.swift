@@ -122,6 +122,13 @@ struct NetKittyCommands: Commands {
             }
             .shortcut(.showSnippets)
             .disabled(app.isLocked)
+            Button("Show Logs") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .logs
+            }
+            .shortcut(.showLogs)
+            .disabled(app.isLocked)
             Button("Show SFTP") { sessions.strip.select(.sftp) }
                 .shortcut(.showSFTP)
                 .disabled(app.isLocked)

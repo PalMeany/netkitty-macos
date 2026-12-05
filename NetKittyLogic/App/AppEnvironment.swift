@@ -54,6 +54,11 @@ struct AppEnvironment {
             .appendingPathComponent("NetKitty", isDirectory: true)
     }
 
+    /// The Logs section's file. Hosts, times and results only; no secrets.
+    var connectionHistoryURL: URL {
+        dataDirectory.appendingPathComponent("connection-history.json")
+    }
+
     var databasePath: String {
         dataDirectory.appendingPathComponent("vault.db").path
     }

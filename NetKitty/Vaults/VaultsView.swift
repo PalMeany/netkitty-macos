@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum VaultSection: Hashable {
-    case hosts, keychain, forwards, snippets, knownHosts, conflicts
+    case hosts, keychain, forwards, snippets, knownHosts, logs, conflicts
 }
 
 /// The Vaults tab: the section sidebar, the section, and the inspector on the right.
@@ -28,6 +28,7 @@ struct MainView: View {
                     case .forwards: ForwardsView()
                     case .snippets: SnippetsScreen()
                     case .knownHosts: KnownHostsView()
+                    case .logs: LogsScreen()
                     case .conflicts: ConflictsView()
                     }
                 }
@@ -110,6 +111,7 @@ struct VaultSidebar: View {
             item(.forwards, "Port Forwarding", "arrow.left.arrow.right", id: "sidebarForwards")
             item(.snippets, "Snippets", "curlybraces", id: "sidebarSnippets")
             item(.knownHosts, "Known Hosts", "checkmark.shield", id: "sidebarKnownHosts")
+            item(.logs, "Logs", "clock", id: "sidebarLogs")
             if !app.vault.conflicts.isEmpty {
                 item(.conflicts, "Conflicts", "exclamationmark.arrow.triangle.2.circlepath",
                      badge: app.vault.conflicts.count, id: "sidebarConflicts")

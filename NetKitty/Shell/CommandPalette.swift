@@ -377,6 +377,7 @@ struct CommandPalette: View {
             ("Port Forwarding", "arrow.left.arrow.right", .forwards, "⌘P"),
             ("Snippets", "curlybraces", .snippets, "⇧⌘S"),
             ("Known Hosts", "checkmark.shield", .knownHosts, nil),
+            ("Logs", "clock", .logs, nil),
         ].map { title, symbol, section, shortcut in
             PaletteEntry(
                 id: "go:\(title)", title: title, subtitle: "Vaults", badge: .symbol(symbol), shortcut: shortcut

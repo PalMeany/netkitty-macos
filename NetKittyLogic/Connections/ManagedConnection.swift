@@ -44,6 +44,11 @@ final class ManagedConnection: Identifiable {
     private(set) var log = ConnectionLog()
     /// `user@address:port`, for the log. Set by the pool from the vault.
     @ObservationIgnored var target: String?
+    /// The Logs section's store, and who this connection is to, for its entries. Set by
+    /// the pool. Each attempt is one entry.
+    @ObservationIgnored var history: ConnectionHistory?
+    @ObservationIgnored var historyTarget: ConnectionHistory.Target?
+    @ObservationIgnored private var historyEntry: UUID?
 
     @ObservationIgnored private let core: NetKittyCore
     @ObservationIgnored private var holders: Set<UUID> = []
@@ -95,6 +100,7 @@ final class ManagedConnection: Identifiable {
         cancelHandle = cancel
         state = .connecting
         log.begin(target: target)
+        historyEntry = historyTarget.flatMap { history?.begin($0) }
         let bridge = ConnectionBridge(owner: self)
         Task { [core, hostId, direct] in
             do {
@@ -127,6 +133,7 @@ final class ManagedConnection: Identifiable {
         // Everyone may have left while this was finishing.
         guard !holders.isEmpty else {
             state = .idle
+            if let historyEntry { history?.cancelled(historyEntry) }
             resolveWaiters(nil)
             Task { try? await ssh.close() }
             return
@@ -134,6 +141,7 @@ final class ManagedConnection: Identifiable {
         self.ssh = ssh
         state = .connected
         log.connected()
+        if let historyEntry { history?.connected(historyEntry) }
         resolveWaiters(ssh)
         watch(ssh)
     }
@@ -147,12 +155,15 @@ final class ManagedConnection: Identifiable {
                 .hostKeyChanged(host: host, port: port, trusted: trusted, presented: presented)
             )
             log.fail("The host key has changed since it was trusted")
+            if let historyEntry { history?.failed(historyEntry, reason: "The host key has changed") }
         case _ where error.isUserChoice:
             state = .idle
             log.cancelled()
+            if let historyEntry { history?.cancelled(historyEntry) }
         default:
             state = .failed(.message(error.displayMessage))
             log.fail(error.displayMessage)
+            if let historyEntry { history?.failed(historyEntry, reason: error.displayMessage) }
         }
         resolveWaiters(nil)
     }
@@ -192,6 +203,7 @@ final class ManagedConnection: Identifiable {
         guard state == .connected else { return }
         ssh = nil
         state = .lost
+        if let historyEntry { history?.ended(historyEntry, dropped: true) }
     }
 
     /// Ends the connection and everything on it.
@@ -200,7 +212,10 @@ final class ManagedConnection: Identifiable {
         watcher = nil
         let ssh = self.ssh
         self.ssh = nil
-        if state == .connected { state = .idle }
+        if state == .connected {
+            state = .idle
+            if let historyEntry { history?.ended(historyEntry, dropped: false) }
+        }
         if let ssh {
             Task { try? await ssh.close() }
         }
@@ -210,7 +225,10 @@ final class ManagedConnection: Identifiable {
 
     /// A tab opening its channel on the connection: a shell or SFTP.
     func noteOpening(_ what: String) { log.opening(what) }
-    func noteOpened(_ what: String) { log.opened(what) }
+    func noteOpened(_ what: String) {
+        log.opened(what)
+        if let historyEntry { history?.opened(historyEntry, what == "SFTP" ? .sftp : .shell) }
+    }
     func noteFailed(_ message: String) { log.fail(message) }
 
     // MARK: Prompts
@@ -299,6 +317,8 @@ private final class ConnectionBridge: HostKeyVerifier, AuthPrompter, @unchecked 
 final class ConnectionPool {
     @ObservationIgnored var core: NetKittyCore?
     @ObservationIgnored weak var vault: VaultModel?
+    /// Where connections record themselves for the Logs section.
+    @ObservationIgnored var history: ConnectionHistory?
     private(set) var connections: [String: ManagedConnection] = [:]
     /// Quick connects: an id that stands in for a host, with what to connect to. They are
     /// never saved; they last as long as the app runs.
@@ -323,9 +343,22 @@ final class ConnectionPool {
             connection.direct = direct.details
             let port = direct.details.port == 22 ? "" : ":\(direct.details.port)"
             connection.target = "\(direct.details.host)\(port)"
+            connection.historyTarget = ConnectionHistory.Target(
+                hostId: "", hostLabel: direct.label, address: connection.target ?? direct.details.host,
+                username: direct.details.username,
+                quickConnect: QuickConnectTarget(
+                    username: direct.details.username, host: direct.details.host, port: direct.details.port
+                ).label)
         } else {
-            connection.target = vault?.host(hostId).map(Self.target)
+            let host = vault?.host(hostId)
+            connection.target = host.map(Self.target)
+            connection.historyTarget = host.map { host in
+                ConnectionHistory.Target(
+                    hostId: host.itemId, hostLabel: host.label, address: Self.target(host),
+                    username: vault?.resolvedIdentity(for: host)?.username)
+            }
         }
+        connection.history = history
         connections[hostId] = connection
         connection.retain(holder)
         return connection

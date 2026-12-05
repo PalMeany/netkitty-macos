@@ -35,6 +35,8 @@ final class AppModel {
     let sync: SyncCenter
     let pool: ConnectionPool
     let forwards: ForwardsModel
+    /// The Logs section: connections made from this Mac. Never synced.
+    let history: ConnectionHistory
     let terminalSettings: TerminalSettings
     let appearance: AppearanceSetting
     let autoLock: AutoLock
@@ -59,11 +61,13 @@ final class AppModel {
         sync = SyncCenter(defaults: environment.defaults)
         pool = ConnectionPool()
         forwards = ForwardsModel()
+        history = ConnectionHistory(fileURL: environment.connectionHistoryURL)
         terminalSettings = TerminalSettings(defaults: environment.defaults)
         appearance = AppearanceSetting(defaults: environment.defaults)
         autoLock = AutoLock(defaults: environment.defaults)
         forwards.pool = pool
         pool.vault = vault
+        pool.history = history
         autoLock.onLock = { [weak self] in self?.lock() }
         autoLock.holdsIdleLock = { [weak self] in
             self?.credentialFlow?.wouldLoseWorkOnLock == true
@@ -272,6 +276,8 @@ final class AppModel {
         try await core.removeVaultFromDevice()
         forwards.stopAll()
         onVaultRemoved?()
+        // The log names this vault's hosts, so it goes with them.
+        history.clear()
         vault.clear()
         sync.reset()
         keyIsMissing = false
