@@ -43,11 +43,12 @@ struct TerminalSidePanel: View {
                     } label: {
                         Image(systemName: page.symbol)
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(selected ? chrome.text : chrome.secondaryText)
+                            // The open page in the theme's accent, as the active tab is.
+                            .foregroundStyle(selected ? chrome.activeTabText : chrome.secondaryText)
                             .frame(width: 32, height: 28)
                             .background(
                                 RoundedRectangle(cornerRadius: NK.radius.md)
-                                    .fill(selected ? chrome.selected : .clear)
+                                    .fill(selected ? chrome.activeTab : .clear)
                             )
                             .contentShape(Rectangle())
                     }
@@ -483,14 +484,23 @@ private struct SnippetEditor: View {
             PanelSectionTitle(title: record.id == nil ? "New Snippet" : "Edit Snippet")
             PanelField(prompt: "Name", text: $record.label)
             PanelField(prompt: "Package", text: $package, symbol: "shippingbox")
-            TextEditor(text: $record.script)
-                .font(.system(size: 12, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .foregroundStyle(chrome.text)
-                .padding(6)
-                .frame(height: 140)
-                .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(chrome.surface))
-                .accessibilityLabel("Script")
+            ZStack(alignment: .topLeading) {
+                if record.script.isEmpty {
+                    Text("Script *")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(chrome.secondaryText)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                }
+                TextEditor(text: $record.script)
+                    .font(.system(size: 12, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .foregroundStyle(chrome.text)
+                    .padding(6)
+                    .accessibilityLabel("Script")
+            }
+            .frame(height: 140)
+            .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(chrome.surface))
             PanelField(prompt: "Tags, separated by commas", text: $tags)
             HStack {
                 Button("Cancel") { onDone(nil) }
@@ -504,7 +514,7 @@ private struct SnippetEditor: View {
                     record.package = package
                     onDone(record)
                 }
-                .buttonStyle(NKPrimaryButtonStyle())
+                .buttonStyle(ChromeChipButtonStyle(prominent: true))
                 .disabled(record.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -527,6 +537,8 @@ private struct PanelHistory: View {
                 PanelEmpty(
                     symbol: "clock", title: "Nothing here yet",
                     message: "Snippets you paste or run show up here. What you type is not recorded.")
+            } else if entries.isEmpty {
+                PanelEmpty(symbol: "magnifyingglass", title: "Nothing matches", message: "")
             } else {
                 NKScrollView {
                     LazyVStack(spacing: 2) {
