@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum PaletteMode: Equatable {
@@ -239,14 +240,18 @@ struct CommandPalette: View {
     private var hostSections: [PaletteSectionData] {
         var result: [PaletteSectionData] = []
         if MainWindowRequests.shared.splitAxis == nil, let target = QuickConnectTarget.parse(query) {
-            let label = [target.username, target.host].compactMap { $0 }.joined(separator: "@")
             result.append(PaletteSectionData(title: "Quick connect", entries: [
                 PaletteEntry(
-                    id: "quick", title: label, subtitle: "port \(target.port)",
+                    id: "quick", title: target.label, subtitle: "Connect without saving",
                     badge: .symbol("bolt.horizontal")
                 ) {
-                    sessions.strip.select(.vaults)
-                    MainWindowRequests.shared.quickConnect = target
+                    // Straight into a new tab, from wherever the palette was opened.
+                    if let message = sessions.openQuickConnect(target) {
+                        let alert = NSAlert()
+                        alert.messageText = "Can’t connect"
+                        alert.informativeText = message
+                        alert.runModal()
+                    }
                 }
             ]))
         }

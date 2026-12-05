@@ -158,7 +158,8 @@ final class SessionManager {
         // A snippet run on this host wins over the host's own startup snippet.
         terminal.model.startupInput = startupInput ?? app.vault.startupInput(forHost: hostId)
         let tab = SessionTab(terminal: terminal)
-        recent.record(hostId)
+        // A quick connect is not a saved host, so it is not a recent one either.
+        if !hostId.hasPrefix(ConnectionPool.directPrefix) { recent.record(hostId) }
         tabs[tab.id] = tab
         strip.add(tab.id)
         Task { await terminal.model.start() }
@@ -174,6 +175,38 @@ final class SessionManager {
         if let host = hostIds.first.flatMap(app.vault.host) {
             history.record(script, hostLabel: hostIds.count > 1 ? "\(host.label) +\(hostIds.count - 1)" : host.label)
         }
+    }
+
+    /// Quick connect, as Termius does it: `user@host` from the omnibox or the palette opens a
+    /// terminal tab at once, without saving a host. Returns why it could not, if it could not.
+    @discardableResult
+    func openQuickConnect(_ target: QuickConnectTarget) -> String? {
+        var key: String?
+        if let path = target.keyPath {
+            switch Self.readPrivateKey(path) {
+            case .success(let text): key = text
+            case .failure(let message): return message
+            }
+        }
+        let details = target.direct(defaultUser: NSUserName(), privateKey: key)
+        let id = app.pool.registerDirect(details, label: "\(details.username)@\(target.host)")
+        openTerminal(hostId: id)
+        return nil
+    }
+
+    private enum KeyRead { case success(String), failure(String) }
+
+    /// The key named by `-i`, read once here. A private key is small; anything larger, or
+    /// not text, is not one.
+    private static func readPrivateKey(_ path: String) -> KeyRead {
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+            return .failure("NetKitty can’t read the key file \(path).")
+        }
+        guard size <= 64 * 1024, let data = try? Data(contentsOf: url),
+            let text = String(data: data, encoding: .utf8), text.contains("PRIVATE KEY")
+        else { return .failure("\(path) is not a private key file.") }
+        return .success(text)
     }
 
     /// ⌘L: a shell on this Mac, in a new tab.
@@ -216,9 +249,9 @@ final class SessionManager {
         if hostId == TerminalSessionModel.localHostId {
             return TerminalTab(localWith: app.pool, settings: app.terminalSettings)
         }
-        guard let host = app.vault.host(hostId) else { return nil }
+        guard let label = app.vault.host(hostId)?.label ?? app.pool.directLabel(hostId) else { return nil }
         let terminal = TerminalTab(
-            hostId: hostId, hostLabel: host.label, pool: app.pool, settings: app.terminalSettings
+            hostId: hostId, hostLabel: label, pool: app.pool, settings: app.terminalSettings
         )
         #if DEBUG
             attachOutputLog(to: terminal.model)

@@ -25,7 +25,11 @@ struct HostsScreen: View {
         app.vault.listing(in: groupId, search: search, tags: tagFilter, sort: sort)
     }
 
-    private var quickTarget: QuickConnectTarget? { QuickConnectTarget.parse(search) }
+    /// What Enter connects to without a saved host. A bare name counts only when no saved
+    /// host matches it, so typing to search never turns into a connection.
+    private var quickTarget: QuickConnectTarget? {
+        QuickConnectTarget.parse(search, allowsBareName: listing.hosts.isEmpty && listing.groups.isEmpty)
+    }
 
     var body: some View {
         @Bindable var requests = MainWindowRequests.shared
@@ -152,6 +156,14 @@ struct HostsScreen: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(NK.Palette.tertiaryText)
             }
+            if let target = quickTarget {
+                Button("Save as Host") { saveAsHost(target) }
+                    .buttonStyle(.plain)
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.secondaryText)
+                    .help("Make a host from \(target.label) instead of connecting")
+                    .accessibilityIdentifier("omniboxSaveHost")
+            }
             Button("Connect", action: connectFromOmnibox)
                 .buttonStyle(OmniboxConnectStyle(ready: ready))
                 .disabled(!ready)
@@ -176,7 +188,13 @@ struct HostsScreen: View {
         search = ""
     }
 
+    /// Connects at once, in a new tab, as Termius does; nothing is saved.
     private func quickConnect(_ target: QuickConnectTarget) {
+        error = sessions.openQuickConnect(target)
+    }
+
+    /// The other way: a new host with the address filled in, for the inspector to save.
+    private func saveAsHost(_ target: QuickConnectTarget) {
         var draft = HostRecord.draft(groupId: groupId)
         draft.label = target.host
         draft.address = target.host
@@ -184,7 +202,8 @@ struct HostsScreen: View {
         if let user = target.username {
             draft.identityId = app.vault.identities.first { $0.username == user }?.id
         }
-        inspected = .host(draft, username: target.username, connectWhenSaved: true)
+        inspected = .host(draft, username: target.username, connectWhenSaved: false)
+        search = ""
     }
 
     // MARK: Toolbar

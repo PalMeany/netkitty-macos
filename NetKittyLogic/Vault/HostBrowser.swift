@@ -86,15 +86,31 @@ struct QuickConnectTarget: Equatable, Sendable {
     var username: String?
     var host: String
     var port: UInt16 = 22
+    /// `-i`: a private key file to sign in with, as typed (it may start with `~`).
+    var keyPath: String?
 
-    static func parse(_ text: String) -> QuickConnectTarget? {
+    /// `ssh user@host`, `user@host:port`, `host.example.com`, with `-p`, `-l` and `-i`.
+    /// A bare name such as `nas` counts only after `ssh`, or when `allowsBareName` says the
+    /// caller found no saved host by that name. Any other option makes it not a target,
+    /// so nothing typed here can run a command on this Mac.
+    static func parse(_ text: String, allowsBareName: Bool = false) -> QuickConnectTarget? {
         var words = text.split(separator: " ").map(String.init)
-        if words.first == "ssh" { words.removeFirst() }
+        var bareNames = allowsBareName
+        if words.first == "ssh" {
+            words.removeFirst()
+            bareNames = true
+        }
         var port: UInt16?
+        var keyPath: String?
         var destination: String?
         var index = 0
         while index < words.count {
             let word = words[index]
+            if word == "-i", index + 1 < words.count, keyPath == nil {
+                keyPath = words[index + 1]
+                index += 2
+                continue
+            }
             if word == "-p", index + 1 < words.count {
                 port = UInt16(words[index + 1])
                 guard port != nil else { return nil }
@@ -137,10 +153,27 @@ struct QuickConnectTarget: Equatable, Sendable {
             rest = String(rest[..<colon])
         }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".-_:%"))
-        guard !rest.isEmpty, rest.unicodeScalars.allSatisfy(allowed.contains),
-            rest.contains(".") || rest.contains(":") || rest == "localhost"
+        guard !rest.isEmpty, !rest.hasPrefix("-"), rest.unicodeScalars.allSatisfy(allowed.contains),
+            rest.contains(".") || rest.contains(":") || rest == "localhost" || bareNames
         else { return nil }
         guard port.map({ $0 > 0 }) ?? true else { return nil }
-        return QuickConnectTarget(username: username, host: rest, port: port ?? 22)
+        return QuickConnectTarget(username: username, host: rest, port: port ?? 22, keyPath: keyPath)
     }
 }
+extension QuickConnectTarget {
+    /// What the omnibox and the tab show: `user@host`, and the port when it is not 22.
+    var label: String {
+        let user = username.map { "\($0)@" } ?? ""
+        let host = self.host.contains(":") ? "[\(self.host)]" : self.host
+        return "\(user)\(host)\(port == 22 ? "" : ":\(port)")"
+    }
+
+    /// The core's details for connecting without a saved host. With no user typed, the
+    /// Mac's user name is used, as `ssh` does.
+    func direct(defaultUser: String, privateKey: String?) -> DirectConnection {
+        DirectConnection(
+            host: host, port: port, username: username ?? defaultUser, password: nil,
+            privateOpenssh: privateKey, passphrase: nil, keepaliveSecs: nil)
+    }
+}
+

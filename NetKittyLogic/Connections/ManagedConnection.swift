@@ -54,6 +54,8 @@ final class ManagedConnection: Identifiable {
     @ObservationIgnored private var authReply: CheckedContinuation<AuthPromptResponse, Never>?
     @ObservationIgnored private var waiters: [CheckedContinuation<SshConnection?, Never>] = []
     @ObservationIgnored private var watcher: Task<Void, Never>?
+    /// Set for a quick connect: the details to connect with, as there is no saved host.
+    @ObservationIgnored var direct: DirectConnection?
 
     init(hostId: String, core: NetKittyCore) {
         self.hostId = hostId
@@ -94,11 +96,17 @@ final class ManagedConnection: Identifiable {
         state = .connecting
         log.begin(target: target)
         let bridge = ConnectionBridge(owner: self)
-        Task { [core, hostId] in
+        Task { [core, hostId, direct] in
             do {
-                let ssh = try await core.connectHost(
-                    hostId: hostId, verifier: bridge, prompter: bridge, cancel: cancel
-                )
+                let ssh: SshConnection
+                if let direct {
+                    ssh = try await core.connectDirect(
+                        details: direct, verifier: bridge, prompter: bridge, cancel: cancel)
+                } else {
+                    ssh = try await core.connectHost(
+                        hostId: hostId, verifier: bridge, prompter: bridge, cancel: cancel
+                    )
+                }
                 self.finish(connected: ssh)
             } catch {
                 self.finish(failed: error)
@@ -292,11 +300,32 @@ final class ConnectionPool {
     @ObservationIgnored var core: NetKittyCore?
     @ObservationIgnored weak var vault: VaultModel?
     private(set) var connections: [String: ManagedConnection] = [:]
+    /// Quick connects: an id that stands in for a host, with what to connect to. They are
+    /// never saved; they last as long as the app runs.
+    @ObservationIgnored private var directs: [String: (details: DirectConnection, label: String)] = [:]
+
+    static let directPrefix = "quick:"
+
+    /// Makes an id for a connection to a host that is not in the vault.
+    func registerDirect(_ details: DirectConnection, label: String) -> String {
+        let id = Self.directPrefix + UUID().uuidString
+        directs[id] = (details, label)
+        return id
+    }
+
+    /// The label of a quick connect, or nil for any other id.
+    func directLabel(_ hostId: String) -> String? { directs[hostId]?.label }
 
     func acquire(hostId: String, holder: UUID) -> ManagedConnection? {
         guard let core else { return nil }
         let connection = connections[hostId] ?? ManagedConnection(hostId: hostId, core: core)
-        connection.target = vault?.host(hostId).map(Self.target)
+        if let direct = directs[hostId] {
+            connection.direct = direct.details
+            let port = direct.details.port == 22 ? "" : ":\(direct.details.port)"
+            connection.target = "\(direct.details.host)\(port)"
+        } else {
+            connection.target = vault?.host(hostId).map(Self.target)
+        }
         connections[hostId] = connection
         connection.retain(holder)
         return connection

@@ -20,6 +20,29 @@ final class QuickConnectTests: XCTestCase {
         XCTAssertEqual(QuickConnectTarget.parse("localhost"), .init(username: nil, host: "localhost"))
     }
 
+    func testSshCommandsWithKeysPortsAndBareNames() {
+        XCTAssertEqual(
+            QuickConnectTarget.parse("ssh root@203.0.113.19"), .init(username: "root", host: "203.0.113.19"))
+        XCTAssertEqual(
+            QuickConnectTarget.parse("ssh -i ~/.ssh/id_ed25519 -p 2222 deploy@box.lan"),
+            .init(username: "deploy", host: "box.lan", port: 2222, keyPath: "~/.ssh/id_ed25519"))
+        XCTAssertEqual(QuickConnectTarget.parse("ssh nas"), .init(username: nil, host: "nas"))
+        XCTAssertEqual(QuickConnectTarget.parse("pi@nas"), nil)
+        XCTAssertEqual(QuickConnectTarget.parse("pi@nas", allowsBareName: true), .init(username: "pi", host: "nas"))
+        XCTAssertNil(QuickConnectTarget.parse("ssh -i"))
+        XCTAssertNil(QuickConnectTarget.parse("ssh -L 80:a:80 host.com"))
+        XCTAssertNil(QuickConnectTarget.parse("ssh -- -oProxyCommand=x"))
+    }
+
+    func testLabelAndDirectDetails() {
+        let target = QuickConnectTarget(username: nil, host: "2001:db8::1", port: 2200)
+        XCTAssertEqual(target.label, "[2001:db8::1]:2200")
+        let direct = target.direct(defaultUser: "me", privateKey: nil)
+        XCTAssertEqual(direct.username, "me")
+        XCTAssertEqual(direct.port, 2200)
+        XCTAssertNil(direct.password)
+    }
+
     func testPlainSearchWordsAreNotAddresses() {
         XCTAssertNil(QuickConnectTarget.parse("web"))
         XCTAssertNil(QuickConnectTarget.parse("prod servers"))
