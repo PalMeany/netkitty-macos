@@ -296,6 +296,9 @@ struct HostInspector: View {
     @State private var pendingSave: Task<Void, Never>?
     @State private var confirmDelete = false
     @State private var connected = false
+    /// Set while new credentials are typed over an identity the host already has. The
+    /// identity stays until a username is typed, so nothing is lost by looking.
+    @State private var replacingCredentials = false
     private let connectWhenSaved: Bool
 
     init(record: HostRecord, username: String?, connectWhenSaved: Bool, onClose: @escaping () -> Void) {
@@ -319,8 +322,10 @@ struct HostInspector: View {
             && (keepalive.isEmpty || UInt32(keepalive) != nil)
     }
 
+    /// Connect works as soon as the draft is valid and someone can sign in; connecting
+    /// saves it first.
     private var canConnect: Bool {
-        record.id != nil && isValid && (ownIdentity != nil || inherited != nil)
+        isValid && (ownIdentity != nil || inherited != nil || !username.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
     var body: some View {
@@ -378,6 +383,7 @@ struct HostInspector: View {
                         selection: $record.startupSnippetId,
                         options: app.vault.snippets.map { ($0.itemId, $0.label.isEmpty ? SnippetText.preview($0.script, limit: 40) : $0.label) })
                         .help("Typed into every new shell on this host")
+                    HostThemePicker(themeId: $record.terminalThemeId)
                     NKField(
                         symbol: "note.text", prompt: "Notes",
                         text: Binding(get: { record.notes ?? "" },
@@ -425,7 +431,7 @@ struct HostInspector: View {
     private var credentials: some View {
         VStack(alignment: .leading, spacing: NK.space.sm) {
             Text("Credentials").font(NK.Fonts.bodyMedium).foregroundStyle(NK.Palette.text)
-            if let identity = ownIdentity {
+            if let identity = ownIdentity, !replacingCredentials {
                 HStack(spacing: NK.space.sm) {
                     Image(systemName: "person.crop.circle").foregroundStyle(NK.Palette.secondaryText)
                     VStack(alignment: .leading, spacing: 1) {
@@ -434,12 +440,38 @@ struct HostInspector: View {
                             .foregroundStyle(NK.Palette.secondaryText)
                     }
                     Spacer()
-                    Button("Change") { record.identityId = nil }
+                    Button("Change") { replacingCredentials = true }
                         .buttonStyle(.plain)
                         .foregroundStyle(NK.Palette.accent)
                         .font(NK.Fonts.body)
+                        .accessibilityIdentifier("changeCredentials")
                 }
             } else {
+                if replacingCredentials, let identity = ownIdentity {
+                    HStack(spacing: NK.space.sm) {
+                        Text(verbatim: "Now “\(identity.label)”. Type a user or pick an identity to replace it.")
+                            .font(NK.Fonts.caption)
+                            .foregroundStyle(NK.Palette.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: NK.space.sm)
+                        Button("Keep") {
+                            replacingCredentials = false
+                            username = ""
+                            password = ""
+                            keyId = nil
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(NK.Palette.accent)
+                        .font(NK.Fonts.body)
+                        Button("Remove") {
+                            replacingCredentials = false
+                            record.identityId = nil
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(NK.Palette.danger)
+                        .font(NK.Fonts.body)
+                    }
+                }
                 if let inherited {
                     Text(verbatim: "Uses “\(inherited.label)” from its group, unless you enter a user here.")
                         .font(NK.Fonts.caption)
@@ -454,7 +486,9 @@ struct HostInspector: View {
                 if !app.vault.identities.isEmpty {
                     NKPickerField(
                         symbol: "person.2", prompt: "Or use an identity",
-                        selection: $record.identityId,
+                        selection: Binding(
+                            get: { record.identityId },
+                            set: { record.identityId = $0; replacingCredentials = false }),
                         options: app.vault.identities.map { ($0.itemId, "\($0.label) (\($0.username))") })
                 }
             }
@@ -490,7 +524,7 @@ struct HostInspector: View {
         host.keepaliveSecs = keepalive.isEmpty ? nil : UInt32(keepalive)
         do {
             let user = username.trimmingCharacters(in: .whitespaces)
-            if host.identityId == nil, !user.isEmpty {
+            if host.identityId == nil || replacingCredentials, !user.isEmpty {
                 var identity = IdentityRecord.draft()
                 identity.label = "\(user)@\(host.label)"
                 identity.username = user
@@ -500,6 +534,7 @@ struct HostInspector: View {
                 username = ""
                 password = ""
                 keyId = nil
+                replacingCredentials = false
             }
             guard host != app.vault.host(host.itemId) || host.id == nil else {
                 error = nil
@@ -633,3 +668,25 @@ struct GroupInspector: View {
         }
     }
 }
+
+/// A host's own terminal theme, as Termius offers under Show more: the default from
+/// Settings, or any theme, each with its colours.
+private struct HostThemePicker: View {
+    @Binding var themeId: String?
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: NK.space.xs) {
+            Text("Terminal theme").font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
+            HStack(spacing: NK.space.sm) {
+                ThemeSwatch(theme: app.terminalSettings.theme(darkAppearance: scheme == .dark, hostThemeId: themeId))
+                NKPickerField(
+                    symbol: "paintpalette", prompt: "Default from Settings", selection: $themeId,
+                    options: TerminalTheme.catalog.map { ($0.id, $0.name) })
+            }
+        }
+        .accessibilityIdentifier("hostTheme")
+    }
+}
+

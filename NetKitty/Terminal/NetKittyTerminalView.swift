@@ -30,6 +30,10 @@ extension TerminalSettings {
 /// SwiftTerm's view, with our theme and a hook for appearance changes.
 final class NetKittyTerminalView: TerminalView, TerminalScreen {
     var settings: TerminalSettings?
+    /// The host's own theme, when it has one; it wins over the one in Settings.
+    var hostThemeId: String? {
+        didSet { if hostThemeId != oldValue { applyTheme() } }
+    }
     /// Told when a click lands in this view, so that a split tab knows which pane is
     /// focused. SwiftTerm doesn't let `becomeFirstResponder` or `mouseDown` be overridden;
     /// `hitTest` it does, and a click always asks it.
@@ -64,7 +68,7 @@ final class NetKittyTerminalView: TerminalView, TerminalScreen {
     private func applyTheme() {
         guard let settings else { return }
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let theme = settings.theme(darkAppearance: dark)
+        let theme = settings.theme(darkAppearance: dark, hostThemeId: hostThemeId)
         nativeForegroundColor = NSColor(rgb: theme.foreground)
         nativeBackgroundColor = NSColor(rgb: theme.background)
         caretColor = NSColor(rgb: theme.cursor)

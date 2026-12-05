@@ -11,8 +11,11 @@ struct MainShell: View {
 
     /// A terminal tab paints the chrome with its theme. Everything else uses the UI theme.
     private var chrome: Chrome {
-        guard sessions.activeTab != nil else { return .ui }
-        let theme = app.terminalSettings.theme(darkAppearance: systemScheme == .dark)
+        guard let tab = sessions.activeTab else { return .ui }
+        // The focused pane's host may have a theme of its own.
+        let model = tab.terminal.model
+        let hostTheme = model.isLocal ? nil : app.vault.host(model.hostId)?.terminalThemeId
+        let theme = app.terminalSettings.theme(darkAppearance: systemScheme == .dark, hostThemeId: hostTheme)
         return Chrome(ChromePalette.derive(from: theme))
     }
 

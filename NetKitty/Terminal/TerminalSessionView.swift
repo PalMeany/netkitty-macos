@@ -22,6 +22,7 @@ struct TerminalSessionView: View {
             TerminalRepresentable(tab: tab)
                 .accessibilityIdentifier("terminal")
                 .onChange(of: fontSignature) { tab.view.apply(app.terminalSettings) }
+                .onChange(of: hostThemeId, initial: true) { _, id in tab.view.hostThemeId = id }
 
             if case .failed(.hostKeyChanged(let host, let port, let trusted, let presented))? =
                 connection?.state
@@ -46,6 +47,10 @@ struct TerminalSessionView: View {
             }
         }
         .connectionPrompts(connection, holder: model.id)
+    }
+
+    private var hostThemeId: String? {
+        model.isLocal ? nil : app.vault.host(model.hostId)?.terminalThemeId
     }
 
     /// The settings the view has to be rebuilt for.

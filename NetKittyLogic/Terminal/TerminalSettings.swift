@@ -68,6 +68,11 @@ final class TerminalSettings {
         TerminalTheme.named(themeId) ?? .system(dark: darkAppearance)
     }
 
+    /// The theme for a host: its own when it has one that still exists, else the default.
+    func theme(darkAppearance: Bool, hostThemeId: String?) -> TerminalTheme {
+        hostThemeId.flatMap(TerminalTheme.named) ?? theme(darkAppearance: darkAppearance)
+    }
+
     func increaseFont() {
         fontSize = min(Self.fontSizes.upperBound, fontSize + 1)
     }

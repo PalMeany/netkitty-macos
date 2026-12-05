@@ -37,31 +37,8 @@ extension SnippetRecord {
     static let packageKey = "netkittyPackage"
 
     var package: String? {
-        get {
-            guard let data = extraJson.data(using: .utf8),
-                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let value = object[Self.packageKey] as? String
-            else { return nil }
-            let trimmed = value.trimmingCharacters(in: .whitespaces)
-            return trimmed.isEmpty ? nil : trimmed
-        }
-        set {
-            var object: [String: Any] = [:]
-            if let data = extraJson.data(using: .utf8),
-                let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            {
-                object = existing
-            }
-            let trimmed = newValue?.trimmingCharacters(in: .whitespaces) ?? ""
-            object[Self.packageKey] = trimmed.isEmpty ? nil : trimmed
-            if object.isEmpty {
-                extraJson = ""
-            } else if let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
-                let text = String(data: data, encoding: .utf8)
-            {
-                extraJson = text
-            }
-        }
+        get { ExtraFields.string(Self.packageKey, in: extraJson) }
+        set { extraJson = ExtraFields.setting(Self.packageKey, to: newValue, in: extraJson) }
     }
 }
 
