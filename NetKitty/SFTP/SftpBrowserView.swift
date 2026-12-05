@@ -22,15 +22,40 @@ struct SftpBrowserView: View {
     @State private var pendingDownload: PendingDownload?
     @State private var keyError: String?
     @Environment(AppModel.self) private var app
+    @State private var filter = ""
+    @State private var showsHidden = false
+    @State private var order = [KeyPathComparator(\RemoteEntry.sortName)]
+
+    private static let sortColumns: [PartialKeyPath<RemoteEntry>: FileListing.Column] = [
+        \RemoteEntry.sortName: .name, \RemoteEntry.sortDate: .modified, \RemoteEntry.sortSize: .size,
+        \RemoteEntry.kindText: .kind,
+    ]
+
+    /// The `..` row. It is drawn here and never comes from the server, whose `..` is dropped.
+    private var parentRow: RemoteEntry? {
+        guard !model.path.isEmpty, model.path != "/" else { return nil }
+        return RemoteEntry(
+            name: "..", path: RemotePath.parent(of: model.path), kind: .directory, size: nil,
+            permissions: nil, modifiedSecs: nil, unsafeName: false)
+    }
+
+    /// What the table shows: `..`, then the folder as sorted and filtered.
+    private var rows: [RemoteEntry] {
+        let shown = FileListing.visible(model.entries, filter: filter, showsHidden: showsHidden) { $0.name }
+        let sorted = FileListing.sorted(shown, by: FileText.sort(order, columns: Self.sortColumns)) { $0.row }
+        return (parentRow.map { [$0] } ?? []) + sorted
+    }
 
     private var selected: [RemoteEntry] {
         model.entries.filter { model.selection.contains($0.rowId) && !$0.unsafeName }
     }
 
     var body: some View {
-        ZStack {
+        // The header stays while the pane connects or fails, as the local pane's does.
+        VStack(spacing: 0) {
+            paneHeader
+            ZStack {
             VStack(spacing: 0) {
-                paneHeader
                 pathBar
                 Divider()
                 table
@@ -63,21 +88,23 @@ struct SftpBrowserView: View {
                     onClose: onClose, onRetry: { Task { await model.start() } }
                 )
             case .closed:
-                ContentUnavailableView {
-                    Label("Disconnected", systemImage: "bolt.horizontal.circle")
-                } actions: {
+                NKEmptyState(symbol: "bolt.horizontal.circle", title: "Disconnected", message: "This pane is not connected.") {
                     Button("Connect") { Task { await model.start() } }
+                        .buttonStyle(NKPrimaryButtonStyle())
                 }
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(NK.Palette.app)
             case .ready:
                 if model.connection?.state == .lost {
-                    ContentUnavailableView {
-                        Label("The connection dropped", systemImage: "bolt.horizontal.circle")
-                    } actions: {
+                    NKEmptyState(
+                        symbol: "bolt.horizontal.circle", title: "The connection dropped",
+                        message: "Files stay as they were on the server."
+                    ) {
                         Button("Reconnect") { Task { await model.start() } }
+                            .buttonStyle(NKPrimaryButtonStyle())
                     }
-                    .background(Color(nsColor: .windowBackgroundColor))
+                    .background(NK.Palette.app)
                 }
+            }
             }
         }
         .connectionPrompts(model.connection, holder: model.id)
@@ -179,20 +206,14 @@ struct SftpBrowserView: View {
     }
 
     private var table: some View {
-        Table(of: RemoteEntry.self, selection: $model.selection) {
-            TableColumn("Name") { (entry: RemoteEntry) in
-                Label {
-                    HStack(spacing: 6) {
-                        Text(verbatim: UntrustedText.visible(entry.name))
-                        if entry.unsafeName {
-                            Text("Unsafe name")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.red)
-                        }
-                    }
-                } icon: {
-                    Image(systemName: icon(for: entry))
-                }
+        Table(of: RemoteEntry.self, selection: $model.selection, sortOrder: $order) {
+            TableColumn("Name", value: \RemoteEntry.sortName) { (entry: RemoteEntry) in
+                FileNameCell(
+                    name: UntrustedText.visible(entry.name), isDirectory: entry.kind == .directory,
+                    isLink: entry.kind == .symlink,
+                    mode: FileText.mode(entry.permissions, isDirectory: entry.kind == .directory, isLink: entry.kind == .symlink),
+                    dimmed: entry.name.hasPrefix(".") && entry.name != "..",
+                    warning: entry.unsafeName ? "Unsafe name" : nil)
                 .help(
                     entry.unsafeName
                         ? "The server sent a name no file should have, so NetKitty won’t open, "
@@ -200,22 +221,21 @@ struct SftpBrowserView: View {
                         : ""
                 )
             }
-            TableColumn("Size") { (entry: RemoteEntry) in
-                Text(verbatim: size(of: entry)).foregroundStyle(.secondary)
+            TableColumn("Date Modified", value: \RemoteEntry.sortDate) { (entry: RemoteEntry) in
+                Text(verbatim: FileText.date(entry.row.modified)).foregroundStyle(NK.Palette.secondaryText)
+            }
+            .width(min: 110, ideal: 140)
+            TableColumn("Size", value: \RemoteEntry.sortSize) { (entry: RemoteEntry) in
+                Text(verbatim: entry.name == ".." ? "" : FileText.size(entry.row.size, isDirectory: entry.kind == .directory))
+                    .foregroundStyle(NK.Palette.secondaryText)
             }
             .width(min: 60, ideal: 80, max: 110)
-            TableColumn("Permissions") { (entry: RemoteEntry) in
-                Text(verbatim: entry.permissions.map(RemotePath.modeString) ?? "")
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(.secondary)
+            TableColumn("Kind", value: \RemoteEntry.kindText) { (entry: RemoteEntry) in
+                Text(verbatim: entry.kindText).foregroundStyle(NK.Palette.secondaryText)
             }
-            .width(min: 90, ideal: 105, max: 120)
-            TableColumn("Modified") { (entry: RemoteEntry) in
-                Text(verbatim: modified(entry)).foregroundStyle(.secondary)
-            }
-            .width(min: 100, ideal: 150)
+            .width(min: 50, ideal: 70, max: 100)
         } rows: {
-            ForEach(model.entries, id: \.rowId) { entry in
+            ForEach(rows, id: \.rowId) { entry in
                 TableRow(entry)
                     .itemProvider { dragProvider(for: entry) }
             }
@@ -223,7 +243,10 @@ struct SftpBrowserView: View {
         .contextMenu(forSelectionType: String.self) { paths in
             menu(for: paths)
         } primaryAction: { paths in
-            if let row = paths.first, let entry = model.entries.first(where: { $0.rowId == row }) {
+            guard let row = paths.first, let entry = rows.first(where: { $0.rowId == row }) else { return }
+            if entry.name == "..", entry.path == parentRow?.path {
+                Task { await model.goUp() }
+            } else {
                 Task { await model.open(entry) }
             }
         }
@@ -237,53 +260,34 @@ struct SftpBrowserView: View {
         .overlay {
             if isDropTarget {
                 RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(.tint, lineWidth: 2)
+                    .strokeBorder(NK.Palette.accent, lineWidth: 2)
                     .padding(2)
             }
         }
     }
 
-    /// The pane's own header, as in Termius: the host, then the actions.
+    /// The pane's own header, as in Termius: the host, then Filter and Actions.
     private var paneHeader: some View {
-        HStack(spacing: NK.space.sm) {
-            OSBadge(hostLabel: model.title, size: 22)
-            Text(verbatim: model.title)
-                .font(NK.Fonts.bodyMedium)
-                .foregroundStyle(NK.Palette.text)
-                .lineLimit(1)
-            Spacer()
-            Menu {
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
-                Button("New Folder…", systemImage: "folder.badge.plus") { newFolderName = "" }
-                Divider()
-                Button("Upload…", systemImage: "square.and.arrow.up", action: chooseUpload)
-                if let localFolder {
-                    Button("Download to Local", systemImage: "arrow.left") {
-                        download(selected, to: localFolder)
-                    }
-                    .disabled(selected.isEmpty)
+        FilePaneHeader(title: model.title, filter: $filter) {
+            OSBadge(hostLabel: model.title, tags: app.vault.host(model.hostId)?.tags ?? [], size: 22)
+        } actions: {
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+            Button("New Folder…", systemImage: "folder.badge.plus") { newFolderName = "" }
+            Toggle("Show Hidden Files", isOn: $showsHidden)
+            Divider()
+            Button("Upload…", systemImage: "square.and.arrow.up", action: chooseUpload)
+            if let localFolder {
+                Button("Download to Local", systemImage: "arrow.left") {
+                    download(selected, to: localFolder)
                 }
-                Button("Download…", systemImage: "square.and.arrow.down") { chooseDownload(selected) }
-                    .disabled(selected.isEmpty)
-                Divider()
-                Button("Close and Pick Another Host", systemImage: "xmark", action: onClose)
-            } label: {
-                HStack(spacing: 4) {
-                    Text("Actions")
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                }
-                .font(NK.Fonts.body)
-                .foregroundStyle(NK.Palette.text)
+                .disabled(selected.isEmpty)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityIdentifier("sftpActions")
+            Button("Download…", systemImage: "square.and.arrow.down") { chooseDownload(selected) }
+                .disabled(selected.isEmpty)
+            Divider()
+            Button("Close and Pick Another Host", systemImage: "xmark", role: .destructive, action: onClose)
         }
-        .padding(.horizontal, NK.space.lg)
-        .frame(height: 48)
-        .background(NK.Palette.sidebar)
+        .accessibilityIdentifier("sftpActions")
     }
 
     private var pathBar: some View {
@@ -343,27 +347,6 @@ struct SftpBrowserView: View {
             Divider()
             Button("Delete…", role: .destructive) { deleting = entries }
         }
-    }
-
-    private func icon(for entry: RemoteEntry) -> String {
-        if entry.unsafeName { return "exclamationmark.triangle.fill" }
-        switch entry.kind {
-        case .directory: return "folder.fill"
-        case .symlink: return "arrow.up.right.square"
-        case .file: return "doc"
-        case .other: return "questionmark.square"
-        }
-    }
-
-    private func size(of entry: RemoteEntry) -> String {
-        guard entry.kind != .directory, let size = entry.size else { return "" }
-        return ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file)
-    }
-
-    private func modified(_ entry: RemoteEntry) -> String {
-        guard let seconds = entry.modifiedSecs else { return "" }
-        return Date(timeIntervalSince1970: TimeInterval(seconds))
-            .formatted(date: .abbreviated, time: .shortened)
     }
 
     private func receive(_ urls: [URL]) {
@@ -480,7 +463,7 @@ private struct TransfersPanel: View {
             }
             .frame(maxHeight: 120)
         }
-        .background(.bar)
+        .background(NK.Palette.sidebar)
     }
 }
 

@@ -85,4 +85,21 @@ final class LocalBrowserTests: XCTestCase {
         var empty = NavigationHistory<Int>()
         XCTAssertNil(empty.goBack(from: 0))
     }
+
+    func testRenameStaysInTheFolderAndKeepsWhatIsThere() {
+        let model = LocalBrowserModel(folder: root)
+        let file = model.entries.first { $0.name == "a.txt" }!
+        XCTAssertEqual(file.permissions.map { $0 & 0o600 }, 0o600)
+        model.rename(file, to: "../out.txt")
+        XCTAssertNotNil(model.errorMessage)
+        model.errorMessage = nil
+        model.rename(file, to: "b-folder")
+        XCTAssertNotNil(model.errorMessage, "an existing name is not replaced")
+        model.errorMessage = nil
+        model.rename(file, to: "c.txt")
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.entries.contains { $0.name == "c.txt" })
+        XCTAssertEqual(model.parentRow?.name, "..")
+        XCTAssertNil(LocalBrowserModel(folder: URL(fileURLWithPath: "/")).parentRow)
+    }
 }

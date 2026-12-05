@@ -38,6 +38,14 @@ struct LocalEntry: Identifiable, Equatable {
     let size: Int64?
     let modified: Date?
     let isHidden: Bool
+    /// The low nine mode bits, for the line under the name.
+    var permissions: UInt32? = nil
+    /// The `..` row at the top of the table: the folder above, not something in this one.
+    var isParent = false
+
+    var row: FileListing.Row {
+        FileListing.Row(name: name, isDirectory: isDirectory, modified: modified, size: size)
+    }
 }
 
 /// The left pane of the SFTP tab: a folder on this Mac.
@@ -84,11 +92,13 @@ final class LocalBrowserModel {
             )
             let all = urls.map { url -> LocalEntry in
                 let values = try? url.resourceValues(forKeys: Set(keys))
+                let mode = (try? files.attributesOfItem(atPath: url.path))?[.posixPermissions] as? NSNumber
                 return LocalEntry(
                     url: url, name: url.lastPathComponent,
                     isDirectory: values?.isDirectory ?? false,
                     size: values?.fileSize.map(Int64.init), modified: values?.contentModificationDate,
-                    isHidden: values?.isHidden ?? url.lastPathComponent.hasPrefix(".")
+                    isHidden: values?.isHidden ?? url.lastPathComponent.hasPrefix("."),
+                    permissions: mode.map { $0.uint32Value & 0o777 }
                 )
             }
             entries = Self.sorted(all.filter { showsHidden || !$0.isHidden })
@@ -171,6 +181,35 @@ final class LocalBrowserModel {
         }
         do {
             try files.createDirectory(at: folder.appendingPathComponent(trimmed), withIntermediateDirectories: false)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        reload()
+    }
+
+    /// The `..` row, when there is a folder above.
+    var parentRow: LocalEntry? {
+        guard canGoUp else { return nil }
+        return LocalEntry(
+            url: folder.deletingLastPathComponent().standardizedFileURL, name: "..", isDirectory: true,
+            size: nil, modified: nil, isHidden: false, isParent: true)
+    }
+
+    /// Renames in place. A name with a slash, or `.`/`..`, would land somewhere else.
+    func rename(_ entry: LocalEntry, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, !trimmed.contains("/"), trimmed != ".", trimmed != ".." else {
+            errorMessage = "That name can’t be used."
+            return
+        }
+        guard trimmed != entry.name else { return }
+        let target = folder.appendingPathComponent(trimmed)
+        guard !files.fileExists(atPath: target.path) else {
+            errorMessage = "Something called “\(trimmed)” is already here."
+            return
+        }
+        do {
+            try files.moveItem(at: entry.url, to: target)
         } catch {
             errorMessage = error.localizedDescription
         }

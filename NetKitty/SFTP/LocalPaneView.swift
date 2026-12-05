@@ -12,6 +12,21 @@ struct LocalPaneView: View {
     @State private var newFolder = false
     @State private var trashing: [LocalEntry] = []
     @State private var pendingCopy: [URL] = []
+    @State private var filter = ""
+    @State private var order = [KeyPathComparator(\LocalEntry.name)]
+    @State private var renaming: LocalEntry?
+
+    private static let sortColumns: [PartialKeyPath<LocalEntry>: FileListing.Column] = [
+        \LocalEntry.name: .name, \LocalEntry.sortDate: .modified, \LocalEntry.sortSize: .size,
+        \LocalEntry.kindText: .kind,
+    ]
+
+    /// The `..` row, then this folder's files as sorted and filtered.
+    private var rows: [LocalEntry] {
+        let shown = FileListing.visible(model.entries, filter: filter, showsHidden: true) { $0.name }
+        let sorted = FileListing.sorted(shown, by: FileText.sort(order, columns: Self.sortColumns)) { $0.row }
+        return (model.parentRow.map { [$0] } ?? []) + sorted
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,44 +67,25 @@ struct LocalPaneView: View {
     }
 
     private var header: some View {
-        HStack(spacing: NK.space.sm) {
+        FilePaneHeader(title: "Local", filter: $filter) {
             SymbolBadge(symbol: "laptopcomputer", color: NK.Palette.accentFill, size: 22)
-            Text("Local")
-                .font(NK.Fonts.bodyMedium)
-                .foregroundStyle(NK.Palette.text)
-            Spacer()
-            Menu {
-                Button("Refresh", systemImage: "arrow.clockwise") { model.reload() }
-                Button("New Folder…", systemImage: "folder.badge.plus") { newFolder = true }
-                Toggle("Show Hidden Files", isOn: $model.showsHidden)
-                Divider()
-                if let onUpload {
-                    Button("Upload to Remote", systemImage: "arrow.right") {
-                        onUpload(model.selectedEntries.map(\.url))
-                    }
-                    .disabled(model.selectedEntries.isEmpty)
+        } actions: {
+            Button("Refresh", systemImage: "arrow.clockwise") { model.reload() }
+            Button("New Folder…", systemImage: "folder.badge.plus") { newFolder = true }
+            Toggle("Show Hidden Files", isOn: $model.showsHidden)
+            Divider()
+            if let onUpload {
+                Button("Upload to Remote", systemImage: "arrow.right") {
+                    onUpload(model.selectedEntries.map(\.url))
                 }
-                Button("Show in Finder", systemImage: "folder") {
-                    NSWorkspace.shared.activateFileViewerSelecting(
-                        model.selectedEntries.isEmpty ? [model.folder] : model.selectedEntries.map(\.url))
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text("Actions")
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                }
-                .font(NK.Fonts.body)
-                .foregroundStyle(NK.Palette.text)
+                .disabled(model.selectedEntries.isEmpty)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityIdentifier("localActions")
+            Button("Show in Finder", systemImage: "folder") {
+                NSWorkspace.shared.activateFileViewerSelecting(
+                    model.selectedEntries.isEmpty ? [model.folder] : model.selectedEntries.map(\.url))
+            }
         }
-        .padding(.horizontal, NK.space.lg)
-        .frame(height: 48)
-        .background(NK.Palette.sidebar)
+        .accessibilityIdentifier("localActions")
     }
 
     private var pathBar: some View {
@@ -133,32 +129,30 @@ struct LocalPaneView: View {
     }
 
     private var table: some View {
-        Table(of: LocalEntry.self, selection: $model.selection) {
-            TableColumn("Name") { (entry: LocalEntry) in
-                Label {
-                    Text(verbatim: entry.name)
-                        .foregroundStyle(entry.isHidden ? NK.Palette.secondaryText : NK.Palette.text)
-                } icon: {
-                    Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
-                        .foregroundStyle(entry.isDirectory ? NK.Palette.accent : NK.Palette.secondaryText)
-                }
+        Table(of: LocalEntry.self, selection: $model.selection, sortOrder: $order) {
+            TableColumn("Name", value: \LocalEntry.name) { (entry: LocalEntry) in
+                FileNameCell(
+                    name: entry.name, isDirectory: entry.isDirectory,
+                    mode: FileText.mode(entry.permissions, isDirectory: entry.isDirectory),
+                    dimmed: entry.isHidden)
             }
-            TableColumn("Date Modified") { (entry: LocalEntry) in
-                Text(verbatim: entry.modified?.formatted(date: .numeric, time: .shortened) ?? "")
+            TableColumn("Date Modified", value: \LocalEntry.sortDate) { (entry: LocalEntry) in
+                Text(verbatim: FileText.date(entry.modified)).foregroundStyle(NK.Palette.secondaryText)
+            }
+            .width(min: 110, ideal: 140)
+            TableColumn("Size", value: \LocalEntry.sortSize) { (entry: LocalEntry) in
+                Text(verbatim: entry.isParent ? "" : FileText.size(entry.size, isDirectory: entry.isDirectory))
                     .foregroundStyle(NK.Palette.secondaryText)
             }
-            .width(min: 110, ideal: 150)
-            TableColumn("Size") { (entry: LocalEntry) in
-                Text(verbatim: entry.isDirectory ? "--" : entry.size.map {
-                    ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
-                } ?? "")
-                .foregroundStyle(NK.Palette.secondaryText)
-            }
             .width(min: 60, ideal: 80, max: 110)
+            TableColumn("Kind", value: \LocalEntry.kindText) { (entry: LocalEntry) in
+                Text(verbatim: entry.kindText).foregroundStyle(NK.Palette.secondaryText)
+            }
+            .width(min: 50, ideal: 70, max: 100)
         } rows: {
-            ForEach(model.entries) { entry in
+            ForEach(rows) { entry in
                 TableRow(entry)
-                    .itemProvider { NSItemProvider(contentsOf: entry.url) }
+                    .itemProvider { entry.isParent ? nil : NSItemProvider(contentsOf: entry.url) }
             }
         }
         .contextMenu(forSelectionType: String.self) { ids in
@@ -166,14 +160,26 @@ struct LocalPaneView: View {
             if let onUpload, !entries.isEmpty {
                 Button("Upload to Remote") { onUpload(entries.map(\.url)) }
             }
+            if let entry = entries.first, entries.count == 1 {
+                Button("Rename…") { renaming = entry }
+            }
             if !entries.isEmpty {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(entries.map(\.url)) }
+            }
+            Divider()
+            Button("New Folder…") { newFolder = true }
+            if !entries.isEmpty {
                 Divider()
                 Button("Move to Trash", role: .destructive) { trashing = entries }
             }
         } primaryAction: { ids in
-            if let id = ids.first, let entry = model.entries.first(where: { $0.id == id }) {
-                if entry.isDirectory { model.open(entry) } else { NSWorkspace.shared.open(entry.url) }
+            guard let id = ids.first, let entry = rows.first(where: { $0.id == id }) else { return }
+            if entry.isParent {
+                model.goUp()
+            } else if entry.isDirectory {
+                model.open(entry)
+            } else {
+                NSWorkspace.shared.open(entry.url)
             }
         }
         .accessibilityIdentifier("localTable")
@@ -186,6 +192,11 @@ struct LocalPaneView: View {
         .overlay {
             if isDropTarget {
                 RoundedRectangle(cornerRadius: 6).strokeBorder(NK.Palette.accent, lineWidth: 2).padding(2)
+            }
+        }
+        .sheet(item: $renaming) { entry in
+            NameSheet(title: "Rename", confirm: "Rename", initial: entry.name) { name in
+                model.rename(entry, to: name)
             }
         }
     }
