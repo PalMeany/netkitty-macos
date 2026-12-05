@@ -79,7 +79,7 @@ struct SnippetsScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let editing {
                 Divider().overlay(NK.Palette.subtleBorder)
-                SnippetInspector(record: editing) { self.editing = nil }
+                SnippetInspector(record: editing, onOpen: { self.editing = $0 }) { self.editing = nil }
                     .id(editing.id ?? "new")
                     .transition(.move(edge: .trailing))
             }
@@ -148,6 +148,8 @@ struct SnippetsScreen: View {
 /// A snippet's details: name, package, script and tags, saved as you type, and the hosts
 /// to run it on.
 struct SnippetInspector: View {
+    /// Opens another snippet in the inspector, as Duplicate does with its copy.
+    var onOpen: (SnippetRecord) -> Void = { _ in }
     let onClose: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
@@ -157,7 +159,8 @@ struct SnippetInspector: View {
     @State private var error: String?
     @State private var pendingSave: Task<Void, Never>?
 
-    init(record: SnippetRecord, onClose: @escaping () -> Void) {
+    init(record: SnippetRecord, onOpen: @escaping (SnippetRecord) -> Void = { _ in }, onClose: @escaping () -> Void) {
+        self.onOpen = onOpen
         self.onClose = onClose
         _record = State(initialValue: record)
         _package = State(initialValue: record.package ?? "")
@@ -167,12 +170,7 @@ struct SnippetInspector: View {
 
     var body: some View {
         InspectorPanel(title: record.id == nil ? "New Snippet" : "Snippet", onClose: close, showsMenu: record.id != nil) {
-            Button("Duplicate") {
-                var copy = record
-                copy.id = nil
-                copy.label = record.label.isEmpty ? "" : "\(record.label) copy"
-                _ = try? app.vault.save(copy)
-            }
+            Button("Duplicate", action: duplicate)
             .disabled(record.id == nil)
             Divider()
             Button("Delete Snippet", role: .destructive) { remove() }
@@ -290,6 +288,22 @@ struct SnippetInspector: View {
         .onChange(of: record.tags) { _, _ in scheduleSave() }
         .onChange(of: package) { _, _ in scheduleSave() }
         .onDisappear { pendingSave?.cancel(); saveNow() }
+    }
+
+    /// A copy with everything typed so far, package included, opened for editing.
+    private func duplicate() {
+        pendingSave?.cancel()
+        saveNow()
+        var copy = record
+        copy.id = nil
+        copy.package = package
+        copy.label = record.label.isEmpty ? "" : "\(record.label) copy"
+        do {
+            let id = try app.vault.save(copy)
+            if let saved = app.vault.snippet(id) { onOpen(saved) }
+        } catch {
+            self.error = error.displayMessage
+        }
     }
 
     private func scheduleSave() {
