@@ -178,6 +178,27 @@ struct NKToolbarButtonStyle: ButtonStyle {
     }
 }
 
+/// A small action on a card, such as Start or Stop: accent text on a raised chip.
+struct NKChipButtonStyle: ButtonStyle {
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(NK.Fonts.bodyMedium)
+            .foregroundStyle(NK.Palette.accent)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(
+                RoundedRectangle(cornerRadius: NK.radius.md)
+                    .fill(configuration.isPressed || hovering ? NK.Palette.accentSoft : NK.Palette.selected)
+            )
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: NK.radius.md))
+            .onHover { hovering = $0 }
+    }
+}
+
 /// A square icon button, 28pt.
 struct NKIconButtonStyle: ButtonStyle {
     var tint: Color? = nil

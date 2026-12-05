@@ -72,6 +72,20 @@ struct Snap {
                     KeyInspector(record: key) {}
                 }
             }, "12-keychain-\(suffix)", size, dark)
+            let rule = app.vault.forwards.first!
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.forwards))
+                    ForwardsView()
+                    ForwardInspector(record: rule) {}
+                }
+            }, "13-forwards-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.knownHosts))
+                    KnownHostsView()
+                }
+            }, "14-known-hosts-\(suffix)", size, dark)
             // The connection screen, half way and failed.
             let web = app.vault.hosts.first { $0.label == "web-1" }!
             let start = Date(timeIntervalSince1970: 1_780_000_000)
@@ -254,6 +268,23 @@ struct Snap {
         try host("api-eu-2", group: eu, tags: ["ubuntu"])
         try host("web-staging", group: staging, tags: ["ubuntu"])
         try host("web-prod", group: prod, tags: ["ubuntu"])
+
+        if let db = app.vault.hosts.first(where: { $0.label == "db" }) {
+            var rule = PortForwardRecord.draft(hostId: db.itemId)
+            rule.label = "Postgres"
+            rule.bindPort = 15432
+            rule.destAddress = "127.0.0.1"
+            rule.destPort = 5432
+            try app.vault.save(rule)
+            var socks = PortForwardRecord.draft(hostId: db.itemId)
+            socks.label = "SOCKS via db"
+            socks.kind = "dynamic"
+            socks.bindPort = 1080
+            try app.vault.save(socks)
+        }
+        try app.vault.replaceKnownHost(PresentedHostKey(
+            host: "192.0.2.11", port: 22, algorithm: "ssh-ed25519", publicKey: "AAAAC3NzaC1lZDI1NTE5AAAAIExample",
+            fingerprintSha256: "SHA256:q3Xc2pVu9k1Lr7mN0bT4yH6sDfG8aZeW5"))
 
         for (label, script, tags) in [
             ("Disk usage", "df -h", ["ops"]),

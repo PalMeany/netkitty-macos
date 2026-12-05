@@ -1,23 +1,10 @@
 import SwiftUI
 
-struct ForwardEdit: Identifiable {
-    let id = UUID()
-    let record: PortForwardRecord
-}
-
+/// Vaults → Port Forwarding: a card per rule with its state, and an inspector to edit it.
 struct ForwardsView: View {
     @Environment(AppModel.self) private var app
-    @State private var selection: Set<String> = []
-    @State private var editing: ForwardEdit?
-    @State private var deleting: PortForwardRecord?
-    @State private var error: String?
-
-    private func route(_ record: PortForwardRecord) -> String {
-        let bind = "\(record.bindAddress):\(record.bindPort)"
-        guard record.kind != "dynamic" else { return "\(bind) (SOCKS5)" }
-        let destination = "\(record.destAddress ?? ""):\(record.destPort.map(String.init) ?? "")"
-        return record.kind == "remote" ? "remote \(bind) → \(destination)" : "\(bind) → \(destination)"
-    }
+    @State private var search = ""
+    @State private var editing: PortForwardRecord?
 
     /// The forward whose attempt needs an answer, if any. One at a time is enough.
     private var asking: PortForwardRecord? {
@@ -27,121 +14,143 @@ struct ForwardsView: View {
         }
     }
 
-    private var hostNames: [String: String] {
-        Dictionary(uniqueKeysWithValues: app.vault.hosts.map { ($0.itemId, $0.label) })
-    }
-
-    @ViewBuilder
-    private var table: some View {
-        let names = hostNames
-        Table(of: ItemRow<PortForwardRecord>.self, selection: $selection) {
-            TableColumn("Name") { (row: ItemRow<PortForwardRecord>) in let record = row.value;
-                Text(verbatim: record.label)
-            }
-            TableColumn("Host") { (row: ItemRow<PortForwardRecord>) in let record = row.value;
-                SecondaryCell(text: names[record.hostId] ?? "Missing host")
-            }
-            TableColumn("Kind") { (row: ItemRow<PortForwardRecord>) in let record = row.value;
-                SecondaryCell(text: record.kind.capitalized)
-            }
-            .width(min: 60, ideal: 70, max: 90)
-            TableColumn("Route") { (row: ItemRow<PortForwardRecord>) in let record = row.value;
-                SecondaryCell(text: route(record), monospaced: true)
-            }
-            TableColumn("Status") { (row: ItemRow<PortForwardRecord>) in let record = row.value;
-                ForwardStatusCell(record: record)
-            }
-            .width(min: 130, ideal: 170)
-        } rows: {
-            ForEach(app.vault.forwards.map(ItemRow.init)) { row in
-                TableRow(row)
-            }
+    private var forwards: [PortForwardRecord] {
+        let words = search.lowercased().split(whereSeparator: \.isWhitespace)
+        return app.vault.forwards.filter { record in
+            let host = app.vault.host(record.hostId)?.label ?? ""
+            let haystack = "\(record.label) \(host) \(ForwardForm.route(record))".lowercased()
+            return words.allSatisfy { haystack.contains($0) }
         }
     }
 
     var body: some View {
-        table
-        .contextMenu(forSelectionType: String.self) { ids in
-            if let record = app.vault.forwards.first(where: { ids.contains($0.itemId) }) {
-                Button("Edit…") { editing = ForwardEdit(record: record) }
-                    .disabled(record.readOnly)
-                Button("Delete…", role: .destructive) { deleting = record }
-            }
-        }
-        .overlay {
-            if app.vault.forwards.isEmpty {
-                ContentUnavailableView {
-                    Label("No port forwards yet", systemImage: "arrow.left.arrow.right")
-                } description: {
-                    Text("Reach a service through a host: local, remote or SOCKS proxy.")
-                } actions: {
-                    if let host = app.vault.hosts.first {
-                        Button("Add Forward") {
-                            editing = ForwardEdit(record: .draft(hostId: host.itemId))
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                toolbar
+                if app.vault.forwards.isEmpty {
+                    NKEmptyState(
+                        symbol: "arrow.left.arrow.right", title: "Reach a service through a host",
+                        message: app.vault.hosts.isEmpty
+                            ? "Add a host first, then forward a port through it."
+                            : "Local, remote or a SOCKS proxy. Rules sync with your vault; they run only on this Mac."
+                    ) {
+                        if let host = app.vault.hosts.first {
+                            Button("New Forwarding") { editing = .draft(hostId: host.itemId) }
+                                .buttonStyle(NKPrimaryButtonStyle())
                         }
-                    } else {
-                        Text("Add a host first.")
+                    }
+                } else {
+                    NKScrollView {
+                        VStack(alignment: .leading, spacing: NK.space.md) {
+                            GridSectionTitle(title: "Port Forwarding")
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 300), spacing: NK.space.md)],
+                                spacing: NK.space.md
+                            ) {
+                                ForEach(forwards, id: \.itemId) { card($0) }
+                            }
+                        }
+                        .padding(NK.space.xl)
                     }
                 }
             }
-        }
-        .sectionHeader("Port Forwards") {
-            Button {
-                app.vault.hosts.first.map {
-                    editing = ForwardEdit(record: .draft(hostId: $0.itemId))
-                }
-            } label: {
-                Label("Add Forward", systemImage: "plus")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let editing {
+                Divider().overlay(NK.Palette.subtleBorder)
+                ForwardInspector(record: editing) { self.editing = nil }
+                    .id(editing.id ?? "new")
+                    .transition(.move(edge: .trailing))
             }
-            .disabled(app.vault.hosts.isEmpty)
         }
-        .safeAreaInset(edge: .bottom) {
-            if error != nil { FormError(message: error).padding(8) }
-        }
-        .sheet(item: $editing) { ForwardEditor(record: $0.record) }
+        .background(NK.Palette.app)
+        .animation(.easeOut(duration: NK.T.Motion.panel), value: editing?.id)
         .connectionPrompts(
             asking.flatMap { app.forwards.connection(for: $0) },
             holder: asking.flatMap { app.forwards.presenter(for: $0) }
         )
-        .alert(
-            "Delete this forward?",
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            presenting: deleting
-        ) { record in
-            Button("Delete", role: .destructive) {
-                app.forwards.stop(record.itemId)
-                do {
-                    try app.vault.delete(record.itemId)
-                    error = nil
-                } catch {
-                    self.error = error.displayMessage
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: NK.space.sm) {
+            Menu {
+                ForEach(ForwardForm.Kind.allCases, id: \.self) { kind in
+                    Button(kind.title) {
+                        guard let host = app.vault.hosts.first else { return }
+                        var record = PortForwardRecord.draft(hostId: host.itemId)
+                        record.kind = kind.rawValue
+                        editing = record
+                    }
                 }
+            } label: {
+                Label("New forwarding", systemImage: "plus")
+            } primaryAction: {
+                if let host = app.vault.hosts.first { editing = .draft(hostId: host.itemId) }
             }
+            .menuStyle(.button)
+            .buttonStyle(NKToolbarButtonStyle(prominent: true))
+            .fixedSize()
+            .disabled(app.vault.hosts.isEmpty)
+            .accessibilityIdentifier("addForward")
+            Spacer()
+            NKSearchField(text: $search, prompt: "Search rules")
+                .frame(maxWidth: 260)
+        }
+        .padding(.horizontal, NK.space.xl)
+        .padding(.vertical, NK.space.md)
+        .background(NK.Palette.sidebar)
+        .overlay(alignment: .bottom) { Divider().overlay(NK.Palette.subtleBorder) }
+    }
+
+    private func card(_ record: PortForwardRecord) -> some View {
+        let kind = ForwardForm.kind(of: record)
+        let host = app.vault.host(record.hostId)?.label ?? "Missing host"
+        return HStack(spacing: NK.space.md) {
+            Text(verbatim: kind.letter)
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: NK.size.cardIcon, height: NK.size.cardIcon)
+                .background(RoundedRectangle(cornerRadius: NK.size.cardIcon * 0.22).fill(NK.Palette.group))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: record.label).font(NK.Fonts.body).foregroundStyle(NK.Palette.text).lineLimit(1)
+                Text(verbatim: "\(host) · \(ForwardForm.route(record))")
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+            ForwardStatusControl(record: record)
+        }
+        .padding(.horizontal, NK.space.md)
+        .frame(height: NK.size.card + 8)
+        .background(RoundedRectangle(cornerRadius: NK.radius.lg).fill(NK.Palette.surface))
+        .overlay(
+            RoundedRectangle(cornerRadius: NK.radius.lg)
+                .strokeBorder(editing?.id != nil && editing?.id == record.id ? NK.Palette.accent : .clear, lineWidth: 1.5)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { editing = record }
+        .contextMenu {
+            Button("Edit", systemImage: "pencil") { editing = record }
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                app.forwards.stop(record.itemId)
+                if editing?.id == record.id { editing = nil }
+                try? app.vault.delete(record.itemId)
+            }
+            .disabled(record.readOnly)
         }
     }
 }
 
-private struct SecondaryCell: View {
-    let text: String
-    var monospaced = false
-
-    var body: some View {
-        Text(verbatim: text)
-            .font(monospaced ? .system(.body, design: .monospaced) : .body)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
-    }
-}
-
-private struct ForwardStatusCell: View {
+/// Start, stop or retry, with the state beside it.
+private struct ForwardStatusControl: View {
     let record: PortForwardRecord
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let status = app.forwards.status(of: record.itemId)
         HStack(spacing: 6) {
-            switch status {
+            switch app.forwards.status(of: record.itemId) {
             case .stopped:
                 Button("Start") { app.forwards.start(record) }
                     .disabled(record.readOnly)
@@ -149,108 +158,305 @@ private struct ForwardStatusCell: View {
                 ProgressView().controlSize(.small)
                 Button("Cancel") { app.forwards.cancel(record) }
             case .running(let port):
-                Image(systemName: "circle.fill")
-                    .foregroundStyle(.green)
-                    .font(.system(size: 8))
-                Text("Port \(String(port))")
+                Circle().fill(NK.Palette.success).frame(width: 7, height: 7)
+                Text(verbatim: "Port \(port)").font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
                 Button("Stop") { app.forwards.stop(record.itemId) }
             case .failed(let message):
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(NK.Palette.danger)
                     .help(message)
                 Button("Retry") { app.forwards.start(record) }
             }
         }
+        .buttonStyle(NKChipButtonStyle())
     }
 }
 
-struct ForwardEditor: View {
+/// A rule's details: kind, a picture of the route, and the addresses. Saved as you type
+/// once the rule is complete.
+struct ForwardInspector: View {
+    let onClose: () -> Void
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @State private var record: PortForwardRecord
     @State private var bindPort: String
     @State private var destPort: String
     @State private var error: String?
+    @State private var pendingSave: Task<Void, Never>?
 
-    init(record: PortForwardRecord) {
+    init(record: PortForwardRecord, onClose: @escaping () -> Void) {
+        self.onClose = onClose
         _record = State(initialValue: record)
         _bindPort = State(initialValue: record.bindPort == 0 ? "" : String(record.bindPort))
         _destPort = State(initialValue: record.destPort.map(String.init) ?? "")
     }
 
-    private var isDynamic: Bool { record.kind == "dynamic" }
+    private var kind: ForwardForm.Kind { ForwardForm.kind(of: record) }
 
-    private var canSave: Bool {
-        guard !record.label.isEmpty, UInt16(bindPort) != nil, !record.readOnly else { return false }
-        return isDynamic || (!(record.destAddress ?? "").isEmpty && UInt16(destPort) != nil)
-    }
-
-    private var isLoopback: Bool {
-        ["127.0.0.1", "::1", "localhost"].contains(record.bindAddress)
+    private var problem: String? {
+        ForwardForm.problem(
+            kind: kind, label: record.label, hostId: record.hostId, bindAddress: record.bindAddress,
+            bindPort: bindPort, destAddress: record.destAddress ?? "", destPort: destPort)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section {
-                    TextField("Name", text: $record.label)
-                    Picker("Host", selection: $record.hostId) {
-                        ForEach(app.vault.hosts, id: \.itemId) { host in
-                            Text(verbatim: host.label).tag(host.itemId)
-                        }
-                    }
-                    Picker("Kind", selection: $record.kind) {
-                        Text("Local").tag("local")
-                        Text("Remote").tag("remote")
-                        Text("Dynamic (SOCKS)").tag("dynamic")
-                    }
-                    .pickerStyle(.segmented)
-                }
-                Section(record.kind == "remote" ? "Listen on the server" : "Listen on this Mac") {
-                    TextField("Address", text: $record.bindAddress)
-                        .autocorrectionDisabled()
-                    TextField("Port", text: $bindPort)
-                    if isDynamic && !isLoopback {
-                        Text("This proxy has no password, so keep it on 127.0.0.1.")
-                            .foregroundStyle(.red)
-                    }
-                }
-                if !isDynamic {
-                    Section(record.kind == "remote" ? "Forward to, from this Mac" : "Forward to, from the host") {
-                        TextField(
-                            "Address",
-                            text: Binding(
-                                get: { record.destAddress ?? "" },
-                                set: { record.destAddress = $0.isEmpty ? nil : $0 }
-                            )
-                        )
-                        .autocorrectionDisabled()
-                        TextField("Port", text: $destPort)
-                    }
-                }
-                if error != nil { FormError(message: error) }
+        InspectorPanel(title: record.id == nil ? "New Port Forwarding" : "Port Forwarding", onClose: close) {
+            Button("Delete Rule", role: .destructive) { remove() }
+                .disabled(record.id == nil || record.readOnly)
+        } content: {
+            InspectorSection {
+                KindPicker(kind: Binding(get: { kind }, set: { record.kind = $0.rawValue }))
+                RouteDiagram(kind: kind)
+                NKField(prompt: "Label", text: $record.label, identifier: "forwardLabel")
+                NKPickerField(
+                    symbol: "server.rack", prompt: "Host to forward through",
+                    selection: Binding(get: { record.hostId.isEmpty ? nil : record.hostId }, set: { record.hostId = $0 ?? "" }),
+                    options: app.vault.hosts.map { ($0.itemId, $0.label) })
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .frame(minHeight: 380)
-            SheetButtons(
-                confirm: record.id == nil ? "Add Forward" : "Save", enabled: canSave,
-                onCancel: { dismiss() }, onConfirm: save
-            )
+            InspectorSection(title: kind == .remote ? "Listen on the server" : "Listen on this Mac") {
+                NKField(prompt: "Bind address", text: $record.bindAddress, identifier: "forwardBind")
+                NKField(prompt: kind == .remote ? "Remote port number *" : "Local port number *", text: $bindPort, identifier: "forwardPort")
+            }
+            if kind != .dynamic {
+                InspectorSection(title: kind == .remote ? "Forward to, from this Mac" : "Forward to, from the host") {
+                    NKField(
+                        prompt: "Destination address *",
+                        text: Binding(get: { record.destAddress ?? "" }, set: { record.destAddress = $0.isEmpty ? nil : $0 }),
+                        identifier: "forwardDest")
+                    NKField(prompt: "Destination port number *", text: $destPort, identifier: "forwardDestPort")
+                }
+            }
+            if let problem, record.id != nil || !record.label.isEmpty {
+                Text(verbatim: problem)
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(kind == .dynamic && !ForwardForm.isLoopback(record.bindAddress) ? NK.Palette.danger : NK.Palette.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            FormError(message: error)
+        } footer: {
+            if record.id != nil {
+                ForwardStatusControl(record: record)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
-        .sheetForm()
+        .onChange(of: record) { _, _ in scheduleSave() }
+        .onChange(of: bindPort) { _, _ in scheduleSave() }
+        .onChange(of: destPort) { _, _ in scheduleSave() }
+        .onDisappear { pendingSave?.cancel(); saveNow() }
     }
 
-    private func save() {
-        guard let port = UInt16(bindPort) else { return }
-        record.bindPort = port
-        record.destPort = isDynamic ? nil : UInt16(destPort)
-        if isDynamic { record.destAddress = nil }
+    private func scheduleSave() {
+        guard !record.readOnly else { return }
+        pendingSave?.cancel()
+        pendingSave = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            saveNow()
+        }
+    }
+
+    private func saveNow() {
+        guard !record.readOnly, problem == nil, let port = UInt16(bindPort) else { return }
+        var rule = record
+        rule.bindPort = port
+        rule.destPort = kind == .dynamic ? nil : UInt16(destPort)
+        if kind == .dynamic { rule.destAddress = nil }
+        if let existing = app.vault.forwards.first(where: { $0.id == rule.id }), existing == rule { return }
         do {
-            try app.vault.save(record)
-            dismiss()
+            rule.id = try app.vault.save(rule)
+            if record.id == nil { record.id = rule.id }
+            error = nil
         } catch {
             self.error = error.displayMessage
+        }
+    }
+
+    private func close() {
+        pendingSave?.cancel()
+        saveNow()
+        onClose()
+    }
+
+    private func remove() {
+        app.forwards.stop(record.itemId)
+        do {
+            if let id = record.id { try app.vault.delete(id) }
+            pendingSave?.cancel()
+            onClose()
+        } catch {
+            self.error = error.displayMessage
+        }
+    }
+}
+
+/// Local, Remote, Dynamic as one segmented control in the app's style.
+private struct KindPicker: View {
+    @Binding var kind: ForwardForm.Kind
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(ForwardForm.Kind.allCases, id: \.self) { option in
+                Button {
+                    kind = option
+                } label: {
+                    Text(verbatim: option.title)
+                        .font(NK.Fonts.body)
+                        .foregroundStyle(kind == option ? NK.Palette.onAccent : NK.Palette.text)
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .background(RoundedRectangle(cornerRadius: NK.radius.sm).fill(kind == option ? NK.Palette.accentFill : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(kind == option ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
+    }
+}
+
+/// Which way the traffic goes, drawn with symbols: our own picture, not Termius's art.
+private struct RouteDiagram: View {
+    let kind: ForwardForm.Kind
+
+    var body: some View {
+        HStack(spacing: NK.space.sm) {
+            node("laptopcomputer", kind == .remote ? "Destination" : "This Mac")
+            arrow
+            node("server.rack", "Host")
+            arrow
+            node(kind == .dynamic ? "globe" : "cylinder.split.1x2", kind == .dynamic ? "Anywhere" : (kind == .remote ? "Server port" : "Destination"))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, NK.space.sm)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            kind == .local ? "This Mac to the host to the destination"
+                : kind == .remote ? "The server's port to this Mac" : "A SOCKS proxy through the host")
+    }
+
+    private var arrow: some View {
+        Image(systemName: kind == .remote ? "arrow.left" : "arrow.right")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(NK.Palette.accent)
+    }
+
+    private func node(_ symbol: String, _ title: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 18))
+                .foregroundStyle(NK.Palette.text)
+                .frame(width: 44, height: 40)
+                .background(RoundedRectangle(cornerRadius: NK.radius.md).fill(NK.Palette.selected))
+            Text(verbatim: title).font(NK.Fonts.micro).foregroundStyle(NK.Palette.secondaryText)
+        }
+    }
+}
+
+/// Vaults → Known Hosts: a card per trusted key, and an inspector to check or forget it.
+struct KnownHostsView: View {
+    @Environment(AppModel.self) private var app
+    @State private var search = ""
+    @State private var inspected: KnownHostRecord?
+    @State private var forgetting: KnownHostRecord?
+    @State private var error: String?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    NKSearchField(text: $search, prompt: "Search known hosts").frame(maxWidth: 260)
+                }
+                .padding(.horizontal, NK.space.xl)
+                .padding(.vertical, NK.space.md)
+                .background(NK.Palette.sidebar)
+                .overlay(alignment: .bottom) { Divider().overlay(NK.Palette.subtleBorder) }
+                if app.vault.knownHosts.isEmpty {
+                    NKEmptyState(
+                        symbol: "checkmark.shield", title: "No known hosts yet",
+                        message: "When you trust a server’s key, it appears here, on all your devices.")
+                } else {
+                    NKScrollView {
+                        VStack(alignment: .leading, spacing: NK.space.md) {
+                            GridSectionTitle(title: "Known Hosts")
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: NK.size.cardMinWidth), spacing: NK.space.md)],
+                                spacing: NK.space.md
+                            ) {
+                                ForEach(KnownHostListing.filter(app.vault.knownHosts, query: search), id: \.itemId) { known in
+                                    VaultCard(
+                                        title: KnownHostListing.title(known), subtitle: KnownHostListing.subtitle(known),
+                                        isSelected: inspected?.id == known.id, showsEdit: false,
+                                        onEdit: { inspected = known }
+                                    ) {
+                                        SymbolBadge(symbol: "checkmark.shield.fill")
+                                    }
+                                    .onTapGesture { inspected = known }
+                                    .contextMenu {
+                                        Button("Forget…", systemImage: "trash", role: .destructive) { forgetting = known }
+                                    }
+                                }
+                            }
+                            FormError(message: error)
+                        }
+                        .padding(NK.space.xl)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let known = inspected {
+                Divider().overlay(NK.Palette.subtleBorder)
+                InspectorPanel(title: "Known Host", onClose: { inspected = nil }) {
+                    Button("Forget Host", role: .destructive) { forgetting = known }
+                } content: {
+                    InspectorSection {
+                        HStack(spacing: NK.space.sm) {
+                            SymbolBadge(symbol: "checkmark.shield.fill", size: 34)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: KnownHostListing.title(known)).font(NK.Fonts.bodyMedium).foregroundStyle(NK.Palette.text)
+                                Text(verbatim: "First trusted \(KnownHostListing.firstSeen(known))")
+                                    .font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
+                            }
+                        }
+                    }
+                    InspectorSection(title: "Key") {
+                        LabeledContent("Type") { Text(verbatim: known.algorithm) }.font(NK.Fonts.body)
+                        Text(verbatim: known.fingerprintSha256)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(NK.Palette.secondaryText)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Compare it with the server’s own: ssh-keygen -lf on its host key.")
+                            .font(NK.Fonts.caption)
+                            .foregroundStyle(NK.Palette.tertiaryText)
+                    }
+                } footer: {
+                    Button("Forget Host", role: .destructive) { forgetting = known }
+                        .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                        .frame(maxWidth: .infinity)
+                }
+                .id(known.itemId)
+                .transition(.move(edge: .trailing))
+            }
+        }
+        .background(NK.Palette.app)
+        .animation(.easeOut(duration: NK.T.Motion.panel), value: inspected?.id)
+        .alert(
+            "Forget this host?",
+            isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+            presenting: forgetting
+        ) { known in
+            Button("Forget", role: .destructive) {
+                do {
+                    try app.vault.delete(known.itemId)
+                    if inspected?.id == known.id { inspected = nil }
+                    error = nil
+                } catch {
+                    self.error = error.displayMessage
+                }
+            }
+        } message: { _ in
+            Text("Next time you connect, you’ll have to verify its key again.")
         }
     }
 }
