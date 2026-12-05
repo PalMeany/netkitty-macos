@@ -65,7 +65,10 @@ struct CommandPalette: View {
                     .buttonStyle(.plain)
                     .help("Back to hosts (⌘K)")
                 }
-                TextField(mode == .hosts ? "Search hosts or tabs" : "Search tabs", text: $query)
+                TextField(
+                    MainWindowRequests.shared.splitAxis != nil
+                        ? "Pick a host to split with" : (mode == .hosts ? "Search hosts or tabs" : "Search tabs"),
+                    text: $query)
                     .textFieldStyle(.plain)
                     .font(NK.Fonts.body)
                     .focused($focused)
@@ -272,7 +275,10 @@ struct CommandPalette: View {
                     sessions.strip.select(.session(tab.id))
                 }
             }
-        if !tabs.isEmpty { result.append(PaletteSectionData(title: "Tabs", entries: tabs)) }
+        // Splitting picks something new to open beside the pane; an open tab cannot go there.
+        if !tabs.isEmpty, MainWindowRequests.shared.splitAxis == nil {
+            result.append(PaletteSectionData(title: "Tabs", entries: tabs))
+        }
         if query.isEmpty || "local terminal".contains(query.lowercased()) {
             result.append(PaletteSectionData(title: "Local", entries: [
                 PaletteEntry(
@@ -301,22 +307,27 @@ struct CommandPalette: View {
                 sessions.strip.select(.sftp)
             },
         ]
+        let count = sessions.orderedTabs.count
         for (offset, tab) in sessions.orderedTabs.enumerated() {
+            // ⌘3…⌘8 are the first six session tabs; ⌘9 is always the last one, as in Safari.
+            let shortcut = offset < 6 ? "⌘\(offset + 3)" : (offset == count - 1 ? "⌘9" : nil)
             tabs.append(PaletteEntry(
                 id: "tab:\(tab.id)", title: tab.title, badge: .symbol("terminal"),
-                shortcut: offset < 6 ? "⌘\(offset + 3)" : nil
+                shortcut: shortcut
             ) {
                 sessions.strip.select(.session(tab.id))
             })
         }
         let go: [PaletteEntry] = [
-            ("Hosts", "server.rack", VaultSection.hosts),
-            ("Keychain", "key", .keychain),
-            ("Port Forwarding", "arrow.left.arrow.right", .forwards),
-            ("Snippets", "curlybraces", .snippets),
-            ("Known Hosts", "checkmark.shield", .knownHosts),
-        ].map { title, symbol, section in
-            PaletteEntry(id: "go:\(title)", title: title, subtitle: "Vaults", badge: .symbol(symbol)) {
+            ("Hosts", "server.rack", VaultSection.hosts, nil as String?),
+            ("Keychain", "key", .keychain, nil),
+            ("Port Forwarding", "arrow.left.arrow.right", .forwards, "⌘P"),
+            ("Snippets", "curlybraces", .snippets, "⇧⌘S"),
+            ("Known Hosts", "checkmark.shield", .knownHosts, nil),
+        ].map { title, symbol, section, shortcut in
+            PaletteEntry(
+                id: "go:\(title)", title: title, subtitle: "Vaults", badge: .symbol(symbol), shortcut: shortcut
+            ) {
                 sessions.strip.select(.vaults)
                 MainWindowRequests.shared.section = section
             }
