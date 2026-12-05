@@ -112,6 +112,7 @@ struct TabBarView: View {
         .disabled(!tab.layout.isSplit)
         Divider()
         Button("Open Files") { sessions.openFiles(hostId: tab.hostId) }
+            .disabled(tab.terminal.model.isLocal)
         Divider()
         Button("Close Others") { sessions.closeOthers(than: tab.id) }
             .disabled(sessions.orderedTabs.count < 2)

@@ -126,7 +126,7 @@ final class SessionManager {
         switch strip.selection {
         case .vaults: nil
         case .sftp: files?.hostId
-        case .session: activeTab?.hostId
+        case .session: activeTab.flatMap { $0.terminal.model.isLocal ? nil : $0.hostId }
         }
     }
 
@@ -136,6 +136,15 @@ final class SessionManager {
         guard let terminal = makeTerminal(hostId: hostId) else { return }
         let tab = SessionTab(terminal: terminal)
         recent.record(hostId)
+        tabs[tab.id] = tab
+        strip.add(tab.id)
+        Task { await terminal.model.start() }
+    }
+
+    /// ⌘L: a shell on this Mac, in a new tab.
+    func openLocalTerminal() {
+        let terminal = TerminalTab(localWith: app.pool, settings: app.terminalSettings)
+        let tab = SessionTab(terminal: terminal)
         tabs[tab.id] = tab
         strip.add(tab.id)
         Task { await terminal.model.start() }
@@ -168,6 +177,9 @@ final class SessionManager {
     }
 
     private func makeTerminal(hostId: String) -> TerminalTab? {
+        if hostId == TerminalSessionModel.localHostId {
+            return TerminalTab(localWith: app.pool, settings: app.terminalSettings)
+        }
         guard let host = app.vault.host(hostId) else { return nil }
         let terminal = TerminalTab(
             hostId: hostId, hostLabel: host.label, pool: app.pool, settings: app.terminalSettings
@@ -198,6 +210,7 @@ final class SessionManager {
 
     func duplicate(_ id: UUID) {
         guard let tab = tabs[id] else { return }
+        if tab.terminal.model.isLocal { return openLocalTerminal() }
         openTerminal(hostId: tab.hostId)
     }
 

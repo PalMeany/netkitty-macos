@@ -262,6 +262,21 @@ struct CommandPalette: View {
                 }
             }
         if !tabs.isEmpty { result.append(PaletteSectionData(title: "Tabs", entries: tabs)) }
+        if query.isEmpty || "local terminal".contains(query.lowercased()) {
+            result.append(PaletteSectionData(title: "Local", entries: [
+                PaletteEntry(
+                    id: "local", title: "Local Terminal", subtitle: "A shell on this Mac  ⌘L",
+                    badge: .symbol("apple.terminal")
+                ) {
+                    if let axis = MainWindowRequests.shared.splitAxis {
+                        MainWindowRequests.shared.splitAxis = nil
+                        sessions.split(axis, hostId: TerminalSessionModel.localHostId)
+                    } else {
+                        sessions.openLocalTerminal()
+                    }
+                }
+            ]))
+        }
         return result
     }
 

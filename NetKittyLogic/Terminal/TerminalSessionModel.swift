@@ -8,7 +8,21 @@ protocol TerminalScreen: AnyObject {
     func show(text: String)
 }
 
-/// One terminal tab: a shell on a shared connection.
+/// A shell on this Mac, behind a pseudo-terminal. The app runs it with SwiftTerm; tests
+/// use a fake.
+@MainActor
+protocol LocalShell: AnyObject {
+    /// Starts the shell. Returns why it could not, or nil.
+    func start(
+        cols: Int, rows: Int, output: @escaping ([UInt8]) -> Void,
+        exited: @escaping (Int32?) -> Void
+    ) -> String?
+    func write(_ bytes: [UInt8])
+    func resize(cols: Int, rows: Int)
+    func terminate()
+}
+
+/// One terminal tab: a shell on a shared connection, or a local shell.
 @MainActor
 @Observable
 final class TerminalSessionModel: Identifiable {
@@ -36,6 +50,8 @@ final class TerminalSessionModel: Identifiable {
 
     @ObservationIgnored private let screen: TerminalScreen
     @ObservationIgnored private let pool: ConnectionPool
+    /// Set for a local terminal, which has no host and no connection.
+    @ObservationIgnored private let localShell: LocalShell?
     @ObservationIgnored private var session: TerminalSession?
     @ObservationIgnored private var pump: TerminalOutputPump?
     @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
@@ -53,12 +69,26 @@ final class TerminalSessionModel: Identifiable {
         @ObservationIgnored var firstCommand: String?
     #endif
 
+    /// The host ID a local terminal reports. No vault item has it.
+    static let localHostId = "local"
+
     init(hostId: String, hostLabel: String, pool: ConnectionPool, screen: TerminalScreen) {
         self.hostId = hostId
         self.hostLabel = hostLabel
         self.pool = pool
         self.screen = screen
+        localShell = nil
     }
+
+    init(local shell: LocalShell, label: String, pool: ConnectionPool, screen: TerminalScreen) {
+        hostId = Self.localHostId
+        hostLabel = label
+        self.pool = pool
+        self.screen = screen
+        localShell = shell
+    }
+
+    var isLocal: Bool { localShell != nil }
 
     var title: String {
         let remote = UntrustedText.singleLine(remoteTitle, limit: 60)
@@ -73,6 +103,9 @@ final class TerminalSessionModel: Identifiable {
     func start() async {
         generation += 1
         let current = generation
+        if let localShell {
+            return startLocal(localShell, generation: current)
+        }
         phase = .connecting
         if connection == nil {
             connection = pool.acquire(hostId: hostId, holder: id)
@@ -97,6 +130,24 @@ final class TerminalSessionModel: Identifiable {
         }
         guard current == generation else { return }
         await openShell(on: ssh, generation: current)
+    }
+
+    private func startLocal(_ shell: LocalShell, generation current: Int) {
+        let failure = shell.start(
+            cols: size.cols, rows: size.rows,
+            output: { [weak self] bytes in
+                guard let self, current == self.generation else { return }
+                self.screen.show(bytes: bytes)
+                #if DEBUG
+                    self.outputTap?(bytes)
+                #endif
+            },
+            exited: { [weak self] status in
+                guard let self, current == self.generation else { return }
+                self.phase = .ended(exitStatus: status.map { UInt32(clamping: $0) })
+            }
+        )
+        phase = failure.map(Phase.failed) ?? .running
     }
 
     private func openShell(on ssh: SshConnection, generation current: Int) async {
@@ -197,12 +248,18 @@ final class TerminalSessionModel: Identifiable {
 
     func reconnect() {
         guard !isLive else { return }
-        feedLocal("\r\n\u{1B}[2m--- reconnecting ---\u{1B}[0m\r\n")
+        feedLocal(isLocal ? "\r\n\u{1B}[2m--- new shell ---\u{1B}[0m\r\n" : "\r\n\u{1B}[2m--- reconnecting ---\u{1B}[0m\r\n")
         Task { await start() }
     }
 
     /// Ends this tab's shell. The connection stays while another tab uses it.
     func disconnect() {
+        if let localShell {
+            generation += 1
+            localShell.terminate()
+            phase = .ended(exitStatus: nil)
+            return
+        }
         generation += 1
         openCancel?.cancel()
         let session = self.session
@@ -217,6 +274,7 @@ final class TerminalSessionModel: Identifiable {
 
     func close() {
         disconnect()
+        guard localShell == nil else { return }
         pool.release(hostId: hostId, holder: id)
         connection = nil
     }
@@ -228,12 +286,20 @@ final class TerminalSessionModel: Identifiable {
     // MARK: From the terminal view
 
     func send(_ bytes: [UInt8]) {
+        if let localShell {
+            if phase == .running { localShell.write(bytes) }
+            return
+        }
         input?.yield(.bytes(bytes))
     }
 
     /// A live resize reports every step. Only where it stops matters to the server.
     func sizeChanged(cols: Int, rows: Int) {
         size = (cols, rows)
+        if let localShell {
+            if phase == .running { localShell.resize(cols: cols, rows: rows) }
+            return
+        }
         resizeTask?.cancel()
         resizeTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(40))

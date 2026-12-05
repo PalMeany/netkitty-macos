@@ -50,6 +50,13 @@ struct NetKittyCommands: Commands {
             .keyboardShortcut("t")
             .disabled(app.isLocked || app.awaitingFirstVault)
 
+            Button("New Local Terminal") {
+                openWindow(id: "main")
+                sessions.openLocalTerminal()
+            }
+            .keyboardShortcut("l")
+            .disabled(app.isLocked || app.awaitingFirstVault)
+
             Button("Command Palette…") {
                 openWindow(id: "main")
                 MainWindowRequests.shared.palette = .hosts

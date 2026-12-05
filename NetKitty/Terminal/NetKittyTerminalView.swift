@@ -100,6 +100,16 @@ final class TerminalTab {
         view.terminalDelegate = bridge
     }
 
+    /// A shell on this Mac.
+    init(localWith pool: ConnectionPool, settings: TerminalSettings) {
+        view = NetKittyTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        view.apply(settings)
+        let name = Host.current().localizedName ?? "This Mac"
+        model = TerminalSessionModel(local: LocalShellProcess(), label: name, pool: pool, screen: view)
+        bridge = TerminalViewBridge(model: model)
+        view.terminalDelegate = bridge
+    }
+
     /// Where keys typed here go. Unset, they go to this pane's own session.
     var inputRoute: (([UInt8]) -> Void)? {
         get { bridge.route }
