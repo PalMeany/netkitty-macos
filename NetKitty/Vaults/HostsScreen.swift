@@ -193,9 +193,6 @@ struct HostsScreen: View {
             } menu: {
                 Button("New Host") { inspected = .host(.draft(groupId: groupId)) }
                 Button("New Group") { inspected = .group(.draft(parentId: groupId)) }
-                Divider()
-                Button("Import from ~/.ssh/config…") {}
-                    .disabled(true)
             }
             Button {
                 sessions.openLocalTerminal()

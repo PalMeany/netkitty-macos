@@ -170,7 +170,9 @@ struct SnippetInspector: View {
                 .disabled(record.id == nil || record.readOnly)
         } content: {
             InspectorSection {
-                NKField(prompt: "Action description", text: $record.label, identifier: "snippetLabel")
+                FilledLabel(title: "Action description", filled: !record.label.isEmpty) {
+                    NKField(prompt: "Action description", text: $record.label, identifier: "snippetLabel")
+                }
                 HStack(spacing: NK.space.xs) {
                     NKField(symbol: "shippingbox", prompt: "Add a Package", text: $package, identifier: "snippetPackage")
                     let packages = SnippetText.packages(app.vault.snippets)
@@ -238,13 +240,28 @@ struct SnippetInspector: View {
                         Button(host.label) { targets.append(host.itemId) }
                     }
                 } label: {
-                    Label("Add a host", systemImage: "plus")
-                        .font(NK.Fonts.body)
-                        .foregroundStyle(NK.Palette.accent)
+                    // A field, as Termius draws the host picker of a snippet's targets.
+                    HStack(spacing: NK.space.sm) {
+                        Image(systemName: "server.rack")
+                            .font(.system(size: 12))
+                            .foregroundStyle(NK.Palette.tertiaryText)
+                            .frame(width: 16)
+                        Text("Add a host")
+                            .font(NK.Fonts.body)
+                            .foregroundStyle(NK.Palette.tertiaryText)
+                        Spacer()
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(NK.Palette.accent)
+                    }
+                    .padding(.horizontal, NK.space.sm)
+                    .frame(height: NK.size.field)
+                    .background(RoundedRectangle(cornerRadius: NK.radius.md).strokeBorder(NK.Palette.border))
+                    .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .fixedSize()
+                .frame(maxWidth: .infinity)
                 .disabled(app.vault.hosts.count == targets.count)
                 .accessibilityIdentifier("snippetAddTarget")
             }

@@ -367,7 +367,9 @@ struct IdentityInspector: View {
                 .disabled(record.id == nil || record.readOnly)
         } content: {
             InspectorSection {
-                NKField(prompt: "Label", text: $record.label, identifier: "identityLabel")
+                FilledLabel(title: "Label", filled: !record.label.isEmpty) {
+                    NKField(prompt: "Label", text: $record.label, identifier: "identityLabel")
+                }
                 NKField(symbol: "person", prompt: "Username", text: $record.username, identifier: "identityUsername")
                 NKField(symbol: "lock", prompt: "Password, or leave it to be asked", text: $password,
                         secure: true, identifier: "identityPassword")

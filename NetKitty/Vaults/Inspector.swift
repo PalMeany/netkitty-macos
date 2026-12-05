@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// What the right-hand inspector shows. New items are drafts until they are valid, and a
@@ -334,6 +335,14 @@ struct HostInspector: View {
             Button("Open in SFTP") { record.id.map { sessions.openFiles(hostId: $0) } }
                 .disabled(record.id == nil)
             Divider()
+            Button("Duplicate", action: duplicate)
+                .disabled(record.id == nil || !isValid)
+            Button("Copy Address") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(record.address.trimmingCharacters(in: .whitespaces), forType: .string)
+            }
+            .disabled(record.address.trimmingCharacters(in: .whitespaces).isEmpty)
+            Divider()
             Button("Remove Host", role: .destructive) { confirmDelete = true }
                 .disabled(record.id == nil || record.readOnly)
         } content: {
@@ -345,12 +354,19 @@ struct HostInspector: View {
             Group {
             InspectorSection(title: "Address") {
                 HStack(spacing: NK.space.sm) {
-                    OSBadge(hostLabel: record.label, tags: record.tags, size: NK.size.field)
+                    // A new host with no OS to tell yet has the server badge its draft card has.
+                    if record.id == nil, HostOS.guess(label: record.label, tags: record.tags) == .generic {
+                        SymbolBadge(symbol: "server.rack", size: NK.size.field)
+                    } else {
+                        OSBadge(hostLabel: record.label, tags: record.tags, size: NK.size.field)
+                    }
                     NKField(prompt: "IP or Hostname", text: $record.address, identifier: "hostAddress")
                 }
             }
             InspectorSection(title: "General") {
-                NKField(prompt: "Label", text: $record.label, identifier: "hostLabel")
+                FilledLabel(title: "Label", filled: !record.label.isEmpty) {
+                    NKField(prompt: "Label", text: $record.label, identifier: "hostLabel")
+                }
                 NKPickerField(
                     symbol: "square.grid.2x2", prompt: "Parent Group", selection: $record.groupId,
                     options: app.vault.groups.map { ($0.itemId, $0.name) })
@@ -377,17 +393,21 @@ struct HostInspector: View {
                 credentials
                 if showMore {
                     Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
-                    NKField(symbol: "heart", prompt: "Keepalive, seconds", text: $keepalive)
+                    FilledLabel(title: "Keepalive, seconds", filled: !keepalive.isEmpty) {
+                        NKField(symbol: "heart", prompt: "Keepalive, seconds", text: $keepalive)
+                    }
                     NKPickerField(
                         symbol: "curlybraces", prompt: "Startup snippet",
                         selection: $record.startupSnippetId,
                         options: app.vault.snippets.map { ($0.itemId, $0.label.isEmpty ? SnippetText.preview($0.script, limit: 40) : $0.label) })
                         .help("Typed into every new shell on this host")
                     HostThemePicker(themeId: $record.terminalThemeId)
-                    NKField(
-                        symbol: "note.text", prompt: "Notes",
-                        text: Binding(get: { record.notes ?? "" },
-                                      set: { record.notes = $0.isEmpty ? nil : $0 }))
+                    FilledLabel(title: "Notes", filled: record.notes != nil) {
+                        NKField(
+                            symbol: "note.text", prompt: "Notes",
+                            text: Binding(get: { record.notes ?? "" },
+                                          set: { record.notes = $0.isEmpty ? nil : $0 }))
+                    }
                 }
                 Button {
                     withAnimation(.easeOut(duration: NK.T.Motion.panel)) { showMore.toggle() }
@@ -570,6 +590,22 @@ struct HostInspector: View {
         pendingSave?.cancel()
         saveNow()
         onClose()
+    }
+
+    /// A copy of this host, opened in the inspector, as the card's Duplicate does.
+    private func duplicate() {
+        pendingSave?.cancel()
+        saveNow()
+        guard let id = record.id, let saved = app.vault.host(id) else { return }
+        var copy = saved
+        copy.id = nil
+        copy.label = "\(saved.label) copy"
+        do {
+            let id = try app.vault.save(copy)
+            MainWindowRequests.shared.editHost = id
+        } catch {
+            self.error = error.displayMessage
+        }
     }
 
     private func remove() {

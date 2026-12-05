@@ -386,3 +386,24 @@ struct NKScrollView<Content: View>: View {
         static var flat = false
     }
 #endif
+
+/// A field's name above it once it holds a value, as Termius does, so that a filled field
+/// still says what it is.
+struct FilledLabel<Field: View>: View {
+    let title: String
+    let filled: Bool
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if filled {
+                Text(verbatim: title)
+                    .font(NK.Fonts.micro)
+                    .foregroundStyle(NK.Palette.secondaryText)
+                    .padding(.leading, 2)
+            }
+            field
+        }
+    }
+}
+
