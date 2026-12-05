@@ -31,11 +31,11 @@ struct MainShell: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .navigation) {
+                PlainToolbarItem(placement: .navigation) {
                     TabBarView(onNewTab: newTab)
                         .frame(width: max(240, width - 210), alignment: .leading)
                 }
-                ToolbarItem(placement: .primaryAction) {
+                PlainToolbarItem(placement: .primaryAction) {
                     // Only beside a working shell, as in Termius: there is nothing to paste
                     // into or search while a tab connects or after it failed.
                     if sessions.activeTab?.isLive == true {
@@ -49,7 +49,7 @@ struct MainShell: View {
                         .accessibilityIdentifier("toggleSidePanel")
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
+                PlainToolbarItem(placement: .primaryAction) {
                     Button {
                         app.lock()
                     } label: {
@@ -290,6 +290,23 @@ private struct FindRequestModifier: ViewModifier {
     private func take() {
         MainWindowRequests.shared.focusSearch = false
         focus.wrappedValue = true
+    }
+}
+
+/// A toolbar item drawn as itself. Since macOS 26 the toolbar wraps items in glass
+/// capsules, which turned the tab strip into one big pill cut by the title bar; Termius
+/// draws its tabs flat in the title bar, and so do we.
+struct PlainToolbarItem<Content: View>: ToolbarContent {
+    let placement: ToolbarItemPlacement
+    @ViewBuilder var content: Content
+
+    var body: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: placement) { content }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: placement) { content }
+        }
     }
 }
 
