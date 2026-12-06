@@ -376,6 +376,7 @@ struct HostInspector: View {
             Divider()
             Button("Duplicate", action: duplicate)
                 .disabled(record.id == nil || !isValid)
+            ShareHostMenuItem(host: record)
             Button("Copy Address") {
                 NSPasteboard.general.clearContents()
                 // As the card's menu copies it: the port only when it is not 22.

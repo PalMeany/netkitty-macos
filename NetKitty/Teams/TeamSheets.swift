@@ -10,7 +10,17 @@ private struct TeamSheets: ViewModifier {
             .sheet(isPresented: $requests.manageTeams) {
                 TeamsSheet().environment(app)
             }
+            .sheet(item: Binding(
+                get: { requests.shareHost.map(HostRequest.init) },
+                set: { requests.shareHost = $0?.id }
+            )) { request in
+                ShareHostSheet(hostId: request.id).environment(app)
+            }
     }
+}
+
+private struct HostRequest: Identifiable {
+    let id: String
 }
 
 extension View {

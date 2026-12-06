@@ -376,6 +376,7 @@ struct HostsScreen: View {
                         VaultCard(
                             title: host.label, subtitle: app.vault.subtitle(for: host),
                             isSelected: isMarked(host.id), showsEdit: !viewOnly, locked: host.readOnly,
+                            teamBadge: app.vault.teamBadge(for: host),
                             onEdit: { inspected = .host(host) }
                         ) {
                             OSBadge(hostLabel: host.label, tags: host.tags)
@@ -385,6 +386,7 @@ struct HostsScreen: View {
                             title: host.label, subtitle: app.vault.subtitle(for: host),
                             detail: host.tags.joined(separator: ", "),
                             isSelected: isMarked(host.id), showsEdit: !viewOnly, locked: host.readOnly,
+                            teamBadge: app.vault.teamBadge(for: host),
                             onEdit: { inspected = .host(host) }
                         ) {
                             OSBadge(hostLabel: host.label, tags: host.tags, size: NK.size.cardIcon)
@@ -421,6 +423,7 @@ struct HostsScreen: View {
             }
         }
         .disabled(host.readOnly || viewOnly)
+        ShareHostMenuItem(host: host)
         Button("Copy Address", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(

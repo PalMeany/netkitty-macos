@@ -10,6 +10,8 @@ struct VaultCard<Badge: View>: View {
     var locked = false
     /// A draft's card: the title is a prompt, so it is drawn in the secondary color.
     var isPlaceholder = false
+    /// The teams a host was shared with, as a small tag.
+    var teamBadge: String? = nil
     let onEdit: () -> Void
     @ViewBuilder var badge: Badge
     @State private var hovering = false
@@ -28,6 +30,7 @@ struct VaultCard<Badge: View>: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if let teamBadge { TeamBadge(name: teamBadge) }
             if locked {
                 Image(systemName: "lock")
                     .font(.system(size: 11))
@@ -68,6 +71,7 @@ struct VaultRow<Badge: View>: View {
     var showsEdit = true
     var locked = false
     var isPlaceholder = false
+    var teamBadge: String? = nil
     let onEdit: () -> Void
     @ViewBuilder var badge: Badge
     @State private var hovering = false
@@ -83,6 +87,7 @@ struct VaultRow<Badge: View>: View {
             }
             .lineLimit(1)
             Spacer()
+            if let teamBadge { TeamBadge(name: teamBadge) }
             Text(verbatim: detail)
                 .font(NK.Fonts.caption)
                 .foregroundStyle(NK.Palette.tertiaryText)

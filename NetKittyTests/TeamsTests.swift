@@ -100,6 +100,19 @@ final class VaultSwitcherTests: XCTestCase {
         XCTAssertEqual(app.vault.selectedVaultId, "p")
         XCTAssertEqual(app.vault.hosts.count, 2, "an item whose vault is unknown shows with personal")
     }
+
+    func testSharedHostsCarryTheirTeamsName() async throws {
+        let (app, _, personalId, _) = try await appWithTeams()
+        var host = try XCTUnwrap(app.vault.host(personalId))
+        XCTAssertNil(app.vault.teamBadge(for: host))
+        host.extraJson = #"{"shared_copies":[{"vault_id":"ops","item_id":"x"},{"vault_id":"gone","item_id":"y"}]}"#
+        XCTAssertEqual(host.sharedCopies, [SharedCopy(vaultId: "ops", itemId: "x"), SharedCopy(vaultId: "gone", itemId: "y")])
+        XCTAssertEqual(app.vault.teamBadge(for: host), "Ops", "a vault no longer here is left out")
+        host.extraJson = #"{"shared_copies":[{"vault_id":"ops","item_id":"x"},{"vault_id":"audit","item_id":"y"}]}"#
+        XCTAssertEqual(app.vault.teamBadge(for: host), "Ops +1")
+        host.extraJson = #"{"shared_copies":"nonsense"}"#
+        XCTAssertEqual(host.sharedCopies, [])
+    }
 }
 
 @MainActor
