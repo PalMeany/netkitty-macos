@@ -21,6 +21,8 @@ struct MainView: View {
                 if let warning = app.sync.integrityWarning {
                     IntegrityBanner(warning: warning) { app.sync.dismissIntegrityWarning() }
                 }
+                if !app.teams.refusals.isEmpty { TeamRefusalBanner() }
+                if app.vault.isViewReadOnly { ReadOnlyVaultNote() }
                 Group {
                     switch section {
                     case .hosts: HostsScreen(groupId: $groupId, inspected: $inspected)
@@ -109,6 +111,7 @@ struct VaultSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            VaultScopeHeader()
             item(.hosts, "Hosts", "server.rack", id: "sidebarHosts")
             item(.keychain, "Keychain", "key", id: "sidebarKeychain")
             item(.forwards, "Port Forwarding", "arrow.left.arrow.right", id: "sidebarForwards")

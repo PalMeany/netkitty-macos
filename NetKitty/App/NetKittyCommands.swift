@@ -90,6 +90,11 @@ struct NetKittyCommands: Commands {
             }
             .shortcut(.newLocalTerminal)
             .disabled(app.isLocked || app.awaitingFirstVault)
+            Button("Join Shared Session…") {
+                openWindow(id: "main")
+                TeamRequests.shared.joinSession = true
+            }
+            .disabled(app.isLocked)
 
             Button("Command Palette…") {
                 openWindow(id: "main")
@@ -246,6 +251,11 @@ struct NetKittyCommands: Commands {
         }
 
         CommandMenu("Session") {
+            Button("Share Session…") {
+                if let tab = sessions.activeTab { TeamRequests.shared.shareSession = tab.terminal.model.id }
+            }
+            .disabled(app.isLocked || sessions.activeTab.map { sessions.canShare($0.terminal) } != true)
+            Divider()
             Button("Split Right") { sessions.split(.horizontal) }
                 .shortcut(.splitRight)
                 .disabled(sessions.activeTab?.layout.canSplit != true)

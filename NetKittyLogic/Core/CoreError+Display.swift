@@ -114,7 +114,7 @@ extension Error {
             }
             return "The server said: \(message) (\(code), \(status))"
         case .Protocol(let reason): return "The server broke the protocol: \(reason)."
-        case .ReadOnly: return "This item is read-only until NetKitty is updated."
+        case .ReadOnly: return "This is read-only: it is in a team vault you can only view, or a newer NetKitty wrote it."
         case .NotFound: return "That item no longer exists."
         case .InvalidInput(let reason): return "That is not valid: \(reason)."
         case .KdfChanged:

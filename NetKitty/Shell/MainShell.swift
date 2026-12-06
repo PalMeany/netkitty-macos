@@ -71,6 +71,7 @@ struct MainShell: View {
             .environment(\.colorScheme, chrome.colorScheme ?? systemScheme)
             .overlay(alignment: .top) { palette }
             .workspaceNaming()
+            .teamSheets()
             // Reopen the tabs of the last run once the vault is open, then keep a record.
             .onAppear { sessions.reopenTabsOnce() }
             .onChange(of: sessions.strip.selection) { _, _ in focusActive() }

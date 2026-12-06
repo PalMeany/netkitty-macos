@@ -335,6 +335,22 @@ struct CommandPalette: View {
         if !tabs.isEmpty, MainWindowRequests.shared.splitAxis == nil {
             result.append(PaletteSectionData(title: "Tabs", entries: tabs))
         }
+        // A pasted session link joins it.
+        if MainWindowRequests.shared.splitAxis == nil, ShareLink.kind(of: query) == .terminalShare {
+            result.insert(PaletteSectionData(title: "Shared session", entries: [
+                PaletteEntry(id: "join-link", title: "Join Shared Session", subtitle: ShareLink.redacted(query),
+                             badge: .symbol("person.2")) {
+                    // When it can't open, the sheet says why: signed out, most likely.
+                    if sessions.openSharedSession(.link(query)) != nil { TeamRequests.shared.joinSession = true }
+                }
+            ]), at: 0)
+        } else if MainWindowRequests.shared.splitAxis == nil, "join shared session".contains(query.lowercased()), !query.isEmpty {
+            result.append(PaletteSectionData(title: "Shared session", entries: [
+                PaletteEntry(id: "join-session-hosts", title: "Join Shared Session…", badge: .symbol("person.2")) {
+                    TeamRequests.shared.joinSession = true
+                }
+            ]))
+        }
         if query.isEmpty || "local terminal".contains(query.lowercased()) {
             result.append(PaletteSectionData(title: "Local", entries: [
                 PaletteEntry(
@@ -408,6 +424,12 @@ struct CommandPalette: View {
                     WorkspaceRequests.shared.naming = .save(tab: tab.id)
                 }
             },
+            PaletteEntry(id: "join-session", title: "Join Shared Session…", badge: .symbol("person.2")) {
+                TeamRequests.shared.joinSession = true
+            },
+            PaletteEntry(id: "share-session", title: "Share Session…", badge: .symbol("person.2.wave.2")) {
+                if let tab = sessions.activeTab { TeamRequests.shared.shareSession = tab.terminal.model.id }
+            },
             PaletteEntry(id: "lock", title: "Lock NetKitty", badge: .symbol("lock"), shortcut: "⌃⌘L") {
                 app.lock()
             },
@@ -423,6 +445,7 @@ struct CommandPalette: View {
             PaletteSectionData(title: "Actions", entries: actions.filter { entry in
                 matches(entry.title)
                     && (entry.id != "save-workspace" || sessions.activeTab.map(sessions.canSaveWorkspace) == true)
+                    && (entry.id != "share-session" || sessions.activeTab.map { sessions.canShare($0.terminal) } == true)
             }),
         ].filter { !$0.entries.isEmpty }
     }

@@ -297,6 +297,14 @@ final class SessionManager {
         return .success(text)
     }
 
+    /// A terminal made elsewhere, such as a shared session, in a new tab.
+    func openTab(with terminal: TerminalTab) {
+        let tab = SessionTab(terminal: terminal)
+        tabs[tab.id] = tab
+        strip.add(tab.id)
+        Task { await terminal.model.start() }
+    }
+
     /// ⌘L: a shell on this Mac, in a new tab.
     func openLocalTerminal() {
         let terminal = TerminalTab(localWith: app.pool, settings: app.terminalSettings)
@@ -332,7 +340,9 @@ final class SessionManager {
 
     /// A tab's layout and hosts, as a workspace or Reopen keeps them.
     func savedLayout(of tab: SessionTab) -> SavedTab? {
-        SavedTab(title: tab.customTitle, layout: tab.layout) { tab.hostId(of: $0) }
+        SavedTab(title: tab.customTitle, layout: tab.layout) { pane in
+            app.multiplayer.viewerPanes.contains(pane) ? nil : tab.hostId(of: pane)
+        }
     }
 
     /// Quick connects aside, a tab has something to save.
@@ -546,6 +556,7 @@ final class SessionManager {
 
     func duplicate(_ id: UUID) {
         guard let tab = tabs[id] else { return }
+        if app.multiplayer.viewerPanes.contains(tab.terminal.model.id) { return }
         if tab.terminal.model.isLocal { return openLocalTerminal() }
         openTerminal(hostId: tab.hostId)
     }
@@ -607,7 +618,8 @@ final class SessionManager {
     }
 
     private func discard(_ id: UUID) {
-        if let tab = tabs[id] {
+        // Someone else's shared session can't be reopened, so it is not offered.
+        if let tab = tabs[id], !tab.orderedPanes.contains(where: { app.multiplayer.viewerPanes.contains($0.model.id) }) {
             let focused = tab.terminal.model.id
             let panes = [tab.terminal] + tab.orderedPanes.filter { $0.model.id != focused }
             closedTabs.record(

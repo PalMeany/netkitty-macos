@@ -794,6 +794,142 @@ struct Snap {
             }
         }
 
+        // Teams: a personal vault, a team vault this account edits and one it only reads.
+        // The vault list and the teams come from a fake; the items are real.
+        sessions.strip.select(.vaults)
+        let teamsFake = RenderTeams()
+        var opsHost = HostRecord.draft()
+        opsHost.label = "ops-db"
+        opsHost.address = "192.0.2.80"
+        opsHost.tags = ["debian"]
+        let opsDb = try app.vault.save(opsHost)
+        opsHost.id = nil
+        opsHost.label = "ops-gateway"
+        opsHost.address = "192.0.2.81"
+        opsHost.tags = ["ubuntu"]
+        let opsGateway = try app.vault.save(opsHost)
+        for host in app.vault.hosts { teamsFake.itemVaults[host.itemId] = "p" }
+        for group in app.vault.groups { teamsFake.itemVaults[group.itemId] = "p" }
+        teamsFake.itemVaults[opsDb] = "ops"
+        teamsFake.itemVaults[opsGateway] = "ops"
+        // web-1 was shared with Ops.
+        if var web = app.vault.hosts.first(where: { $0.label == "web-1" }) {
+            web.extraJson = #"{"shared_copies":[{"vault_id":"ops","item_id":"x"}]}"#
+            try app.vault.save(web)
+        }
+        app.vault.directory = teamsFake
+        app.teams.backend = teamsFake
+        app.teams.isSignedIn = { true }
+        app.vault.reloadVaults()
+        await app.teams.refresh()
+        for dark in [true, false] {
+            let suffix = dark ? "dark" : "light"
+            try app.vault.selectVault("p")
+            render(window(app, sessions, dark: dark) { MainView() }, "30-vaults-personal-shared-\(suffix)", size, dark)
+            try app.vault.selectVault("ops")
+            render(window(app, sessions, dark: dark) { MainView() }, "30b-vaults-team-\(suffix)", size, dark)
+        }
+        try app.vault.selectVault("audit")
+        render(window(app, sessions, dark: true) { MainView() }, "30c-vaults-read-only", size, true)
+        try app.vault.selectVault("p")
+        app.teams.record(TeamSyncSummary(
+            confirmed: 0, keysTaken: 0, rekeyed: 0, rotated: 0, removedVaults: 0,
+            refused: ["t-ops: a member's key did not match their proof"]))
+        render(window(app, sessions, dark: true) { MainView() }, "30d-team-refusal", size, true)
+        app.teams.dismissRefusals()
+
+        let teamPreview = TeamPreview(
+            members: [
+                TeamMemberRecord(accountId: "a1", email: "ann@example.com", role: .owner, pending: false, publicKey: "q2Xv7bPz0LmK4tR", verified: true),
+                TeamMemberRecord(accountId: "a2", email: "you@example.com", role: .admin, pending: false, publicKey: "Zt8yHc1Wn5Qs3dE", verified: true),
+                TeamMemberRecord(accountId: "a3", email: "bob@example.com", role: .member, pending: false, publicKey: "Lm0Pk9Vb2Xc7Ja1", verified: false),
+                TeamMemberRecord(accountId: "a4", email: "cara@example.com", role: .readOnly, pending: true, publicKey: "", verified: false),
+            ],
+            invites: [TeamInviteRecord(id: "i1", email: "dan@example.com", role: .member, expiresAt: "2026-12-13T10:00:00Z")],
+            issuedLink: "https://sync.example/team-invite#t-ops.Kq7XyZ0aBcDeFgHiJ.sEcReTfRaGmEnT")
+        for dark in [true, false] {
+            // The sheet's content in full: the sheet itself scrolls at 620pt.
+            render(
+                TeamsManagementView(selectedTeamId: "t-ops", preview: teamPreview)
+                    .padding(20).frame(maxHeight: .infinity, alignment: .top).background(NK.Palette.app)
+                    .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                "31-teams-\(dark ? "dark" : "light")", CGSize(width: 640, height: 1640), dark)
+        }
+        render(
+            SettingsView(page: .teams).environment(app).environment(sessions).environment(\.colorScheme, .dark),
+            "31b-settings-teams", CGSize(width: 980, height: 640), true)
+        render(
+            ShareHostSheet(hostId: app.vault.hosts.first { $0.label == "db" }!.itemId, initialTeamId: "t-ops")
+                .environment(app).environment(sessions).environment(\.colorScheme, .dark),
+            "32-share-host", CGSize(width: 520, height: 470), true)
+        // A server without teams, and a local vault.
+        teamsFake.unsupported = true
+        await app.teams.refresh()
+        render(
+            TeamsSheet().environment(app).environment(sessions).environment(\.colorScheme, .dark),
+            "31c-teams-unsupported", CGSize(width: 640, height: 300), true)
+        app.teams.isSignedIn = { false }
+        render(
+            TeamsSheet().environment(app).environment(sessions).environment(\.colorScheme, .light),
+            "31d-teams-signed-out", CGSize(width: 640, height: 300), false)
+
+        // Multiplayer: the choices before sharing, a live share with two viewers, and Join.
+        app.teams.isSignedIn = { true }
+        app.multiplayer.backend = teamsFake
+        teamsFake.unsupported = false
+        await app.teams.refresh()
+        if let pane = sessions.orderedTabs.first(where: { !$0.terminal.model.isLocal })?.terminal {
+            pane.model.setPhaseForRendering(.running)
+            let paneId = pane.model.id
+            var options = ShareSettings()
+            options.typing = .chosen
+            options.grants = [TerminalShareGrant(accountId: "a3", canType: true)]
+            render(
+                VStack {
+                    ShareOptionsForm(
+                        settings: .constant(options),
+                        members: [
+                            TeamMemberRecord(accountId: "a1", email: "ann@example.com", role: .owner, pending: false, publicKey: "", verified: true),
+                            TeamMemberRecord(accountId: "a3", email: "bob@example.com", role: .member, pending: false, publicKey: "", verified: true),
+                        ]
+                    )
+                    .padding(20)
+                    Spacer(minLength: 0)
+                }
+                .background(NK.Palette.app)
+                .environment(app).environment(sessions).environment(\.colorScheme, .dark),
+                "33-share-session-options", CGSize(width: 560, height: 760), true)
+            render(
+                ShareSessionSheet(paneId: paneId)
+                    .environment(app).environment(sessions).environment(\.colorScheme, .light),
+                "33b-share-session-sheet", CGSize(width: 560, height: 640), false)
+            let share = sessions.startSharing(paneId: paneId, settings: ShareSettings(allowLink: true, expiry: .oneHour, typing: .chosen))
+            for _ in 0..<100 where share?.isLive != true { try? await Task.sleep(for: .milliseconds(10)) }
+            share?.handle(.presence([
+                ParticipantRecord(id: "owner", isOwner: true, accountId: "me", email: "you@example.com", canType: true),
+                ParticipantRecord(id: "p1", isOwner: false, accountId: "a1", email: "ann@example.com", canType: true),
+                ParticipantRecord(id: "p2", isOwner: false, accountId: "a3", email: "bob@example.com", canType: false),
+            ]))
+            for dark in [true, false] {
+                render(
+                    ShareSessionSheet(paneId: paneId)
+                        .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                    "33c-share-session-live-\(dark ? "dark" : "light")", CGSize(width: 560, height: 640), dark)
+            }
+            let theme = TerminalTheme.named("netkitty-dark")!
+            render(
+                window(app, sessions, dark: true, chrome: Chrome(ChromePalette.derive(from: theme))) { Color.black },
+                "33d-shared-tab", CGSize(width: 1400, height: 120), true)
+            share?.stop()
+        }
+        render(
+            JoinSessionSheet(previewOffered: [
+                OfferedTerminalShare(id: "s9", ownerAccountId: "a1", isOwner: false, canType: false, ownerOnline: true, expiresAt: "")
+            ])
+            .environment(app).environment(sessions).environment(\.colorScheme, .dark),
+            "34-join-session", CGSize(width: 520, height: 360), true)
+        app.teams.isSignedIn = { false }
+
         print("rendered to \(out.path)")
 
         func render<V: View>(_ view: V, _ name: String, _ size: CGSize, _ dark: Bool) {
@@ -1097,4 +1233,72 @@ func snapCloudModel() -> CloudImportModel {
         ],
         imported: ["i-0a1"], status: "Updated 1 address.")
     return model
+}
+
+/// Teams for renders: three vaults and three teams, from memory.
+final class RenderTeams: TeamsBackend, @unchecked Sendable {
+    var itemVaults: [String: String] = [:]
+    var defaultVault: String?
+    var unsupported = false
+
+    func listVaults() throws -> [VaultRecord] {
+        [
+            VaultRecord(id: "p", name: nil, role: "owner", writable: true, isDefault: defaultVault == nil),
+            VaultRecord(id: "ops", name: "Ops", role: "editor", writable: true, isDefault: defaultVault == "ops"),
+            VaultRecord(id: "audit", name: "Audit", role: "viewer", writable: false, isDefault: false),
+        ]
+    }
+
+    func setDefaultVault(vaultId: String?) throws { defaultVault = vaultId }
+    func itemVault(itemId: String) throws -> String? { itemVaults[itemId] }
+
+    func listTeams() async throws -> [TeamRecord] {
+        if unsupported { throw CoreError.Server(status: 404, code: "not_found", message: "not found", retryAfterSecs: nil) }
+        return [
+            TeamRecord(id: "t-ops", vaultId: "ops", name: "Ops", role: .admin, pending: false, keyEpoch: 3, rotationDue: false),
+            TeamRecord(id: "t-audit", vaultId: "audit", name: "Audit", role: .readOnly, pending: false, keyEpoch: 1, rotationDue: false),
+            TeamRecord(id: "t-new", vaultId: "new", name: nil, role: .member, pending: true, keyEpoch: 0, rotationDue: false),
+        ]
+    }
+
+    func createTeam(name: String) async throws -> TeamRecord { throw CoreError.Cancelled }
+    func inviteToTeam(teamId: String, email: String, role: TeamRoleKind) async throws -> String { "" }
+    func acceptTeamInvite(link: String) async throws -> String { "" }
+    func listTeamMembers(teamId: String) async throws -> [TeamMemberRecord] { [] }
+    func listTeamInvites(teamId: String) async throws -> [TeamInviteRecord] { [] }
+    func revokeTeamInvite(teamId: String, inviteId: String) async throws {}
+    func setTeamRole(teamId: String, accountId: String, role: TeamRoleKind) async throws {}
+    func removeTeamMember(teamId: String, accountId: String) async throws -> UInt64 { 0 }
+    func leaveTeam(teamId: String) async throws {}
+    func deleteTeam(teamId: String) async throws {}
+    func syncTeams() async throws -> TeamSyncSummary {
+        TeamSyncSummary(confirmed: 0, keysTaken: 0, rekeyed: 0, rotated: 0, removedVaults: 0, refused: [])
+    }
+    func shareHost(hostId: String, teamId: String, withCredentials: Bool) async throws -> SharedHostRecord {
+        throw CoreError.Cancelled
+    }
+    func startShare(options: TerminalShareOptions, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
+        RenderShareSession()
+    }
+    func joinShare(link: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
+        throw CoreError.Cancelled
+    }
+    func joinShare(shareId: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
+        throw CoreError.Cancelled
+    }
+    func listTerminalShares() async throws -> [OfferedTerminalShare] { [] }
+}
+
+/// A share for renders: a link, and nothing goes anywhere.
+final class RenderShareSession: MultiplayerSessionProtocol, @unchecked Sendable {
+    func allowInput(allow: Bool) {}
+    func isOwner() -> Bool { true }
+    func kick(participantId: String) {}
+    func link() -> String? { "https://sync.example/terminal-share#7c1e9a.Jn4Lq0ZsXwV2.k3YtR8uEiOpA" }
+    func resize(cols: UInt16, rows: UInt16) {}
+    func sendInput(bytes: Data) {}
+    func sendOutput(bytes: Data) {}
+    func setCanType(participantId: String, canType: Bool) {}
+    func shareId() -> String { "7c1e9a" }
+    func stop() {}
 }

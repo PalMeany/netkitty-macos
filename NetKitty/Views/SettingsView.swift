@@ -2,13 +2,14 @@ import LocalAuthentication
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case account, security, terminal, ai, shortcuts
+    case account, teams, security, terminal, ai, shortcuts
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .account: "Account"
+        case .teams: "Teams"
         case .security: "Security"
         case .terminal: "Terminal"
         case .ai: "AI"
@@ -19,6 +20,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .account: "person.crop.circle"
+        case .teams: "person.2"
         case .security: "lock"
         case .terminal: "terminal"
         case .ai: "sparkles"
@@ -77,6 +79,7 @@ struct SettingsView: View {
             Group {
                 switch page {
                 case .account: AccountSettings()
+                case .teams: SettingsCards { TeamsManagementView() }
                 case .security: SettingsCards { SecuritySettings() }
                 case .terminal: SettingsCards { TerminalSettingsView() }
                 case .ai: SettingsCards { AISettingsView() }
