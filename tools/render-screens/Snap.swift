@@ -200,6 +200,51 @@ struct Snap {
                         .environment(\.colorScheme, dark ? .dark : .light),
                     "14c-known-hosts-imported-\(suffix)", CGSize(width: 620, height: 520), dark)
             }
+            // Importing ~/.ssh/config: the review, then the report. Nothing is read from disk.
+            let sshConfig = """
+                Host *
+                  IdentityFile ~/.ssh/id_ed25519
+                Host bastion
+                  HostName 192.0.2.1
+                  User jump
+                Host db
+                  HostName 10.0.0.5
+                  Port 2222
+                  User postgres
+                  ProxyJump bastion
+                  LocalForward 15432 localhost:5432
+                  SetEnv APP_ENV=prod
+                Host web-1
+                  HostName 192.0.2.11
+                  User root
+                Host lab
+                  HostName 192.0.2.40
+                  ProxyCommand nc %h %p
+                  ForwardAgent yes
+                Host *.internal
+                  User ops
+                """
+            var configReview = SshConfigReview(
+                parseSshConfig(contents: sshConfig),
+                existing: SshConfigImportFlow.importer(vault: app.vault).savedHosts(), localUser: "me")
+            configReview.toggle("bastion")
+            let configRequest = SshConfigImportRequest(fileName: "config", review: configReview)
+            render(
+                SshConfigImportSheet(request: configRequest).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "15-ssh-config-review-\(suffix)", CGSize(width: 620, height: 620), dark)
+            var configReport = SshConfigImportReport()
+            configReport.hostsCreated = ["bastion", "db", "lab"]
+            configReport.hostsExisting = ["web-1"]
+            configReport.keysImported = ["id_ed25519"]
+            configReport.certificates = ["id_ed25519-cert.pub"]
+            configReport.identitiesCreated = ["jump · id_ed25519", "postgres · id_ed25519"]
+            configReport.forwards = ["db Local 15432 → localhost:5432"]
+            configReport.problems = ["Key id_work could not be imported. If it has a passphrase, import it in Keychain and pick it for the host."]
+            render(
+                SshConfigImportSheet(request: configRequest, report: configReport).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "15b-ssh-config-imported-\(suffix)", CGSize(width: 620, height: 520), dark)
             // The New Rule wizard: the kind with its picture, for each kind, then the fields
             // with what is missing.
             for kind in ForwardForm.Kind.allCases where dark || kind == .local {
