@@ -617,7 +617,7 @@ final class SessionManager {
     private func closeAll() {
         strip.sessions.forEach(discard)
         closedTabs.forgetAll()
-        closeFiles()
+        panes.closeRemotes()
         recent.forget()
         workspaces.forgetAll()
         strip.select(.vaults)

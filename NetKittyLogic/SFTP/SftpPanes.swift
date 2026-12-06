@@ -118,6 +118,13 @@ final class SftpPanes {
         return next.remote
     }
 
+    /// Closes every host, as when the vault they came from leaves this Mac. The left pane
+    /// goes back to this Mac, the right one to the picker, as at the start.
+    func closeRemotes() {
+        if left.remote != nil { show(.local, on: .left) }
+        if right.remote != nil { show(nil, on: .right) }
+    }
+
     private func set(_ content: Content, on side: SftpPaneSide) {
         if side == .left { left = content } else { right = content }
     }

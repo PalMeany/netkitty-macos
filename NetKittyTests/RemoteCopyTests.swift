@@ -320,6 +320,19 @@ final class RemoteCopyTests: XCTestCase {
         XCTAssertEqual(panes.right.source, .local, "a host that can't open changes nothing")
     }
 
+    func testClosingEveryHostLeavesTheStartingPanes() {
+        let panes = SftpPanes(
+            local: LocalBrowserModel(folder: staging), makeLocal: { LocalBrowserModel(folder: self.staging) },
+            makeRemote: { SftpBrowserModel(hostId: $0, title: $0, pool: ConnectionPool()) })
+        let left = panes.show(.host("a"), on: .left)
+        let right = panes.show(.host("b"), on: .right)
+        panes.closeRemotes()
+        XCTAssertEqual(left?.phase, .closed)
+        XCTAssertEqual(right?.phase, .closed)
+        XCTAssertEqual(panes.left.source, .local)
+        XCTAssertNil(panes.right.source)
+    }
+
     func testSwitchingAPaneDropsWhatWasSentToIt() {
         let panes = SftpPanes(
             local: LocalBrowserModel(folder: staging), makeLocal: { LocalBrowserModel(folder: self.staging) },
