@@ -56,4 +56,8 @@ enum Fixtures {
         j9e2FRGZOeV0tSw034tNVfa1jfkn9+VqsjjKyDE1i7H4UiHfAee70Q==
         -----END RSA PRIVATE KEY-----
         """
+
+    /// Two more public keys, for host keys.
+    static let hostKeyA = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGp4yrtFmF7fCm0sMbvD0YptRq4SRgVEYp3LB+mEzFLE"
+    static let hostKeyB = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFwbHshiDqvkcAoC6amrosqXPwNnXoOImQW8OsKozJ6WnXb3yhM0ONc8lAbljrAV2iA3eeVbGOA5WtNi0UxlSNk="
 }

@@ -170,6 +170,36 @@ struct Snap {
                     KnownHostsView()
                 }
             }, "14-known-hosts-\(suffix)", size, dark)
+            // Importing known_hosts: the review, then what happened.
+            let knownFile = """
+                # work
+                192.0.2.11 \(RenderFixtures.hostKeyA)
+                192.0.2.12 \(RenderFixtures.hostKeyA)
+                [192.0.2.12]:2222 \(RenderFixtures.hostKeyB)
+                git.example.com \(RenderFixtures.hostKeyB)
+                @cert-authority *.example.com \(RenderFixtures.hostKeyA)
+                """
+            if let parse = try? app.vault.parseKnownHosts(contents: knownFile) {
+                let request = KnownHostsImportRequest(
+                    fileName: "known_hosts", review: KnownHostsReview(parse, trusted: app.vault.knownHosts))
+                render(
+                    KnownHostsImportSheet(request: request).environment(app)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                    "14b-known-hosts-review-\(suffix)", CGSize(width: 620, height: 520), dark)
+                let entries = parse.entries
+                let result = KnownHostsImport(
+                    imported: Array(entries.dropFirst()), alreadyTrusted: 0,
+                    conflicts: [KnownHostConflict(
+                        line: entries[0].line, host: entries[0].host, port: entries[0].port,
+                        algorithm: entries[0].algorithm,
+                        trustedFingerprint: "SHA256:q3Xc2pVu9k1Lr7mN0bT4yH6sDfG8aZeW5",
+                        fileFingerprint: entries[0].fingerprintSha256)],
+                    invalid: [ImportSkip(line: 9, reason: "the key does not read as ssh-ed25519")])
+                render(
+                    KnownHostsImportSheet(request: request, result: result).environment(app)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                    "14c-known-hosts-imported-\(suffix)", CGSize(width: 620, height: 520), dark)
+            }
             // The New Rule wizard: the kind with its picture, for each kind, then the fields
             // with what is missing.
             for kind in ForwardForm.Kind.allCases where dark || kind == .local {
@@ -673,6 +703,9 @@ enum RenderFixtures {
         """
 
     static let expiredCertificate = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIM5wBOi9+sWAemaKoYp2dqlUlCGm83VfnC3xWcHlxVBAAAAAIPd/fXOpjsFybc7bk38odCYfgW6BmDYAaaLgLLjYZ87OAAAAAAAAAAcAAAABAAAACmZpeHR1cmUtaWQAAAASAAAABmRlcGxveQAAAARyb290AAAAAF4LttAAAAAAXjSVUAAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDo7A4Jn9OnFCyOHKh1XUAliYpNvU5B+36c2r5H6nrpXAAAAUwAAAAtzc2gtZWQyNTUxOQAAAECmdy1AnR4ucFGA/UUVfkKJjduJJxrxgadgS56k04oKduznwB8KvoKzEXYb1zA1uBFoYeMrYTOmu7Q5G6RnwmkA fixture"
+
+    static let hostKeyA = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGp4yrtFmF7fCm0sMbvD0YptRq4SRgVEYp3LB+mEzFLE"
+    static let hostKeyB = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFwbHshiDqvkcAoC6amrosqXPwNnXoOImQW8OsKozJ6WnXb3yhM0ONc8lAbljrAV2iA3eeVbGOA5WtNi0UxlSNk="
 
     static let foreverCertificate = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIDaLBIdQLDk61Qb0SX81Sy3DMC/eGrLlmxMZmewZhtJCAAAAIPd/fXOpjsFybc7bk38odCYfgW6BmDYAaaLgLLjYZ87OAAAAAAAAAAgAAAABAAAACmZpeHR1cmUtaWQAAAAAAAAAAAAAAAD//////////wAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDo7A4Jn9OnFCyOHKh1XUAliYpNvU5B+36c2r5H6nrpXAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEA7WNGK4YsM798pAQFwx5d/9aHsepf0wTzdFW+B6RYPeTjY6VSZGlwj0xsPcN79n7me4LEKwaerBk//KdPqsLwH fixture"
 }
