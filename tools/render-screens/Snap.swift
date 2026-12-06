@@ -132,6 +132,36 @@ struct Snap {
                     KeychainScreen(inspected: .newKey(importing: true))
                 }
             }, "12b-new-key-\(suffix)", size, dark)
+            let certified = app.vault.sshKeys.first { $0.label == "Bastion cert" }!
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen(inspected: .key(certified))
+                }
+            }, "12c-key-certificate-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen()
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    NewKeyInspector(importing: false, type: .ecdsaP384) { _ in }
+                }
+            }, "12d-generate-type-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen()
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    InspectorPanel(title: "Key", onClose: {}) {} content: {
+                        KeyCertificateSection(
+                            keyId: key.itemId, readOnly: false, editing: true,
+                            text: RenderFixtures.foreverCertificate)
+                    } footer: {}
+                }
+            }, "12e-certificate-paste-\(suffix)", size, dark)
             let rule = app.vault.forwards.first!
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
@@ -147,6 +177,81 @@ struct Snap {
                     KnownHostsView()
                 }
             }, "14-known-hosts-\(suffix)", size, dark)
+            // Importing known_hosts: the review, then what happened.
+            let knownFile = """
+                # work
+                192.0.2.11 \(RenderFixtures.hostKeyA)
+                192.0.2.12 \(RenderFixtures.hostKeyA)
+                [192.0.2.12]:2222 \(RenderFixtures.hostKeyB)
+                git.example.com \(RenderFixtures.hostKeyB)
+                @cert-authority *.example.com \(RenderFixtures.hostKeyA)
+                """
+            if let parse = try? app.vault.parseKnownHosts(contents: knownFile) {
+                let request = KnownHostsImportRequest(
+                    fileName: "known_hosts", review: KnownHostsReview(parse, trusted: app.vault.knownHosts))
+                render(
+                    KnownHostsImportSheet(request: request).environment(app)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                    "14b-known-hosts-review-\(suffix)", CGSize(width: 620, height: 520), dark)
+                let entries = parse.entries
+                let result = KnownHostsImport(
+                    imported: Array(entries.dropFirst()), alreadyTrusted: 0,
+                    conflicts: [KnownHostConflict(
+                        line: entries[0].line, host: entries[0].host, port: entries[0].port,
+                        algorithm: entries[0].algorithm,
+                        trustedFingerprint: "SHA256:q3Xc2pVu9k1Lr7mN0bT4yH6sDfG8aZeW5",
+                        fileFingerprint: entries[0].fingerprintSha256)],
+                    invalid: [ImportSkip(line: 9, reason: "the key does not read as ssh-ed25519")])
+                render(
+                    KnownHostsImportSheet(request: request, result: result).environment(app)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                    "14c-known-hosts-imported-\(suffix)", CGSize(width: 620, height: 520), dark)
+            }
+            // Importing ~/.ssh/config: the review, then the report. Nothing is read from disk.
+            let sshConfig = """
+                Host *
+                  IdentityFile ~/.ssh/id_ed25519
+                Host bastion
+                  HostName 192.0.2.1
+                  User jump
+                Host db
+                  HostName 10.0.0.5
+                  Port 2222
+                  User postgres
+                  ProxyJump bastion
+                  LocalForward 15432 localhost:5432
+                  SetEnv APP_ENV=prod
+                Host web-1
+                  HostName 192.0.2.11
+                  User root
+                Host lab
+                  HostName 192.0.2.40
+                  ProxyCommand nc %h %p
+                  ForwardAgent yes
+                Host *.internal
+                  User ops
+                """
+            var configReview = SshConfigReview(
+                parseSshConfig(contents: sshConfig),
+                existing: SshConfigImportFlow.importer(vault: app.vault).savedHosts(), localUser: "me")
+            configReview.toggle("bastion")
+            let configRequest = SshConfigImportRequest(fileName: "config", review: configReview)
+            render(
+                SshConfigImportSheet(request: configRequest).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "15-ssh-config-review-\(suffix)", CGSize(width: 620, height: 620), dark)
+            var configReport = SshConfigImportReport()
+            configReport.hostsCreated = ["bastion", "db", "lab"]
+            configReport.hostsExisting = ["web-1"]
+            configReport.keysImported = ["id_ed25519"]
+            configReport.certificates = ["id_ed25519-cert.pub"]
+            configReport.identitiesCreated = ["jump · id_ed25519", "postgres · id_ed25519"]
+            configReport.forwards = ["db Local 15432 → localhost:5432"]
+            configReport.problems = ["Key id_work could not be imported. If it has a passphrase, import it in Keychain and pick it for the host."]
+            render(
+                SshConfigImportSheet(request: configRequest, report: configReport).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "15b-ssh-config-imported-\(suffix)", CGSize(width: 620, height: 520), dark)
             // The New Rule wizard: the kind with its picture, for each kind, then the fields
             // with what is missing.
             for kind in ForwardForm.Kind.allCases where dark || kind == .local {
@@ -600,6 +705,10 @@ struct Snap {
         let root = try app.vault.save(identity)
         try app.vault.generateKey(label: "MacBook")
         try app.vault.generateKey(label: "CI deploy")
+        // A throwaway test key with an expired certificate, from NetKittyTests/Fixtures.swift.
+        let certified = try app.vault.importKey(
+            label: "Bastion cert", privateOpenssh: RenderFixtures.key, passphrase: nil)
+        try app.vault.setCertificate(keyId: certified, certificateOpenssh: RenderFixtures.expiredCertificate)
 
         func group(_ name: String, parent: String? = nil) throws -> String {
             var record = GroupRecord.draft(parentId: parent)
@@ -679,7 +788,31 @@ struct Snap {
             snippet.package = label == "Disk usage" ? nil : "Web"
             snippet.script = script
             snippet.tags = tags
+            if label == "Restart nginx" {
+                snippet.targetHostIds = app.vault.hosts.filter { ["web-1", "web-prod"].contains($0.label) }.map(\.itemId)
+            }
             try app.vault.save(snippet)
         }
     }
+}
+
+/// A throwaway test key and its expired certificate, copied from NetKittyTests/Fixtures.swift.
+/// They sign in nowhere.
+enum RenderFixtures {
+    static let key = """
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+        QyNTUxOQAAACD3f31zqY7Bcm3O25N/KHQmH4FugZg2AGmi4Cy42GfOzgAAAJBm/+2nZv/t
+        pwAAAAtzc2gtZWQyNTUxOQAAACD3f31zqY7Bcm3O25N/KHQmH4FugZg2AGmi4Cy42GfOzg
+        AAAEBNa3cwB2CLDIWtVsWQGLakirNGYSXEb39A1qwMUGqhtPd/fXOpjsFybc7bk38odCYf
+        gW6BmDYAaaLgLLjYZ87OAAAAB2ZpeHR1cmUBAgMEBQY=
+        -----END OPENSSH PRIVATE KEY-----
+        """
+
+    static let expiredCertificate = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIM5wBOi9+sWAemaKoYp2dqlUlCGm83VfnC3xWcHlxVBAAAAAIPd/fXOpjsFybc7bk38odCYfgW6BmDYAaaLgLLjYZ87OAAAAAAAAAAcAAAABAAAACmZpeHR1cmUtaWQAAAASAAAABmRlcGxveQAAAARyb290AAAAAF4LttAAAAAAXjSVUAAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDo7A4Jn9OnFCyOHKh1XUAliYpNvU5B+36c2r5H6nrpXAAAAUwAAAAtzc2gtZWQyNTUxOQAAAECmdy1AnR4ucFGA/UUVfkKJjduJJxrxgadgS56k04oKduznwB8KvoKzEXYb1zA1uBFoYeMrYTOmu7Q5G6RnwmkA fixture"
+
+    static let hostKeyA = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGp4yrtFmF7fCm0sMbvD0YptRq4SRgVEYp3LB+mEzFLE"
+    static let hostKeyB = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFwbHshiDqvkcAoC6amrosqXPwNnXoOImQW8OsKozJ6WnXb3yhM0ONc8lAbljrAV2iA3eeVbGOA5WtNi0UxlSNk="
+
+    static let foreverCertificate = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIDaLBIdQLDk61Qb0SX81Sy3DMC/eGrLlmxMZmewZhtJCAAAAIPd/fXOpjsFybc7bk38odCYfgW6BmDYAaaLgLLjYZ87OAAAAAAAAAAgAAAABAAAACmZpeHR1cmUtaWQAAAAAAAAAAAAAAAD//////////wAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDo7A4Jn9OnFCyOHKh1XUAliYpNvU5B+36c2r5H6nrpXAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEA7WNGK4YsM798pAQFwx5d/9aHsepf0wTzdFW+B6RYPeTjY6VSZGlwj0xsPcN79n7me4LEKwaerBk//KdPqsLwH fixture"
 }

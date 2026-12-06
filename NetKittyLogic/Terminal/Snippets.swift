@@ -64,6 +64,14 @@ extension SnippetText {
         snippet.label.isEmpty ? preview(snippet.script, limit: 40) : snippet.label
     }
 
+    /// A snippet's targets that still name a saved host, in order and once each. Targets
+    /// may dangle, because hosts sync on their own and may have been deleted.
+    static func liveTargets(_ ids: [String], in hosts: [HostRecord]) -> [String] {
+        let saved = Set(hosts.compactMap(\.id))
+        var seen = Set<String>()
+        return ids.filter { saved.contains($0) && seen.insert($0).inserted }
+    }
+
     static func packages(_ snippets: [SnippetRecord]) -> [String] {
         Array(Set(snippets.compactMap(\.package)))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }

@@ -18,6 +18,7 @@ struct HostsScreen: View {
     @State private var deleting: [HostRecord] = []
     @State private var deletingGroup: GroupRecord?
     @State private var error: String?
+    @State private var importingConfig: SshConfigImportRequest?
     @FocusState private var searchFocused: Bool
 
     private var listing: HostListing {
@@ -87,6 +88,13 @@ struct HostsScreen: View {
                 inspected = .group(.draft(parentId: groupId))
             }
         }
+        .onChange(of: requests.importSshConfig) { _, requested in
+            if requested {
+                requests.importSshConfig = false
+                importSshConfig()
+            }
+        }
+        .sheet(item: $importingConfig) { SshConfigImportSheet(request: $0) }
         .onChange(of: requests.quickConnect) { _, target in
             if let target {
                 requests.quickConnect = nil
@@ -112,6 +120,9 @@ struct HostsScreen: View {
             } else if requests.newGroup {
                 requests.newGroup = false
                 inspected = .group(.draft(parentId: groupId))
+            } else if requests.importSshConfig {
+                requests.importSshConfig = false
+                importSshConfig()
             }
         }
         .alert(
@@ -208,6 +219,18 @@ struct HostsScreen: View {
 
     // MARK: Toolbar
 
+    /// Picks an SSH config, then reviews it in a sheet. Nothing is read before the pick.
+    private func importSshConfig() {
+        Task { @MainActor in
+            do {
+                importingConfig = try await SshConfigFilePicker.choose(vault: app.vault)
+                error = nil
+            } catch {
+                self.error = error.displayMessage
+            }
+        }
+    }
+
     private var toolbar: some View {
         HStack(spacing: NK.space.sm) {
             NKSplitButton(title: "New host", identifier: "addHost") {
@@ -215,6 +238,8 @@ struct HostsScreen: View {
             } menu: {
                 Button("New Host") { inspected = .host(.draft(groupId: groupId)) }
                 Button("New Group") { inspected = .group(.draft(parentId: groupId)) }
+                Divider()
+                Button("Import from SSH Config…", action: importSshConfig)
             }
             Button {
                 sessions.openLocalTerminal()

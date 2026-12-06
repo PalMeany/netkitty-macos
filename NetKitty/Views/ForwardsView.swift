@@ -722,11 +722,27 @@ struct KnownHostsView: View {
     @State private var inspected: KnownHostRecord?
     @State private var forgetting: KnownHostRecord?
     @State private var error: String?
+    @State private var importing: KnownHostsImportRequest?
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack {
+                    Button {
+                        Task { @MainActor in
+                            do {
+                                importing = try await KnownHostsFilePicker.choose(vault: app.vault)
+                                error = nil
+                            } catch {
+                                self.error = error.displayMessage
+                            }
+                        }
+                    } label: {
+                        Label("Import", systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(NKToolbarButtonStyle(prominent: true))
+                    .help("Trust keys from a known_hosts file")
+                    .accessibilityIdentifier("importKnownHosts")
                     Spacer()
                     NKSearchField(text: $search, prompt: "Search known hosts", focus: $searchFocused).frame(maxWidth: 260)
                         .focusesOnFind($searchFocused)
@@ -737,6 +753,7 @@ struct KnownHostsView: View {
                 .background(NK.Palette.sidebar)
                 .overlay(alignment: .bottom) { Divider().overlay(NK.Palette.subtleBorder) }
                 if app.vault.knownHosts.isEmpty {
+                    FormError(message: error).padding(.top, NK.space.md)
                     NKEmptyState(
                         symbol: "checkmark.shield", title: "No known hosts yet",
                         message: "When you trust a server’s key, it appears here, on all your devices.")
@@ -808,6 +825,7 @@ struct KnownHostsView: View {
         }
         .background(NK.Palette.app)
         .animation(.easeOut(duration: NK.T.Motion.panel), value: inspected?.id)
+        .sheet(item: $importing) { KnownHostsImportSheet(request: $0) }
         .alert(
             "Forget this host?",
             isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),

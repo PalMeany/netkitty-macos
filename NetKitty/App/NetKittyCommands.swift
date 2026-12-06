@@ -8,6 +8,8 @@ final class MainWindowRequests {
     static let shared = MainWindowRequests()
     var newHost = false
     var newGroup = false
+    /// Pick an SSH config and review its hosts, on Vaults → Hosts.
+    var importSshConfig = false
     /// Put the cursor in the omnibox on Vaults.
     var focusSearch = false
     /// ⌘K, ⌘J, ⌘T and `+` open the palette.
@@ -46,6 +48,14 @@ struct NetKittyCommands: Commands {
                 MainWindowRequests.shared.newGroup = true
             }
             .shortcut(.newGroup)
+            .disabled(app.isLocked || app.awaitingFirstVault)
+
+            Button("Import from SSH Config…") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .hosts
+                MainWindowRequests.shared.importSshConfig = true
+            }
             .disabled(app.isLocked || app.awaitingFirstVault)
 
             Button("New Tab…") {

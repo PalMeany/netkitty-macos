@@ -8,7 +8,7 @@ enum KeychainListing {
         _ keys: [SshKeyRecord], matching query: String, sort: HostSort = .nameAscending
     ) -> [SshKeyRecord] {
         VaultListing.sorted(
-            keys.filter { matches(query, [$0.label, $0.algorithm, $0.fingerprintSha256]) },
+            keys.filter { matches(query, [$0.label, $0.algorithm, keyType($0), $0.fingerprintSha256]) },
             by: sort, name: \.label, tiebreak: \.itemId)
     }
 
@@ -20,10 +20,15 @@ enum KeychainListing {
             by: sort, name: \.label, tiebreak: \.itemId)
     }
 
-    /// "Type ED25519", as Termius writes it.
-    static func keySubtitle(_ key: SshKeyRecord) -> String {
-        let type = key.algorithm.replacingOccurrences(of: "ssh-", with: "").uppercased()
+    /// "Type ED25519", as Termius writes it, with the RSA size or the ECDSA curve.
+    static func keyType(_ key: SshKeyRecord) -> String {
+        let type = KeyDescription.typeName(algorithm: key.algorithm, publicOpenssh: key.publicOpenssh)
         return type.isEmpty ? "Type unknown" : "Type \(type)"
+    }
+
+    /// The card's line: the type, and whether a certificate is attached.
+    static func keySubtitle(_ key: SshKeyRecord) -> String {
+        key.certificateOpenssh == nil ? keyType(key) : keyType(key) + " · Certificate"
     }
 
     /// The username, then what signs in: a key, a saved password, or a prompt.

@@ -187,7 +187,11 @@ struct SnippetInspector: View {
         self.onClose = onClose
         _record = State(initialValue: record)
         _package = State(initialValue: record.package ?? "")
+        _targets = State(initialValue: record.targetHostIds)
     }
+
+    /// The saved targets whose hosts are still in the vault, in order.
+    private var liveTargets: [String] { SnippetText.liveTargets(targets, in: app.vault.hosts) }
 
     private var hasScript: Bool { !record.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -250,7 +254,7 @@ struct SnippetInspector: View {
                 Text("Pick hosts and run the snippet on each, in a tab of its own.")
                     .font(NK.Fonts.caption)
                     .foregroundStyle(NK.Palette.secondaryText)
-                ForEach(targets, id: \.self) { id in
+                ForEach(liveTargets, id: \.self) { id in
                     if let host = app.vault.host(id) {
                         HStack(spacing: NK.space.sm) {
                             OSBadge(hostLabel: host.label, tags: host.tags, size: 24)
@@ -260,7 +264,7 @@ struct SnippetInspector: View {
                             }
                             Spacer()
                             Button {
-                                targets.removeAll { $0 == id }
+                                targets = liveTargets.filter { $0 != id }
                             } label: {
                                 Image(systemName: "xmark")
                             }
@@ -270,8 +274,8 @@ struct SnippetInspector: View {
                     }
                 }
                 Menu {
-                    ForEach(app.vault.hosts.filter { !targets.contains($0.itemId) }, id: \.itemId) { host in
-                        Button(host.label) { targets.append(host.itemId) }
+                    ForEach(app.vault.hosts.filter { !liveTargets.contains($0.itemId) }, id: \.itemId) { host in
+                        Button(host.label) { targets = liveTargets + [host.itemId] }
                     }
                 } label: {
                     // A field, as Termius draws the host picker of a snippet's targets.
@@ -296,20 +300,22 @@ struct SnippetInspector: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .frame(maxWidth: .infinity)
-                .disabled(app.vault.hosts.count == targets.count)
+                .disabled(app.vault.hosts.count == liveTargets.count)
                 .accessibilityIdentifier("snippetAddTarget")
             }
             FormError(message: error)
         } footer: {
-            Button(targets.count > 1 ? "Run on \(targets.count) hosts" : "Run") { run() }
+            let count = liveTargets.count
+            Button(count > 1 ? "Run on \(count) hosts" : "Run") { run() }
                 .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
-                .disabled(targets.isEmpty || !hasScript)
+                .disabled(count == 0 || !hasScript)
                 .accessibilityIdentifier("runSnippet")
         }
         .onChange(of: record.label) { _, _ in scheduleSave() }
         .onChange(of: record.script) { _, _ in scheduleSave() }
         .onChange(of: record.tags) { _, _ in scheduleSave() }
         .onChange(of: package) { _, _ in scheduleSave() }
+        .onChange(of: targets) { _, _ in scheduleSave() }
         .onDisappear { pendingSave?.cancel(); saveNow() }
     }
 
@@ -320,6 +326,7 @@ struct SnippetInspector: View {
         var copy = record
         copy.id = nil
         copy.package = package
+        copy.targetHostIds = liveTargets
         copy.label = record.label.isEmpty ? "" : "\(record.label) copy"
         do {
             let id = try app.vault.save(copy)
@@ -345,6 +352,7 @@ struct SnippetInspector: View {
         var snippet = record
         snippet.label = snippet.label.trimmingCharacters(in: .whitespaces)
         snippet.package = package
+        snippet.targetHostIds = liveTargets
         if let existing = app.vault.snippets.first(where: { $0.id == snippet.id }), existing == snippet { return }
         do {
             snippet.id = try app.vault.save(snippet)
@@ -361,7 +369,7 @@ struct SnippetInspector: View {
     private func run() {
         pendingSave?.cancel()
         saveNow()
-        sessions.run(record.script, on: targets)
+        sessions.run(record.script, on: liveTargets)
     }
 
     private func close() {
