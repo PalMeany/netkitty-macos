@@ -218,6 +218,7 @@ struct HostsScreen: View {
                 Button("New Group") { inspected = .group(.draft(parentId: groupId)) }
                 Divider()
                 Button("Import Hosts…") { MainWindowRequests.shared.importHosts = true }
+                Button("Cloud Import…") { MainWindowRequests.shared.cloudImport = true }
             }
             Button {
                 sessions.openLocalTerminal()

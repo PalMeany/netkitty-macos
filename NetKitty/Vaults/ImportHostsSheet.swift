@@ -342,7 +342,7 @@ private struct CandidateRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: NK.space.md) {
             Toggle(
-                "", isOn: Binding(get: { candidate.isIncluded && candidate.canInclude }, set: onToggle)
+                "", isOn: Binding(get: { candidate.isIncluded && candidate.canInclude }, set: { onToggle($0) })
             )
             .toggleStyle(.checkbox)
             .labelsHidden()
@@ -393,10 +393,11 @@ private struct CandidateRow: View {
 
 // MARK: Presenting
 
-/// Opens Import Hosts from the New menu or the File menu.
+/// Opens Import Hosts and Cloud Import from the New menu or the File menu.
 struct HostImportSheets: ViewModifier {
     let groupId: String?
     @State private var importing = false
+    @State private var cloud = false
 
     func body(content: Content) -> some View {
         @Bindable var requests = MainWindowRequests.shared
@@ -407,7 +408,14 @@ struct HostImportSheets: ViewModifier {
                     importing = true
                 }
             }
+            .onChange(of: requests.cloudImport, initial: true) { _, requested in
+                if requested {
+                    requests.cloudImport = false
+                    cloud = true
+                }
+            }
             .sheet(isPresented: $importing) { ImportHostsSheet(parentGroupId: groupId) }
+            .sheet(isPresented: $cloud) { CloudImportSheet() }
     }
 }
 

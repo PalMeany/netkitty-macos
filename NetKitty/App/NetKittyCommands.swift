@@ -8,8 +8,9 @@ final class MainWindowRequests {
     static let shared = MainWindowRequests()
     var newHost = false
     var newGroup = false
-    /// Import Hosts…, from the File menu.
+    /// Import Hosts… and Cloud Import…, from the File menu.
     var importHosts = false
+    var cloudImport = false
     /// Put the cursor in the omnibox on Vaults.
     var focusSearch = false
     /// ⌘K, ⌘J, ⌘T and `+` open the palette.
@@ -55,6 +56,14 @@ struct NetKittyCommands: Commands {
                 sessions.strip.select(.vaults)
                 MainWindowRequests.shared.section = .hosts
                 MainWindowRequests.shared.importHosts = true
+            }
+            .disabled(app.isLocked || app.awaitingFirstVault)
+
+            Button("Cloud Import…") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .hosts
+                MainWindowRequests.shared.cloudImport = true
             }
             .disabled(app.isLocked || app.awaitingFirstVault)
 

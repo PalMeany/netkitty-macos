@@ -274,6 +274,15 @@ struct Snap {
                 ImportHostsSheet(parentGroupId: nil, flow: reviewFlow).environment(app)
                     .environment(\.colorScheme, dark ? .dark : .light),
                 "17b-import-review-\(suffix)", CGSize(width: 760, height: 580), dark)
+            // Cloud Import: an AWS account listed, and the form for a new Azure one. No network.
+            let cloud = snapCloudModel()
+            render(
+                CloudImportSheet(model: cloud).environment(app).environment(\.colorScheme, dark ? .dark : .light),
+                "18-cloud-import-\(suffix)", CGSize(width: 900, height: 620), dark)
+            render(
+                CloudImportSheet(model: snapCloudModel(), adding: true).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "18b-cloud-add-\(suffix)", CGSize(width: 900, height: 620), dark)
         }
 
         // Terminal tabs: the chrome takes the theme's colors.
@@ -666,3 +675,47 @@ let snapPuttyExport = #"""
     "SerialLine"="COM3"
     "SerialSpeed"=dword:00002580
     """#
+
+/// Cloud Import never reaches a network in the render script.
+struct SnapNoNetwork: HTTPClient {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        throw CloudError.network(host: request.url?.host ?? "", reason: "the render script has no network")
+    }
+}
+
+@MainActor
+func snapCloudModel() -> CloudImportModel {
+    let model = CloudImportModel(
+        store: CloudAccountStore(defaults: MemoryPreferences(), secrets: MemorySecretStore()), client: SnapNoNetwork())
+    var digitalOcean = CloudAccountForm()
+    digitalOcean.provider = .digitalOcean
+    digitalOcean.name = "Side projects"
+    digitalOcean.token = "example"
+    model.add(digitalOcean)
+    var aws = CloudAccountForm()
+    aws.name = "Production"
+    aws.accessKeyId = "AKIDEXAMPLE"
+    aws.secretAccessKey = "example"
+    aws.regions = "eu-west-1, us-east-1"
+    model.add(aws)
+    model.showForRendering(
+        [
+            CloudInstance(id: "i-0a1", name: "api-eu-1", region: "eu-west-1", publicAddress: "203.0.113.21",
+                          privateAddress: "10.0.1.21", state: "running", username: "ubuntu", keyName: "deploy",
+                          image: "ubuntu/images/hvm-ssd/ubuntu-noble-24.04-amd64-server"),
+            CloudInstance(id: "i-0a2", name: "api-eu-2", region: "eu-west-1", publicAddress: "203.0.113.22",
+                          privateAddress: "10.0.1.22", state: "running", username: "ubuntu", keyName: "deploy",
+                          image: "ubuntu/images/hvm-ssd/ubuntu-noble-24.04-amd64-server"),
+            CloudInstance(id: "i-0b1", name: "batch", region: "eu-west-1", publicAddress: nil,
+                          privateAddress: "10.0.2.5", state: "stopped", username: "ec2-user", keyName: nil,
+                          image: "al2023-ami-2023.6-kernel-6.1-x86_64"),
+            CloudInstance(id: "i-0c1", name: "", region: "us-east-1", publicAddress: "198.51.100.40",
+                          privateAddress: "172.31.4.9", state: "running", username: nil, keyName: nil,
+                          image: "my-golden-image"),
+            CloudInstance(id: "i-0d1", name: "ad-1", region: "us-east-1", publicAddress: "198.51.100.41",
+                          privateAddress: "172.31.4.10", state: "running", username: nil, keyName: nil,
+                          image: "Windows_Server-2022", isWindows: true),
+        ],
+        imported: ["i-0a1"], status: "Updated 1 address.")
+    return model
+}
