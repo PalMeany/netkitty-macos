@@ -180,6 +180,37 @@ final class VaultModel {
         return id
     }
 
+    /// Makes a key of any type. RSA 4096 can take seconds, which run on a core thread.
+    @discardableResult
+    func generateKey(label: String, type: SshKeyType) async throws -> String {
+        let id = try await requireCore().generateSshKeyOfType(label: label, keyType: type)
+        try changed()
+        return id
+    }
+
+    /// Attaches an OpenSSH user certificate to a saved key, or removes it with `nil`. The
+    /// core checks that the certificate is for that key.
+    @discardableResult
+    func setCertificate(keyId: String, certificateOpenssh: String?) throws -> SshCertificateFacts {
+        let facts = try requireCore().setSshCertificate(keyId: keyId, certificateOpenssh: certificateOpenssh)
+        try changed()
+        return facts
+    }
+
+    /// Reads a `known_hosts` file's text, with every saved host as a candidate for its
+    /// hashed names. Saves nothing.
+    func parseKnownHosts(contents: String) throws -> KnownHostsParse {
+        try requireCore().parseKnownHostsForVault(contents: contents)
+    }
+
+    /// Trusts the chosen `known_hosts` entries. A host that already trusts another key of
+    /// the same type is a conflict, and keeps its key.
+    func importKnownHosts(_ entries: [KnownHostsFileEntry]) throws -> KnownHostsImport {
+        let result = try requireCore().importKnownHosts(entries: entries)
+        try changed()
+        return result
+    }
+
     @discardableResult
     func importKey(label: String, privateOpenssh: String, passphrase: String?) throws -> String {
         let id = try requireCore().importSshKey(

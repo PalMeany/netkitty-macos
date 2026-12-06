@@ -12,7 +12,7 @@ final class KeychainListingTests: XCTestCase {
 
     func testKeySubtitleNamesTheType() {
         XCTAssertEqual(KeychainListing.keySubtitle(key("a", "ssh-ed25519")), "Type ED25519")
-        XCTAssertEqual(KeychainListing.keySubtitle(key("a", "rsa-sha2-512")), "Type RSA-SHA2-512")
+        XCTAssertEqual(KeychainListing.keySubtitle(key("a", "rsa-sha2-512")), "Type RSA")
         XCTAssertEqual(KeychainListing.keySubtitle(key("a", "")), "Type unknown")
     }
 

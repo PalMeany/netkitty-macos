@@ -125,6 +125,36 @@ struct Snap {
                     KeychainScreen(inspected: .newKey(importing: true))
                 }
             }, "12b-new-key-\(suffix)", size, dark)
+            let certified = app.vault.sshKeys.first { $0.label == "Bastion cert" }!
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen(inspected: .key(certified))
+                }
+            }, "12c-key-certificate-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen()
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    NewKeyInspector(importing: false, type: .ecdsaP384) { _ in }
+                }
+            }, "12d-generate-type-\(suffix)", size, dark)
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen()
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    InspectorPanel(title: "Key", onClose: {}) {} content: {
+                        KeyCertificateSection(
+                            keyId: key.itemId, readOnly: false, editing: true,
+                            text: RenderFixtures.foreverCertificate)
+                    } footer: {}
+                }
+            }, "12e-certificate-paste-\(suffix)", size, dark)
             let rule = app.vault.forwards.first!
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
@@ -555,6 +585,10 @@ struct Snap {
         let root = try app.vault.save(identity)
         try app.vault.generateKey(label: "MacBook")
         try app.vault.generateKey(label: "CI deploy")
+        // A throwaway test key with an expired certificate, from NetKittyTests/Fixtures.swift.
+        let certified = try app.vault.importKey(
+            label: "Bastion cert", privateOpenssh: RenderFixtures.key, passphrase: nil)
+        try app.vault.setCertificate(keyId: certified, certificateOpenssh: RenderFixtures.expiredCertificate)
 
         func group(_ name: String, parent: String? = nil) throws -> String {
             var record = GroupRecord.draft(parentId: parent)
@@ -617,7 +651,28 @@ struct Snap {
             snippet.package = label == "Disk usage" ? nil : "Web"
             snippet.script = script
             snippet.tags = tags
+            if label == "Restart nginx" {
+                snippet.targetHostIds = app.vault.hosts.filter { ["web-1", "web-prod"].contains($0.label) }.map(\.itemId)
+            }
             try app.vault.save(snippet)
         }
     }
+}
+
+/// A throwaway test key and its expired certificate, copied from NetKittyTests/Fixtures.swift.
+/// They sign in nowhere.
+enum RenderFixtures {
+    static let key = """
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+        QyNTUxOQAAACD3f31zqY7Bcm3O25N/KHQmH4FugZg2AGmi4Cy42GfOzgAAAJBm/+2nZv/t
+        pwAAAAtzc2gtZWQyNTUxOQAAACD3f31zqY7Bcm3O25N/KHQmH4FugZg2AGmi4Cy42GfOzg
+        AAAEBNa3cwB2CLDIWtVsWQGLakirNGYSXEb39A1qwMUGqhtPd/fXOpjsFybc7bk38odCYf
+        gW6BmDYAaaLgLLjYZ87OAAAAB2ZpeHR1cmUBAgMEBQY=
+        -----END OPENSSH PRIVATE KEY-----
+        """
+
+    static let expiredCertificate = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIM5wBOi9+sWAemaKoYp2dqlUlCGm83VfnC3xWcHlxVBAAAAAIPd/fXOpjsFybc7bk38odCYfgW6BmDYAaaLgLLjYZ87OAAAAAAAAAAcAAAABAAAACmZpeHR1cmUtaWQAAAASAAAABmRlcGxveQAAAARyb290AAAAAF4LttAAAAAAXjSVUAAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDo7A4Jn9OnFCyOHKh1XUAliYpNvU5B+36c2r5H6nrpXAAAAUwAAAAtzc2gtZWQyNTUxOQAAAECmdy1AnR4ucFGA/UUVfkKJjduJJxrxgadgS56k04oKduznwB8KvoKzEXYb1zA1uBFoYeMrYTOmu7Q5G6RnwmkA fixture"
+
+    static let foreverCertificate = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIDaLBIdQLDk61Qb0SX81Sy3DMC/eGrLlmxMZmewZhtJCAAAAIPd/fXOpjsFybc7bk38odCYfgW6BmDYAaaLgLLjYZ87OAAAAAAAAAAgAAAABAAAACmZpeHR1cmUtaWQAAAAAAAAAAAAAAAD//////////wAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDo7A4Jn9OnFCyOHKh1XUAliYpNvU5B+36c2r5H6nrpXAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEA7WNGK4YsM798pAQFwx5d/9aHsepf0wTzdFW+B6RYPeTjY6VSZGlwj0xsPcN79n7me4LEKwaerBk//KdPqsLwH fixture"
 }
