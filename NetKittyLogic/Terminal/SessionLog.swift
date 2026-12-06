@@ -199,7 +199,9 @@ final class SessionRecorder: @unchecked Sendable {
     func stop() {
         queue.async { [self] in
             guard !stopped else { return }
-            if plainText, !failed, handle != nil { write(stripper.finish()) }
+            // What is still held for its line, a prompt say, goes in too, making the file
+            // if nothing else has.
+            if plainText, !failed { write(stripper.finish()) }
             stopped = true
             try? handle?.close()
             handle = nil

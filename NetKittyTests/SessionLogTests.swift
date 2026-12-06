@@ -148,6 +148,16 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertEqual(try contents(recorder), "bold\n$ \n")
     }
 
+    /// Found live: a recording of only a redrawn prompt, with no line end, left no file.
+    func testPlainTextWithOnlyAPromptStillMakesAFileAtStop() throws {
+        let recorder = SessionRecorder(folder: folder, hostLabel: "db", plainText: true)
+        recorder.append(Array("\u{1B}[H\u{1B}[2Juser@host ~ % ".utf8))
+        recorder.waitUntilWritten()
+        XCTAssertNil(recorder.fileURL)
+        recorder.stop()
+        XCTAssertEqual(try contents(recorder), "user@host ~ % \n")
+    }
+
     func testTwoSessionsStartedTogetherGetTwoFiles() throws {
         let start = Date()
         let a = SessionRecorder(folder: folder, hostLabel: "h", plainText: false, startedAt: start)
