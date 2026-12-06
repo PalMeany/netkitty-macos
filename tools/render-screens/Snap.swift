@@ -913,6 +913,7 @@ struct Snap {
             for dark in [true, false] {
                 render(
                     ShareSessionSheet(paneId: paneId)
+                        .frame(maxHeight: .infinity, alignment: .top).background(NK.Palette.app)
                         .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
                     "33c-share-session-live-\(dark ? "dark" : "light")", CGSize(width: 560, height: 640), dark)
             }
