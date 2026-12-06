@@ -302,6 +302,12 @@ struct NetKittyCommands: Commands {
                 .shortcut(.disconnect)
                 .disabled(sessions.activeTerminal?.isLive != true)
             Divider()
+            Button(sessions.activeTerminal?.isRecording == true ? "Stop Recording Output" : "Start Recording Output") {
+                sessions.toggleRecording()
+            }
+            .disabled(sessions.activeTerminal == nil)
+            Button("Show Session Logs") { sessions.showSessionLogs() }
+            Divider()
             Button("Open Files") {
                 if let hostId = sessions.activeHostId {
                     sessions.openFiles(hostId: hostId)

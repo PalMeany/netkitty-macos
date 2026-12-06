@@ -90,6 +90,13 @@ final class TerminalSessionModel: Identifiable {
     private(set) var connection: ManagedConnection?
     /// Typed into the shell once it is up, for a snippet run on this host. Used once.
     @ObservationIgnored var startupInput: [UInt8]?
+    /// Writes what the server sends to a file while set: Start Recording Output, or the
+    /// host's session log setting. Only output, never what is typed.
+    private(set) var recorder: SessionRecorder?
+    /// The log file being written, once it exists.
+    private(set) var recordingFile: URL?
+    /// Why the log could not be written.
+    private(set) var recordingError: String?
 
     @ObservationIgnored private let screen: TerminalScreen
     @ObservationIgnored private let pool: ConnectionPool
@@ -181,6 +188,7 @@ final class TerminalSessionModel: Identifiable {
             output: { [weak self] bytes in
                 guard let self, current == self.generation else { return }
                 self.screen.show(bytes: bytes)
+                self.recorder?.append(bytes)
                 #if DEBUG
                     self.outputTap?(bytes)
                 #endif
@@ -206,6 +214,7 @@ final class TerminalSessionModel: Identifiable {
             feed: { [weak self] raw in
                 let bytes = self?.codec?.decode(raw) ?? raw
                 feedTarget.show(bytes: bytes)
+                self?.recorder?.append(bytes)
                 #if DEBUG
                     self?.outputTap?(bytes)
                 #endif
@@ -330,6 +339,7 @@ final class TerminalSessionModel: Identifiable {
 
     func close() {
         disconnect()
+        stopRecording()
         guard localShell == nil else { return }
         pool.release(hostId: hostId, holder: id)
         connection = nil
@@ -438,6 +448,33 @@ final class TerminalSessionModel: Identifiable {
             // Given up. A failure keeps the connection screen, which shows the log.
             phase = .lost
         }
+    }
+
+    // MARK: Recording output
+
+    var isRecording: Bool { recorder != nil }
+
+    /// Starts writing output to a new file. Output from before this is not in it.
+    func startRecording(_ recorder: SessionRecorder) {
+        stopRecording()
+        recordingError = nil
+        recordingFile = nil
+        let id = ObjectIdentifier(recorder)
+        recorder.onOpened = { [weak self] url in
+            guard let self, let current = self.recorder, ObjectIdentifier(current) == id else { return }
+            self.recordingFile = url
+        }
+        recorder.onFailed = { [weak self] message in
+            guard let self, let current = self.recorder, ObjectIdentifier(current) == id else { return }
+            self.recordingError = message
+            self.recorder = nil
+        }
+        self.recorder = recorder
+    }
+
+    func stopRecording() {
+        recorder?.stop()
+        recorder = nil
     }
 
     // MARK: Bell

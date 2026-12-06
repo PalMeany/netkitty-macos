@@ -2,7 +2,7 @@ import LocalAuthentication
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case account, security, terminal, shortcuts
+    case account, security, terminal, ai, shortcuts
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .account: "Account"
         case .security: "Security"
         case .terminal: "Terminal"
+        case .ai: "AI"
         case .shortcuts: "Shortcuts"
         }
     }
@@ -20,6 +21,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .account: "person.crop.circle"
         case .security: "lock"
         case .terminal: "terminal"
+        case .ai: "sparkles"
         case .shortcuts: "command"
         }
     }
@@ -77,6 +79,7 @@ struct SettingsView: View {
                 case .account: AccountSettings()
                 case .security: SettingsCards { SecuritySettings() }
                 case .terminal: SettingsCards { TerminalSettingsView() }
+                case .ai: SettingsCards { AISettingsView() }
                 case .shortcuts: SettingsCards { ShortcutsSettings() }
                 }
             }
@@ -253,6 +256,8 @@ private struct TerminalSettingsView: View {
                     options: [(1_000, "1,000 lines"), (10_000, "10,000 lines"), (50_000, "50,000 lines")])
             }
         }
+        AutocompleteSettingsCard()
+        SessionLogSettingsCard()
         SettingsCard(title: "Cursor") {
             SettingsRow(title: "Style") {
                 CursorShapePicker(selection: $settings.cursorShape)
@@ -261,13 +266,13 @@ private struct TerminalSettingsView: View {
                 SettingsSwitch(isOn: $settings.cursorBlink, identifier: "cursorBlink")
             }
         }
-        SettingsCard(title: "Font") {
+        SettingsCard(title: "Font", footer: "Source Code Pro comes with NetKitty, under the SIL Open Font License 1.1.") {
             NKPickerField(
                 symbol: "textformat", prompt: "Font",
                 selection: Binding(
                     get: { settings.fontName.isEmpty ? nil : settings.fontName },
                     set: { settings.fontName = $0 ?? "" }),
-                options: TerminalSettings.monospacedFamilies.map { ($0, $0) },
+                options: TerminalSettings.monospacedFamilies.map { ($0, TerminalSettings.fontTitle($0)) },
                 noneTitle: "System Monospaced", label: "", noneIsChoice: true)
                 .accessibilityIdentifier("fontFamily")
             SettingsRow(title: "Text Size") {

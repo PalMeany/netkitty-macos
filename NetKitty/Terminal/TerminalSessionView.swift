@@ -29,6 +29,8 @@ struct TerminalSessionView: View {
                     tab.view.backspaceSendsControlH = BackspaceMode(stored: stored).sendsControlH
                 }
                 .onChange(of: hostRecord?.charset) { _, charset in model.charset = charset }
+                .overlay { AutocompleteOverlay(controller: tab.autocomplete) }
+                .onAppear { tab.autocomplete.app = app }
 
             if case .failed(.hostKeyChanged(let host, let port, let trusted, let presented))? =
                 connection?.state

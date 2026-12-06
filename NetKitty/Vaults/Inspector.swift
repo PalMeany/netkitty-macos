@@ -456,6 +456,7 @@ struct HostInspector: View {
                     EnvVarsEditor(rows: $envRows)
                     CharsetPicker(charset: $record.charset)
                     HostThemePicker(themeId: $record.terminalThemeId)
+                    HostSessionLogPicker(logging: $record.sessionLogging)
                     FilledLabel(title: "Notes", filled: record.notes != nil) {
                         NKField(
                             symbol: "note.text", prompt: "Notes",

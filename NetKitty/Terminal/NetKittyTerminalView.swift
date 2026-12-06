@@ -37,11 +37,18 @@ extension TerminalSettings {
         TerminalOptions(termName: terminalType, cursorStyle: cursorStyle, scrollback: scrollback)
     }
 
+    /// The fonts that ship with NetKitty first, then the Mac's own monospaced families.
     static var monospacedFamilies: [String] {
-        NSFontManager.shared.availableFontFamilies.filter { family in
-            guard let font = NSFont(name: family, size: 12) else { return false }
+        let bundled = BundledFonts.families.filter { NSFont(name: $0, size: 12) != nil }
+        return bundled + NSFontManager.shared.availableFontFamilies.filter { family in
+            guard !bundled.contains(family), let font = NSFont(name: family, size: 12) else { return false }
             return font.isFixedPitch
         }
+    }
+
+    /// A font's name in the menus. The fonts that ship with NetKitty say so.
+    static func fontTitle(_ family: String) -> String {
+        BundledFonts.isBundled(family) ? "\(family) (included)" : family
     }
 }
 
@@ -172,6 +179,8 @@ final class TerminalTab {
     let model: TerminalSessionModel
     let view: NetKittyTerminalView
     private let bridge: TerminalViewBridge
+    /// Suggestions under the cursor while a command is typed. Off unless Settings says.
+    private(set) var autocomplete: AutocompleteController!
 
     init(hostId: String, hostLabel: String, pool: ConnectionPool, settings: TerminalSettings) {
         view = Self.makeView(settings)
@@ -181,6 +190,7 @@ final class TerminalTab {
         bridge = TerminalViewBridge(model: model, view: view)
         view.terminalDelegate = bridge
         apply(settings)
+        attachAutocomplete()
     }
 
     /// A shell on this Mac.
@@ -193,6 +203,7 @@ final class TerminalTab {
         bridge = TerminalViewBridge(model: model, view: view)
         view.terminalDelegate = bridge
         apply(settings)
+        attachAutocomplete()
     }
 
     private static func makeView(_ settings: TerminalSettings) -> NetKittyTerminalView {
@@ -221,7 +232,16 @@ final class TerminalTab {
         set { bridge.route = newValue }
     }
 
+    private func attachAutocomplete() {
+        autocomplete = AutocompleteController(view: view, model: model) { [weak self] bytes in
+            guard let self else { return }
+            if let route = self.inputRoute { route(bytes) } else { self.model.send(bytes) }
+        }
+        bridge.autocomplete = autocomplete
+    }
+
     func close() {
+        autocomplete.close()
         model.close()
         view.terminalDelegate = nil
     }
@@ -232,6 +252,7 @@ private final class TerminalViewBridge: TerminalViewDelegate {
     private weak var model: TerminalSessionModel?
     private weak var view: NetKittyTerminalView?
     var route: (([UInt8]) -> Void)?
+    weak var autocomplete: AutocompleteController?
 
     @MainActor
     init(model: TerminalSessionModel, view: NetKittyTerminalView) {
@@ -247,7 +268,12 @@ private final class TerminalViewBridge: TerminalViewDelegate {
         MainActor.assumeIsolated { model?.titleChanged(title) }
     }
 
-    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    /// OSC 7: the shell's folder, for path suggestions.
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+        MainActor.assumeIsolated {
+            autocomplete?.reportedDirectory = directory.flatMap(PromptLine.directory(fromOSC7:))
+        }
+    }
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
         let bytes = Array(data)
