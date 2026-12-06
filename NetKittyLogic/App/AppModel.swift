@@ -50,6 +50,8 @@ final class AppModel {
     let autoLock: AutoLock
     /// Teams, team sync and shared hosts. Empty for a local vault.
     let teams: TeamsModel
+    /// Shared terminals, as owner or viewer.
+    let multiplayer: MultiplayerCenter
     private(set) var unlockInProgress = false
     private var syncBridge: SyncBridge?
 
@@ -79,6 +81,7 @@ final class AppModel {
         appearance = AppearanceSetting(defaults: environment.defaults)
         autoLock = AutoLock(defaults: environment.defaults)
         teams = TeamsModel()
+        multiplayer = MultiplayerCenter()
         vault.preferences = environment.defaults
         forwards.pool = pool
         pool.vault = vault
@@ -136,6 +139,7 @@ final class AppModel {
         vault.core = core
         pool.core = core
         teams.backend = core
+        multiplayer.backend = core
         syncBridge = SyncBridge(center: sync) { [weak self] in self?.reloadAfterSync() }
         if let store = environment.secretStore as? KeychainSecretStore {
             keychainMode = try? store.mode()
@@ -276,6 +280,8 @@ final class AppModel {
         hostHistory.clear()
         // The core has just emptied any pending change, so its flow has to move on.
         credentialFlow?.vaultLocked()
+        // Nobody watches over a locked Mac, so shared sessions end with the lock.
+        multiplayer.stopAll(reason: "NetKitty was locked.")
         teams.reset()
         vault.clear()
         sync.reset()
@@ -304,6 +310,7 @@ final class AppModel {
         defer {
             refresh()
             sync.reset()
+            multiplayer.stopAll(reason: "You signed out.")
             teams.reset()
         }
         try await core.logout()
@@ -314,6 +321,7 @@ final class AppModel {
         guard let core else { return }
         try await core.removeVaultFromDevice()
         forwards.stopAll()
+        multiplayer.stopAll(reason: "The vault was removed from this Mac.")
         teams.reset()
         onVaultRemoved?()
         // The log names this vault's hosts, so it goes with them.
@@ -329,6 +337,7 @@ final class AppModel {
     func deleteAccount(password: String) async throws {
         guard let core else { return }
         try await core.deleteAccount(password: password)
+        multiplayer.stopAll(reason: "The account was deleted.")
         teams.reset()
         sync.reset()
         refresh()
@@ -339,6 +348,7 @@ final class AppModel {
     func detachFromServer() async throws {
         guard let core else { return }
         try await core.detachFromServer()
+        multiplayer.stopAll(reason: "This Mac left the account.")
         teams.reset()
         sync.reset()
         try? vault.reload()

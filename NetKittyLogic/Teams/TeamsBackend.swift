@@ -28,6 +28,10 @@ protocol TeamsBackend: VaultDirectory, Sendable {
         -> MultiplayerSessionProtocol
     /// `joinMultiplayerLink`, typed the same way.
     func joinShare(link: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol
+    /// `joinMultiplayerShare`: a share a team member offered this account.
+    func joinShare(shareId: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol
+    /// Shares this account owns or was offered.
+    func listTerminalShares() async throws -> [OfferedTerminalShare]
 }
 
 extension NetKittyCore: TeamsBackend {
@@ -39,6 +43,10 @@ extension NetKittyCore: TeamsBackend {
 
     func joinShare(link: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
         try await joinMultiplayerLink(link: link, delegate: delegate)
+    }
+
+    func joinShare(shareId: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
+        try await joinMultiplayerShare(shareId: shareId, delegate: delegate)
     }
 }
 

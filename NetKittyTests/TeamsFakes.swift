@@ -123,6 +123,19 @@ final class FakeTeamsBackend: TeamsBackend, @unchecked Sendable {
         self.delegate = delegate
         return session
     }
+
+    var offered: [OfferedTerminalShare] = []
+
+    func joinShare(shareId: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
+        try note("joinShare \(shareId)")
+        self.delegate = delegate
+        return session
+    }
+
+    func listTerminalShares() async throws -> [OfferedTerminalShare] {
+        try note("listTerminalShares")
+        return offered
+    }
 }
 
 /// Records what a shared terminal was told.

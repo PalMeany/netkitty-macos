@@ -820,6 +820,63 @@ struct Snap {
             TeamsSheet().environment(app).environment(sessions).environment(\.colorScheme, .light),
             "31d-teams-signed-out", CGSize(width: 640, height: 300), false)
 
+        // Multiplayer: the choices before sharing, a live share with two viewers, and Join.
+        app.teams.isSignedIn = { true }
+        app.multiplayer.backend = teamsFake
+        teamsFake.unsupported = false
+        await app.teams.refresh()
+        if let pane = sessions.orderedTabs.first(where: { !$0.terminal.model.isLocal })?.terminal {
+            pane.model.setPhaseForRendering(.running)
+            let paneId = pane.model.id
+            var options = ShareSettings()
+            options.typing = .chosen
+            options.grants = [TerminalShareGrant(accountId: "a3", canType: true)]
+            render(
+                VStack {
+                    ShareOptionsForm(
+                        settings: .constant(options),
+                        members: [
+                            TeamMemberRecord(accountId: "a1", email: "ann@example.com", role: .owner, pending: false, publicKey: "", verified: true),
+                            TeamMemberRecord(accountId: "a3", email: "bob@example.com", role: .member, pending: false, publicKey: "", verified: true),
+                        ]
+                    )
+                    .padding(20)
+                    Spacer(minLength: 0)
+                }
+                .background(NK.Palette.app)
+                .environment(app).environment(sessions).environment(\.colorScheme, .dark),
+                "33-share-session-options", CGSize(width: 560, height: 760), true)
+            render(
+                ShareSessionSheet(paneId: paneId)
+                    .environment(app).environment(sessions).environment(\.colorScheme, .light),
+                "33b-share-session-sheet", CGSize(width: 560, height: 640), false)
+            let share = sessions.startSharing(paneId: paneId, settings: ShareSettings(allowLink: true, expiry: .oneHour, typing: .chosen))
+            for _ in 0..<100 where share?.isLive != true { try? await Task.sleep(for: .milliseconds(10)) }
+            share?.handle(.presence([
+                ParticipantRecord(id: "owner", isOwner: true, accountId: "me", email: "you@example.com", canType: true),
+                ParticipantRecord(id: "p1", isOwner: false, accountId: "a1", email: "ann@example.com", canType: true),
+                ParticipantRecord(id: "p2", isOwner: false, accountId: "a3", email: "bob@example.com", canType: false),
+            ]))
+            for dark in [true, false] {
+                render(
+                    ShareSessionSheet(paneId: paneId)
+                        .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                    "33c-share-session-live-\(dark ? "dark" : "light")", CGSize(width: 560, height: 640), dark)
+            }
+            let theme = TerminalTheme.named("netkitty-dark")!
+            render(
+                window(app, sessions, dark: true, chrome: Chrome(ChromePalette.derive(from: theme))) { Color.black },
+                "33d-shared-tab", CGSize(width: 1400, height: 120), true)
+            share?.stop()
+        }
+        render(
+            JoinSessionSheet(previewOffered: [
+                OfferedTerminalShare(id: "s9", ownerAccountId: "a1", isOwner: false, canType: false, ownerOnline: true, expiresAt: "")
+            ])
+            .environment(app).environment(sessions).environment(\.colorScheme, .dark),
+            "34-join-session", CGSize(width: 520, height: 360), true)
+        app.teams.isSignedIn = { false }
+
         print("rendered to \(out.path)")
 
         func render<V: View>(_ view: V, _ name: String, _ size: CGSize, _ dark: Bool) {
@@ -1144,9 +1201,27 @@ final class RenderTeams: TeamsBackend, @unchecked Sendable {
         throw CoreError.Cancelled
     }
     func startShare(options: TerminalShareOptions, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
-        throw CoreError.Cancelled
+        RenderShareSession()
     }
     func joinShare(link: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
         throw CoreError.Cancelled
     }
+    func joinShare(shareId: String, delegate: MultiplayerDelegate) async throws -> MultiplayerSessionProtocol {
+        throw CoreError.Cancelled
+    }
+    func listTerminalShares() async throws -> [OfferedTerminalShare] { [] }
+}
+
+/// A share for renders: a link, and nothing goes anywhere.
+final class RenderShareSession: MultiplayerSessionProtocol, @unchecked Sendable {
+    func allowInput(allow: Bool) {}
+    func isOwner() -> Bool { true }
+    func kick(participantId: String) {}
+    func link() -> String? { "https://sync.example/terminal-share#7c1e9a.Jn4Lq0ZsXwV2.k3YtR8uEiOpA" }
+    func resize(cols: UInt16, rows: UInt16) {}
+    func sendInput(bytes: Data) {}
+    func sendOutput(bytes: Data) {}
+    func setCanType(participantId: String, canType: Bool) {}
+    func shareId() -> String { "7c1e9a" }
+    func stop() {}
 }

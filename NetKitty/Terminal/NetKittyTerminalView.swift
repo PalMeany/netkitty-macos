@@ -63,6 +63,12 @@ final class NetKittyTerminalView: TerminalView, TerminalScreen {
     /// focused. SwiftTerm doesn't let `becomeFirstResponder` or `mouseDown` be overridden;
     /// `hitTest` it does, and a click always asks it.
     var onFocus: (() -> Void)?
+    /// Sees everything this view draws, and every size it takes: a shared session forwards
+    /// both to its viewers.
+    var onShown: (([UInt8]) -> Void)?
+    var onResized: ((Int, Int) -> Void)?
+    /// The size SwiftTerm last reported, which it does not otherwise expose.
+    var reportedSize: (cols: Int, rows: Int) = (80, 25)
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
@@ -130,10 +136,12 @@ final class NetKittyTerminalView: TerminalView, TerminalScreen {
 
     func show(bytes: [UInt8]) {
         feed(byteArray: bytes[...])
+        onShown?(bytes)
     }
 
     func show(text: String) {
         feed(text: text)
+        onShown?(Array(text.utf8))
     }
 
     func apply(_ settings: TerminalSettings) {
@@ -181,6 +189,8 @@ final class TerminalTab {
     private let bridge: TerminalViewBridge
     /// Suggestions under the cursor while a command is typed. Off unless Settings says.
     private(set) var autocomplete: AutocompleteController!
+    /// Told when the pane closes, for what hangs off it, such as a shared session.
+    var onClose: (() -> Void)?
 
     init(hostId: String, hostLabel: String, pool: ConnectionPool, settings: TerminalSettings) {
         view = Self.makeView(settings)
@@ -200,6 +210,17 @@ final class TerminalTab {
         let shell = LocalShellProcess()
         shell.term = settings.terminalType
         model = TerminalSessionModel(local: shell, label: name, pool: pool, screen: view)
+        bridge = TerminalViewBridge(model: model, view: view)
+        view.terminalDelegate = bridge
+        apply(settings)
+        attachAutocomplete()
+    }
+
+    /// A terminal fed by something other than SSH or a local shell, such as someone else's
+    /// shared session.
+    init(shell: LocalShell, label: String, pool: ConnectionPool, settings: TerminalSettings) {
+        view = Self.makeView(settings)
+        model = TerminalSessionModel(local: shell, label: label, pool: pool, screen: view)
         bridge = TerminalViewBridge(model: model, view: view)
         view.terminalDelegate = bridge
         apply(settings)
@@ -241,6 +262,8 @@ final class TerminalTab {
     }
 
     func close() {
+        onClose?()
+        onClose = nil
         autocomplete.close()
         model.close()
         view.terminalDelegate = nil
@@ -261,7 +284,11 @@ private final class TerminalViewBridge: TerminalViewDelegate {
     }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-        MainActor.assumeIsolated { model?.sizeChanged(cols: newCols, rows: newRows) }
+        MainActor.assumeIsolated {
+            model?.sizeChanged(cols: newCols, rows: newRows)
+            view?.reportedSize = (newCols, newRows)
+            view?.onResized?(newCols, newRows)
+        }
     }
 
     func setTerminalTitle(source: TerminalView, title: String) {

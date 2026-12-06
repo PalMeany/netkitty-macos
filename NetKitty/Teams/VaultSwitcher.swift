@@ -42,6 +42,7 @@ struct VaultSwitcherMenu: View {
                 Divider()
             }
             Button("Teams…") { TeamRequests.shared.manageTeams = true }
+            Button("Join Shared Session…") { TeamRequests.shared.joinSession = true }
         } label: {
             Image(systemName: "chevron.down")
                 .font(.system(size: 10, weight: .semibold))

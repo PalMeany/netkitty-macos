@@ -149,6 +149,11 @@ struct TabBarView: View {
             sessions.toggleBroadcast()
         }
         .disabled(!tab.layout.isSplit)
+        Button(app.multiplayer.isSharing([tab.terminal.model.id]) ? "Sharing Session…" : "Share Session…") {
+            sessions.strip.select(.session(tab.id))
+            TeamRequests.shared.shareSession = tab.terminal.model.id
+        }
+        .disabled(!sessions.canShare(tab.terminal) && app.multiplayer.share(for: tab.terminal.model.id) == nil)
         Divider()
         Button("Open Files") { sessions.openFiles(hostId: tab.hostId) }
             .disabled(tab.terminal.model.isLocal)
@@ -262,6 +267,13 @@ private struct SessionTabButton: View {
                     .foregroundStyle(NK.Palette.accent)
                     .help("The bell rang")
                     .accessibilityLabel("The bell rang")
+            }
+            if sessions.app.multiplayer.isSharing(tab.orderedPanes.map(\.model.id)) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(NK.Palette.accent)
+                    .help("Shared with others")
+                    .accessibilityLabel("Shared with others")
             }
             if tab.broadcast {
                 Image(systemName: "dot.radiowaves.left.and.right")
