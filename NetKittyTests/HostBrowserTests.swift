@@ -130,3 +130,79 @@ final class HostListingTests: XCTestCase {
         XCTAssertEqual(app.vault.subtitle(for: app.vault.hosts[0]), "ssh, ubuntu")
     }
 }
+
+final class QuickConnectJumpTests: XCTestCase {
+    private typealias Jump = QuickConnectTarget.Jump
+
+    func testParsesJumpHostsAndAgentForwarding() {
+        let target = QuickConnectTarget.parse("ssh -A -J ops@bastion.example.com:2222,10.0.0.1 deploy@web.lan")
+        XCTAssertEqual(target?.host, "web.lan")
+        XCTAssertEqual(target?.username, "deploy")
+        XCTAssertEqual(target?.agentForwarding, true)
+        XCTAssertEqual(
+            target?.jumps,
+            [Jump(username: "ops", host: "bastion.example.com", port: 2222), Jump(username: nil, host: "10.0.0.1")])
+        XCTAssertEqual(QuickConnectTarget.parse("ssh -J bastion web.lan")?.jumps, [Jump(username: nil, host: "bastion")])
+        XCTAssertEqual(QuickConnectTarget.parse("-J [2001:db8::1]:22 web.lan")?.jumps.first?.host, "2001:db8::1")
+        XCTAssertEqual(QuickConnectTarget.parse("root@web.lan -A")?.agentForwarding, true)
+        XCTAssertEqual(QuickConnectTarget.parse("root@web.lan")?.jumps, [])
+    }
+
+    func testABadJumpListIsNotATarget() {
+        XCTAssertNil(QuickConnectTarget.parse("ssh -J web.lan"), "-J needs a destination after it")
+        XCTAssertNil(QuickConnectTarget.parse("ssh -J a,,b web.lan"))
+        XCTAssertNil(QuickConnectTarget.parse("ssh -J a:notaport web.lan"))
+        XCTAssertNil(QuickConnectTarget.parse("ssh -J @a web.lan"))
+        XCTAssertNil(QuickConnectTarget.parse("ssh -J -oProxyCommand=x web.lan"))
+        XCTAssertNil(QuickConnectTarget.parse("ssh -J a -J b web.lan"), "one -J only")
+        XCTAssertNil(QuickConnectTarget.parse("ssh -J a;rm web.lan"))
+    }
+
+    func testCommandKeepsJumpsAndAgentForTheLogs() {
+        let target = QuickConnectTarget.parse("ssh -A -J ops@b.example:2222,c.example root@web.lan")!
+        XCTAssertEqual(target.command, "ssh -A -J ops@b.example:2222,c.example root@web.lan")
+        XCTAssertEqual(QuickConnectTarget.parse(target.command), target)
+        XCTAssertEqual(QuickConnectTarget.parse("root@web.lan")?.command, "root@web.lan")
+        let direct = target.direct(defaultUser: "me", privateKey: nil, jumpHostIds: ["1", "2"])
+        XCTAssertEqual(direct.jumpHostIds, ["1", "2"])
+        XCTAssertTrue(direct.agentForwarding)
+    }
+
+    private func saved(_ id: String, label: String, address: String, port: UInt16 = 22) -> HostRecord {
+        var host = HostRecord.draft()
+        host.id = id
+        host.label = label
+        host.address = address
+        host.port = port
+        return host
+    }
+
+    func testJumpsMatchSavedHostsByAddressUserAndPort() throws {
+        let hosts = [
+            saved("1", label: "bastion", address: "b.example"),
+            saved("2", label: "bastion-alt", address: "b.example", port: 2222),
+            saved("3", label: "inner", address: "10.0.0.1"),
+            HostRecord.draft(),
+        ]
+        let users = ["1": "ops", "2": "admin", "3": "root"]
+        func ids(_ text: String) -> Result<[String], QuickConnectJumpProblem>? {
+            QuickConnectTarget.parse(text)?.jumpHostIds(among: hosts, username: { users[$0.itemId] })
+        }
+        XCTAssertEqual(try ids("ssh -J ops@b.example,10.0.0.1 web.lan")?.get(), ["1", "3"])
+        XCTAssertEqual(try ids("ssh -J b.example:2222 web.lan")?.get(), ["2"])
+        XCTAssertEqual(try ids("ssh -J admin@B.EXAMPLE:2222 web.lan")?.get(), ["2"])
+        XCTAssertEqual(try ids("ssh -J bastion web.lan")?.get(), ["1"], "a saved host's label counts")
+        XCTAssertEqual(
+            ids("ssh -J admin@b.example web.lan"),
+            .failure(.notSaved(Jump(username: "admin", host: "b.example"))), "the user must match")
+        XCTAssertEqual(
+            ids("ssh -J 10.0.0.1:2200 web.lan"), .failure(.notSaved(Jump(username: nil, host: "10.0.0.1", port: 2200))))
+        XCTAssertEqual(try ids("web.lan")?.get(), [])
+    }
+
+    func testTheProblemSaysJumpHostsMustBeSaved() {
+        let message = QuickConnectJumpProblem.notSaved(Jump(username: "ops", host: "b.example", port: 2222)).message
+        XCTAssertTrue(message.hasPrefix("Jump hosts must be saved hosts"), message)
+        XCTAssertTrue(message.contains("ops@b.example:2222"), message)
+    }
+}

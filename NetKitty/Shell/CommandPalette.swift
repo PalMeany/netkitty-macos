@@ -274,7 +274,10 @@ struct CommandPalette: View {
         if MainWindowRequests.shared.splitAxis == nil, let target = QuickConnectTarget.parse(query) {
             result.append(PaletteSectionData(title: "Quick connect", entries: [
                 PaletteEntry(
-                    id: "quick", title: target.label, subtitle: "Connect without saving",
+                    id: "quick", title: target.label,
+                    subtitle: target.jumps.isEmpty
+                        ? "Connect without saving"
+                        : "Through \(target.jumps.map(\.label).joined(separator: " → ")), without saving",
                     badge: .symbol("bolt.horizontal")
                 ) {
                     // Straight into a new tab, from wherever the palette was opened.

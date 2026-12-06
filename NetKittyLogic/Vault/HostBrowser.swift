@@ -82,8 +82,21 @@ struct QuickConnectTarget: Equatable, Sendable {
     var port: UInt16 = 22
     /// `-i`: a private key file to sign in with, as typed (it may start with `~`).
     var keyPath: String?
+    /// `-J`: the jump hosts to go through, in order. Each must be a saved host; see
+    /// `jumpHostIds(among:username:)`.
+    var jumps: [Jump] = []
+    /// `-A`: forward the local agent to the host.
+    var agentForwarding = false
 
-    /// `ssh user@host`, `user@host:port`, `host.example.com`, with `-p`, `-l` and `-i`.
+    /// One `-J` entry: `[user@]host[:port]`.
+    struct Jump: Equatable, Sendable {
+        var username: String?
+        var host: String
+        var port: UInt16 = 22
+    }
+
+    /// `ssh user@host`, `user@host:port`, `host.example.com`, with `-p`, `-l`, `-i`, `-A` and
+    /// `-J`.
     /// A bare name such as `nas` counts only after `ssh`, or when `allowsBareName` says the
     /// caller found no saved host by that name. Any other option makes it not a target,
     /// so nothing typed here can run a command on this Mac.
@@ -97,9 +110,22 @@ struct QuickConnectTarget: Equatable, Sendable {
         var port: UInt16?
         var keyPath: String?
         var destination: String?
+        var jumps: [Jump]?
+        var agent = false
         var index = 0
         while index < words.count {
             let word = words[index]
+            if word == "-A" {
+                agent = true
+                index += 1
+                continue
+            }
+            if word == "-J", index + 1 < words.count, jumps == nil {
+                guard let parsed = Self.parseJumps(words[index + 1]) else { return nil }
+                jumps = parsed
+                index += 2
+                continue
+            }
             if word == "-i", index + 1 < words.count, keyPath == nil {
                 keyPath = words[index + 1]
                 index += 2
@@ -126,7 +152,35 @@ struct QuickConnectTarget: Equatable, Sendable {
             }
             index += 1
         }
-        guard var rest = destination, !rest.isEmpty else { return nil }
+        guard let destination, var target = Self.address(destination, bareNames: bareNames) else { return nil }
+        if let port {
+            guard port > 0 else { return nil }
+            target.port = port
+        }
+        target.keyPath = keyPath
+        target.jumps = jumps ?? []
+        target.agentForwarding = agent
+        return target
+    }
+
+    /// `a,b:2222,user@c`: each as a destination is written. Bare names count, as `ssh -J`
+    /// names hosts its config knows.
+    private static func parseJumps(_ text: String) -> [Jump]? {
+        let parts = text.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        guard !parts.isEmpty else { return nil }
+        var jumps: [Jump] = []
+        for part in parts {
+            guard let target = address(part, bareNames: true) else { return nil }
+            jumps.append(Jump(username: target.username, host: target.host, port: target.port))
+        }
+        return jumps
+    }
+
+    /// `[user@]host[:port]`, with IPv6 in brackets.
+    private static func address(_ text: String, bareNames: Bool) -> QuickConnectTarget? {
+        var rest = text
+        var port: UInt16?
+        guard !rest.isEmpty else { return nil }
         var username: String?
         if let at = rest.lastIndex(of: "@") {
             username = String(rest[..<at])
@@ -151,7 +205,7 @@ struct QuickConnectTarget: Equatable, Sendable {
             rest.contains(".") || rest.contains(":") || rest == "localhost" || bareNames
         else { return nil }
         guard port.map({ $0 > 0 }) ?? true else { return nil }
-        return QuickConnectTarget(username: username, host: rest, port: port ?? 22, keyPath: keyPath)
+        return QuickConnectTarget(username: username, host: rest, port: port ?? 22)
     }
 }
 extension QuickConnectTarget {
@@ -164,10 +218,68 @@ extension QuickConnectTarget {
 
     /// The core's details for connecting without a saved host. With no user typed, the
     /// Mac's user name is used, as `ssh` does.
-    func direct(defaultUser: String, privateKey: String?) -> DirectConnection {
+    func direct(defaultUser: String, privateKey: String?, jumpHostIds: [String] = []) -> DirectConnection {
         DirectConnection(
             host: host, port: port, username: username ?? defaultUser, password: nil,
-            privateOpenssh: privateKey, passphrase: nil, keepaliveSecs: nil)
+            privateOpenssh: privateKey, passphrase: nil, keepaliveSecs: nil,
+            jumpHostIds: jumpHostIds, agentForwarding: agentForwarding)
+    }
+
+    /// The line to connect with again from the Logs: the label, with `-A` and `-J` when
+    /// they were given. It never holds the key path: that stays on this Mac's command line.
+    var command: String {
+        var words: [String] = []
+        if agentForwarding { words.append("-A") }
+        if !jumps.isEmpty { words += ["-J", jumps.map(\.label).joined(separator: ",")] }
+        guard !words.isEmpty else { return label }
+        return "ssh " + (words + [label]).joined(separator: " ")
+    }
+
+    /// The saved hosts the `-J` entries name, in order. A jump host signs in with its own
+    /// saved credentials, so each one must be a saved host: one with that address and
+    /// port, and that user when one is given. A saved host's label also counts, as an
+    /// alias in `~/.ssh/config` does. Fails with the entry no saved host matches.
+    func jumpHostIds(
+        among hosts: [HostRecord], username: (HostRecord) -> String?
+    ) -> Result<[String], QuickConnectJumpProblem> {
+        let ordered = hosts.filter { $0.id != nil }
+            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        var ids: [String] = []
+        for jump in jumps {
+            func userMatches(_ host: HostRecord) -> Bool {
+                jump.username.map { $0 == username(host) } ?? true
+            }
+            let byAddress = ordered.first { host in
+                host.address.caseInsensitiveCompare(jump.host) == .orderedSame && host.port == jump.port
+                    && userMatches(host)
+            }
+            let byLabel = ordered.first { host in
+                host.label.caseInsensitiveCompare(jump.host) == .orderedSame
+                    && (jump.port == 22 || host.port == jump.port) && userMatches(host)
+            }
+            guard let match = byAddress ?? byLabel else { return .failure(.notSaved(jump)) }
+            ids.append(match.itemId)
+        }
+        return .success(ids)
+    }
+}
+
+extension QuickConnectTarget.Jump {
+    var label: String {
+        QuickConnectTarget(username: username, host: host, port: port).label
+    }
+}
+
+/// Why a quick connect's `-J` can't be used.
+enum QuickConnectJumpProblem: Error, Equatable {
+    case notSaved(QuickConnectTarget.Jump)
+
+    var message: String {
+        switch self {
+        case .notSaved(let jump):
+            "Jump hosts must be saved hosts, so that each signs in with its own credentials. "
+                + "No saved host is \(jump.label). Save it as a host, then connect again."
+        }
     }
 }
 

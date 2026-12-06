@@ -255,8 +255,15 @@ final class SessionManager {
             case .failure(let message): return message
             }
         }
-        let details = target.direct(defaultUser: NSUserName(), privateKey: key)
-        let id = app.pool.registerDirect(details, label: "\(details.username)@\(target.host)")
+        // `-J` goes only through saved hosts: each hop signs in with its own credentials.
+        let jumpIds: [String]
+        switch target.jumpHostIds(among: app.vault.hosts, username: { app.vault.resolvedIdentity(for: $0)?.username }) {
+        case .success(let ids): jumpIds = ids
+        case .failure(let problem): return problem.message
+        }
+        let details = target.direct(defaultUser: NSUserName(), privateKey: key, jumpHostIds: jumpIds)
+        let id = app.pool.registerDirect(
+            details, label: "\(details.username)@\(target.host)", command: target.command)
         openTerminal(hostId: id)
         return nil
     }
