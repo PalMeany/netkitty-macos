@@ -527,7 +527,8 @@ final class SessionManager {
 
     /// Shows the SFTP tab on this host, in the right pane.
     func openFiles(hostId: String) {
-        guard app.vault.host(hostId) != nil else { return }
+        // Telnet has no SSH, so no SFTP.
+        guard let host = app.vault.host(hostId), host.hostProtocol.hasSsh else { return }
         showFiles(.host(hostId), on: .right)
         strip.select(.sftp)
     }
