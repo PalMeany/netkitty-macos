@@ -24,6 +24,11 @@ struct TerminalSessionView: View {
                 .onChange(of: app.terminalSettings.signature) { tab.apply(app.terminalSettings) }
                 .onAppear { model.bellSeen() }
                 .onChange(of: hostThemeId, initial: true) { _, id in tab.view.hostThemeId = id }
+                // The host's Backspace and charset apply to an open session at once.
+                .onChange(of: hostRecord?.backspace, initial: true) { _, stored in
+                    tab.view.backspaceSendsControlH = BackspaceMode(stored: stored).sendsControlH
+                }
+                .onChange(of: hostRecord?.charset) { _, charset in model.charset = charset }
 
             if case .failed(.hostKeyChanged(let host, let port, let trusted, let presented))? =
                 connection?.state
@@ -57,6 +62,10 @@ struct TerminalSessionView: View {
 
     private var hostThemeId: String? {
         model.isLocal ? nil : app.vault.host(model.hostId)?.terminalThemeId
+    }
+
+    private var hostRecord: HostRecord? {
+        model.isLocal ? nil : app.vault.host(model.hostId)
     }
 
     private var failure: String? {

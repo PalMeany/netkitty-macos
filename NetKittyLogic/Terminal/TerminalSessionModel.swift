@@ -58,6 +58,13 @@ final class TerminalSessionModel: Identifiable {
     @ObservationIgnored var term = TerminalSettings.defaultTerminalType
     /// Reopen the shell when the connection drops. Settings sets it.
     @ObservationIgnored var autoReconnect = false
+    /// The host's character set, as saved; nil is UTF-8. Output is decoded from it and
+    /// typed text encoded to it. The tab sets it from the host, and a change applies at
+    /// once: every charset offered has one byte per character, so nothing is half done.
+    @ObservationIgnored var charset: String? {
+        didSet { if charset != oldValue { codec = TerminalTextCodec(charset: charset) } }
+    }
+    @ObservationIgnored private var codec: TerminalTextCodec?
     /// The clock the reconnect countdown reads. Tests replace it.
     @ObservationIgnored var now: () -> Date = Date.init
     @ObservationIgnored private var reconnectTicker: Task<Void, Never>?
@@ -191,15 +198,16 @@ final class TerminalSessionModel: Identifiable {
     }
 
     private func openShell(on ssh: SshConnection, generation current: Int) async {
+        // The host's charset as saved now, so that the first output already decodes.
+        charset = pool.vault?.host(hostId)?.charset
         let opened = size
         let feedTarget = screen
         let pump = TerminalOutputPump(
-            feed: { [weak self] bytes in
+            feed: { [weak self] raw in
+                let bytes = self?.codec?.decode(raw) ?? raw
                 feedTarget.show(bytes: bytes)
                 #if DEBUG
                     self?.outputTap?(bytes)
-                #else
-                    _ = self
                 #endif
             },
             closed: { [weak self] status in self?.shellClosed(status, generation: current) }
@@ -243,12 +251,12 @@ final class TerminalSessionModel: Identifiable {
         input = continuation
         if let pending = startupInput {
             startupInput = nil
-            continuation.yield(.bytes(pending))
+            continuation.yield(.bytes(encoded(pending)))
         }
         #if DEBUG
             if let firstCommand {
                 self.firstCommand = nil
-                continuation.yield(.bytes(Array(firstCommand.utf8)))
+                continuation.yield(.bytes(encoded(Array(firstCommand.utf8))))
             }
         #endif
         inputTask = Task.detached {
@@ -453,7 +461,13 @@ final class TerminalSessionModel: Identifiable {
             if phase == .running { localShell.write(bytes) }
             return
         }
-        input?.yield(.bytes(bytes))
+        input?.yield(.bytes(encoded(bytes)))
+    }
+
+    /// Typed UTF-8 in the host's charset.
+    private func encoded(_ bytes: [UInt8]) -> [UInt8] {
+        guard codec != nil else { return bytes }
+        return codec!.encode(bytes)
     }
 
     /// A live resize reports every step. Only where it stops matters to the server.
