@@ -44,6 +44,8 @@ final class AppModel {
     let sessionLogs: SessionLogSettings
     /// Settings → Terminal → Autocomplete.
     let autocomplete: AutocompleteSettings
+    /// Settings → AI: the user's own endpoint and key. Nothing is sent until asked.
+    let ai: AIAssistant
     let appearance: AppearanceSetting
     let autoLock: AutoLock
     private(set) var unlockInProgress = false
@@ -71,6 +73,7 @@ final class AppModel {
         terminalSettings = TerminalSettings(defaults: environment.defaults)
         sessionLogs = SessionLogSettings(defaults: environment.defaults, dataDirectory: environment.dataDirectory)
         autocomplete = AutocompleteSettings(defaults: environment.defaults)
+        ai = AIAssistant(defaults: environment.defaults, secrets: environment.secretStore)
         appearance = AppearanceSetting(defaults: environment.defaults)
         autoLock = AutoLock(defaults: environment.defaults)
         forwards.pool = pool

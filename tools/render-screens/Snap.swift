@@ -246,7 +246,8 @@ struct Snap {
                 UserDefaults.standard.removeObject(forKey: section.sortKey)
             }
             for (page, name) in [(SettingsPage.terminal, "15-settings"), (.shortcuts, "15b-settings-shortcuts"),
-                                 (.account, "15c-settings-account"), (.security, "15d-settings-security")] {
+                                 (.account, "15c-settings-account"), (.security, "15d-settings-security"),
+                                 (.ai, "15f-settings-ai")] {
                 render(
                     SettingsView(page: page).environment(app).environment(sessions)
                         .environment(\.colorScheme, dark ? .dark : .light),
@@ -301,12 +302,13 @@ struct Snap {
                 }, "05-terminal-\(themeId)", CGSize(width: 1100, height: 420), theme.isDark)
         }
 
-        // The side panel, on its pages.
+        // The side panel, on its pages. A key in memory, so that Ask AI shows its form.
+        try await app.ai.saveKey("sk-render-only")
         sessions.history.record("sudo systemctl restart nginx", hostLabel: "web-1")
         sessions.history.record("df -h", hostLabel: "db")
         for (page, themeId) in [
             (TerminalPanelPage.appearance, "kanagawa-wave"), (.snippets, "netkitty-dark"),
-            (.history, "netkitty-light"), (.search, "netkitty-dark"),
+            (.history, "netkitty-light"), (.search, "netkitty-dark"), (.ai, "netkitty-dark"),
         ] {
             app.terminalSettings.themeId = themeId
             sessions.sidePanel = page

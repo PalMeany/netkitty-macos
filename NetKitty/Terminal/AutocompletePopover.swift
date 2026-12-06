@@ -31,6 +31,7 @@ final class AutocompleteController {
     @ObservationIgnored private var sftp: SftpSessionProtocol?
     @ObservationIgnored private var openingSftp: Task<SftpSessionProtocol?, Never>?
     @ObservationIgnored private var refreshTasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var aiTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var dismissedInput: String?
     @ObservationIgnored private var lastInput: String?
@@ -101,6 +102,7 @@ final class AutocompleteController {
 
     private func hide() {
         generation += 1
+        aiTask?.cancel()
         aiPending = false
         if !suggestions.isEmpty { suggestions = [] }
         selected = 0
@@ -169,6 +171,7 @@ final class AutocompleteController {
             let found = await self.suggestions(for: reading)
             guard current == self.generation else { return }
             self.show(found, caret: caret, in: view)
+            self.askAI(reading, have: found, generation: current, caret: caret)
         }
     }
 
@@ -234,6 +237,31 @@ final class AutocompleteController {
         openingSftp = nil
         sftp = opened
         return opened
+    }
+
+    // MARK: AI
+
+    /// After a pause, the AI model may add one suggestion, when Settings → AI asks for it.
+    /// It gets the line typed so far and the host's system, nothing else.
+    private func askAI(_ reading: PromptLine.Reading, have found: [Autocomplete.Suggestion], generation current: Int, caret: CGRect) {
+        aiTask?.cancel()
+        guard settings?.useAI == true, let ai = app?.ai, ai.isConfigured, reading.input.count >= 3, let model
+        else { return }
+        let os = model.isLocal
+            ? HostOS.macos.rawValue
+            : app?.vault.host(model.hostId).map { HostOS.guess(label: $0.label, tags: $0.tags).rawValue }
+        aiTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, !Task.isCancelled, current == self.generation else { return }
+            self.aiPending = true
+            let completion = await ai.completion(for: reading.input, os: os)
+            guard !Task.isCancelled, current == self.generation else { return }
+            self.aiPending = false
+            guard let completion, let suggestion = AIPrompts.suggestion(for: reading.input, completion: completion),
+                !found.contains(where: { $0.text == suggestion.text }), let view = self.view
+            else { return }
+            self.show(Array((found + [suggestion]).prefix(Autocomplete.limit + 1)), caret: caret, in: view)
+        }
     }
 
     #if DEBUG

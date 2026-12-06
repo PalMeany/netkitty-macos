@@ -203,6 +203,8 @@ struct SnippetInspector: View {
                 FilledLabel(title: "Action description", filled: !record.label.isEmpty) {
                     NKField(prompt: "Action description", text: $record.label, identifier: "snippetLabel")
                 }
+                GenerateSnippetButton(description: record.label) { record.script = $0 }
+                    .buttonStyle(NKChipButtonStyle())
                 HStack(alignment: .bottom, spacing: NK.space.xs) {
                     FilledLabel(title: "Package", filled: !package.isEmpty) {
                         NKField(symbol: "shippingbox", prompt: "Add a Package", text: $package, identifier: "snippetPackage")

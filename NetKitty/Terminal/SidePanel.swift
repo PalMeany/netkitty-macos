@@ -3,7 +3,7 @@ import SwiftTerm
 import SwiftUI
 
 enum TerminalPanelPage: String, CaseIterable, Identifiable {
-    case search, snippets, history, appearance
+    case search, snippets, history, ai, appearance
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum TerminalPanelPage: String, CaseIterable, Identifiable {
         case .search: "magnifyingglass"
         case .snippets: "curlybraces"
         case .history: "clock.fill"
+        case .ai: "sparkles"
         case .appearance: "paintpalette.fill"
         }
     }
@@ -21,6 +22,7 @@ enum TerminalPanelPage: String, CaseIterable, Identifiable {
         case .search: "Search"
         case .snippets: "Snippets"
         case .history: "History"
+        case .ai: "Ask AI"
         case .appearance: "Appearance"
         }
     }
@@ -53,6 +55,7 @@ struct TerminalSidePanel: View {
                 case .search: PanelSearch()
                 case .snippets: PanelSnippets()
                 case .history: PanelHistory()
+                case .ai: PanelAskAI()
                 case .appearance: PanelAppearance()
                 }
             }
@@ -481,6 +484,8 @@ private struct SnippetEditor: View {
         VStack(alignment: .leading, spacing: NK.space.md) {
             PanelSectionTitle(title: record.id == nil ? "New Snippet" : "Edit Snippet")
             PanelField(prompt: "Name", text: $record.label)
+            GenerateSnippetButton(description: record.label) { record.script = $0 }
+                .buttonStyle(ChromeChipButtonStyle())
             PanelField(prompt: "Package", text: $package, symbol: "shippingbox")
             ZStack(alignment: .topLeading) {
                 if record.script.isEmpty {

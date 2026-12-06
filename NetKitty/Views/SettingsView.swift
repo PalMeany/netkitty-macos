@@ -2,7 +2,7 @@ import LocalAuthentication
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case account, security, terminal, shortcuts
+    case account, security, terminal, ai, shortcuts
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .account: "Account"
         case .security: "Security"
         case .terminal: "Terminal"
+        case .ai: "AI"
         case .shortcuts: "Shortcuts"
         }
     }
@@ -20,6 +21,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .account: "person.crop.circle"
         case .security: "lock"
         case .terminal: "terminal"
+        case .ai: "sparkles"
         case .shortcuts: "command"
         }
     }
@@ -77,6 +79,7 @@ struct SettingsView: View {
                 case .account: AccountSettings()
                 case .security: SettingsCards { SecuritySettings() }
                 case .terminal: SettingsCards { TerminalSettingsView() }
+                case .ai: SettingsCards { AISettingsView() }
                 case .shortcuts: SettingsCards { ShortcutsSettings() }
                 }
             }
