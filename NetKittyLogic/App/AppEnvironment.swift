@@ -89,4 +89,6 @@ enum DefaultsKey {
     static let integrityTampered = "integrityTampered"
     static let integrityUnreadableRows = "integrityUnreadableRows"
     static let integrityVaultsRefused = "integrityVaultsRefused"
+    /// The vault the Vaults tab shows, once there are team vaults.
+    static let selectedVault = "selectedVault"
 }

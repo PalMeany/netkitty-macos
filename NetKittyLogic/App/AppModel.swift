@@ -48,6 +48,8 @@ final class AppModel {
     let ai: AIAssistant
     let appearance: AppearanceSetting
     let autoLock: AutoLock
+    /// Teams, team sync and shared hosts. Empty for a local vault.
+    let teams: TeamsModel
     private(set) var unlockInProgress = false
     private var syncBridge: SyncBridge?
 
@@ -76,6 +78,8 @@ final class AppModel {
         ai = AIAssistant(defaults: environment.defaults, secrets: environment.secretStore)
         appearance = AppearanceSetting(defaults: environment.defaults)
         autoLock = AutoLock(defaults: environment.defaults)
+        teams = TeamsModel()
+        vault.preferences = environment.defaults
         forwards.pool = pool
         pool.vault = vault
         pool.history = history
@@ -84,6 +88,9 @@ final class AppModel {
             self?.credentialFlow?.wouldLoseWorkOnLock == true
         }
         vault.onLocalChange = { [weak self] in self?.localChangeMade() }
+        teams.isSignedIn = { [weak self] in self?.status?.signedIn == true }
+        teams.onVaultsChanged = { [weak self] in self?.reloadAfterSync() }
+        sync.onStaleKey = { [weak self] in self?.staleKeySync() }
     }
 
     /// Opens the database. Touches no secret, so a locked vault stays locked.
@@ -128,6 +135,7 @@ final class AppModel {
         self.core = core
         vault.core = core
         pool.core = core
+        teams.backend = core
         syncBridge = SyncBridge(center: sync) { [weak self] in self?.reloadAfterSync() }
         if let store = environment.secretStore as? KeychainSecretStore {
             keychainMode = try? store.mode()
@@ -203,10 +211,26 @@ final class AppModel {
     func syncAfterAuthentication() async {
         guard status?.signedIn == true else {
             sync.reset()
+            await teams.didUnlock()
             return
         }
         await syncNow()
         startLive()
+        await teams.didUnlock()
+    }
+
+    /// A team key rotated under a sync. Team sync takes the new key, and then items sync
+    /// again; at most once a minute, so a server that keeps saying it can't spin this.
+    @ObservationIgnored private var lastStaleKeySync: Date?
+
+    private func staleKeySync() {
+        let now = Date()
+        if let last = lastStaleKeySync, now.timeIntervalSince(last) < 60 { return }
+        lastStaleKeySync = now
+        Task {
+            await teams.sync()
+            await syncNow()
+        }
     }
 
     func syncNow() async {
@@ -252,6 +276,7 @@ final class AppModel {
         hostHistory.clear()
         // The core has just emptied any pending change, so its flow has to move on.
         credentialFlow?.vaultLocked()
+        teams.reset()
         vault.clear()
         sync.reset()
         refresh()
@@ -279,6 +304,7 @@ final class AppModel {
         defer {
             refresh()
             sync.reset()
+            teams.reset()
         }
         try await core.logout()
     }
@@ -288,6 +314,7 @@ final class AppModel {
         guard let core else { return }
         try await core.removeVaultFromDevice()
         forwards.stopAll()
+        teams.reset()
         onVaultRemoved?()
         // The log names this vault's hosts, so it goes with them.
         history.clear()
@@ -302,6 +329,7 @@ final class AppModel {
     func deleteAccount(password: String) async throws {
         guard let core else { return }
         try await core.deleteAccount(password: password)
+        teams.reset()
         sync.reset()
         refresh()
     }
@@ -311,6 +339,7 @@ final class AppModel {
     func detachFromServer() async throws {
         guard let core else { return }
         try await core.detachFromServer()
+        teams.reset()
         sync.reset()
         try? vault.reload()
         refresh()

@@ -21,6 +21,9 @@ struct HostsScreen: View {
     @State private var importingConfig: SshConfigImportRequest?
     @FocusState private var searchFocused: Bool
 
+    /// A read-only team vault is in view: everything stays, nothing changes.
+    private var viewOnly: Bool { app.vault.isViewReadOnly }
+
     private var listing: HostListing {
         app.vault.listing(in: groupId, search: search, tags: tagFilter, sort: sort)
     }
@@ -244,6 +247,7 @@ struct HostsScreen: View {
                 Button("Import Hosts…") { MainWindowRequests.shared.importHosts = true }
                 Button("Cloud Import…") { MainWindowRequests.shared.cloudImport = true }
             }
+            .disabled(viewOnly)
             Button {
                 sessions.openLocalTerminal()
             } label: {
@@ -321,16 +325,19 @@ struct HostsScreen: View {
                 .simultaneousGesture(TapGesture().onEnded { selection = group.id })
                 .contextMenu {
                     Button("Open", systemImage: "arrow.right.circle") { groupId = group.id }
-                    Button("Edit Group", systemImage: "pencil") { inspected = .group(group) }
-                        .disabled(group.readOnly)
-                    Button("New Subgroup", systemImage: "square.grid.2x2") {
-                        inspected = .group(.draft(parentId: group.itemId))
+                    Group {
+                        Button("Edit Group", systemImage: "pencil") { inspected = .group(group) }
+                            .disabled(group.readOnly)
+                        Button("New Subgroup", systemImage: "square.grid.2x2") {
+                            inspected = .group(.draft(parentId: group.itemId))
+                        }
+                        Button("New Host in Group", systemImage: "plus") {
+                            inspected = .host(.draft(groupId: group.itemId))
+                        }
+                        Divider()
+                        Button("Delete Group…", systemImage: "trash", role: .destructive) { deletingGroup = group }
                     }
-                    Button("New Host in Group", systemImage: "plus") {
-                        inspected = .host(.draft(groupId: group.itemId))
-                    }
-                    Divider()
-                    Button("Delete Group…", systemImage: "trash", role: .destructive) { deletingGroup = group }
+                    .disabled(viewOnly)
                 }
                 .accessibilityIdentifier("groupCard")
             }
@@ -368,7 +375,7 @@ struct HostsScreen: View {
                     if layout == .grid {
                         VaultCard(
                             title: host.label, subtitle: app.vault.subtitle(for: host),
-                            isSelected: isMarked(host.id), locked: host.readOnly,
+                            isSelected: isMarked(host.id), showsEdit: !viewOnly, locked: host.readOnly,
                             onEdit: { inspected = .host(host) }
                         ) {
                             OSBadge(hostLabel: host.label, tags: host.tags)
@@ -377,7 +384,7 @@ struct HostsScreen: View {
                         VaultRow(
                             title: host.label, subtitle: app.vault.subtitle(for: host),
                             detail: host.tags.joined(separator: ", "),
-                            isSelected: isMarked(host.id), locked: host.readOnly,
+                            isSelected: isMarked(host.id), showsEdit: !viewOnly, locked: host.readOnly,
                             onEdit: { inspected = .host(host) }
                         ) {
                             OSBadge(hostLabel: host.label, tags: host.tags, size: NK.size.cardIcon)
@@ -404,15 +411,16 @@ struct HostsScreen: View {
         Button("Open in SFTP", systemImage: "folder") { sessions.openFiles(hostId: host.itemId) }
         Divider()
         Button("Edit Host Details", systemImage: "pencil") { inspected = .host(host) }
-            .disabled(host.readOnly)
+            .disabled(host.readOnly || viewOnly)
         Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(host) }
+            .disabled(viewOnly)
         Menu("Move to", systemImage: "arrow.turn.down.right") {
             Button("No Group") { move(host, to: nil) }
             ForEach(app.vault.groups, id: \.itemId) { group in
                 Button(group.name) { move(host, to: group.id) }
             }
         }
-        .disabled(host.readOnly)
+        .disabled(host.readOnly || viewOnly)
         Button("Copy Address", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(
@@ -420,6 +428,7 @@ struct HostsScreen: View {
         }
         Divider()
         Button("Remove", systemImage: "trash", role: .destructive) { deleting = [host] }
+            .disabled(viewOnly)
     }
 
     @ViewBuilder
@@ -437,6 +446,7 @@ struct HostsScreen: View {
                 Button("New Host") { inspected = .host(.draft(groupId: groupId)) }
                     .buttonStyle(NKPrimaryButtonStyle())
                     .fixedSize()
+                    .disabled(viewOnly)
             }
         }
     }
@@ -451,16 +461,16 @@ struct HostsScreen: View {
         if let host = app.vault.host(id) {
             switch action {
             case .connect: sessions.openTerminal(hostId: id)
-            case .edit: inspected = .host(host)
-            case .remove: deleting = [host]
+            case .edit: if !viewOnly { inspected = .host(host) }
+            case .remove: if !viewOnly { deleting = [host] }
             }
             return .handled
         }
         if let group = app.vault.group(id) {
             switch action {
             case .connect: groupId = id
-            case .edit: inspected = .group(group)
-            case .remove: deletingGroup = group
+            case .edit: if !viewOnly { inspected = .group(group) }
+            case .remove: if !viewOnly { deletingGroup = group }
             }
             return .handled
         }

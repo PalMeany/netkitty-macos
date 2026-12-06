@@ -40,6 +40,9 @@ struct TabBarView: View {
                 syncGlyph
             }
             .accessibilityIdentifier("tabVaults")
+            if app.vault.hasTeamVaults || app.status?.signedIn == true {
+                VaultSwitcherMenu()
+            }
             PinnedTab(
                 symbol: "folder.fill", title: "SFTP",
                 isSelected: sessions.strip.selection == .sftp

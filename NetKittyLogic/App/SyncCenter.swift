@@ -30,6 +30,9 @@ final class SyncCenter {
     private(set) var integrityWarning: IntegrityWarning?
 
     private let defaults: PreferenceStore
+    /// A sync failed because a team key rotated. Team sync takes the new key, then items
+    /// sync again.
+    @ObservationIgnored var onStaleKey: (() -> Void)?
 
     init(defaults: PreferenceStore) {
         self.defaults = defaults
@@ -78,6 +81,7 @@ final class SyncCenter {
         isPostponed = false
         sessionEnded = SyncFailure.endsSession(code)
         lastError = message
+        if code == TeamsSupport.staleKeyCode { onStaleKey?() }
     }
 
     /// A rate limit thrown by a call. Whatever was showing is out of date, and this is
@@ -143,6 +147,7 @@ enum SyncFailure {
         switch error as? CoreError {
         case .SessionExpired: sessionExpired
         case .NotSignedIn: notSignedIn
+        case .Server(_, let code, _, _): code
         default: ""
         }
     }
