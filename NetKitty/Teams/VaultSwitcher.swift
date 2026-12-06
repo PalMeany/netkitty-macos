@@ -125,7 +125,7 @@ struct VaultScopeHeader: View {
 
     private static func kind(of vault: VaultRecord) -> String {
         if vault.role == "owner" { return "Your vault" }
-        return vault.writable ? "Team vault" : "Team vault, read only"
+        return vault.writable ? "Team vault" : "Read only"
     }
 
     private var list: some View {

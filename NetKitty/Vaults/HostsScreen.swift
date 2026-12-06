@@ -441,6 +441,10 @@ struct HostsScreen: View {
                 symbol: "magnifyingglass", title: "No matching hosts",
                 message: quickTarget != nil
                     ? "Press Return to connect to \(quickTarget!.label) without saving it." : "Try another name, address or tag.")
+        } else if viewOnly {
+            NKEmptyState(
+                symbol: "server.rack", title: "No hosts here yet",
+                message: "This team vault has no hosts, and you can only read it.")
         } else {
             NKEmptyState(
                 symbol: "server.rack", title: groupId == nil ? "Create your first host" : "This group is empty",
