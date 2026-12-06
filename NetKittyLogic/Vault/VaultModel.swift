@@ -84,6 +84,8 @@ final class VaultModel {
     private(set) var knownHosts: [KnownHostRecord] = []
     private(set) var forwards: [PortForwardRecord] = []
     private(set) var snippets: [SnippetRecord] = []
+    /// Saved serial connections, which the Hosts section shows as their own cards.
+    private(set) var serialHosts: [SerialHostRecord] = []
     private(set) var conflicts: [ConflictEntry] = []
 
     @ObservationIgnored var core: NetKittyCore?
@@ -99,6 +101,7 @@ final class VaultModel {
         knownHosts = try core.listKnownHosts().sorted { $0.host < $1.host }
         forwards = try core.listPortForwards().sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
         snippets = try core.listSnippets().sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        serialHosts = try core.listSerialHosts().sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
         conflicts = try core.listConflicts().sorted { $0.recordedAtMs > $1.recordedAtMs }
     }
 
@@ -110,6 +113,7 @@ final class VaultModel {
         knownHosts = []
         forwards = []
         snippets = []
+        serialHosts = []
         conflicts = []
     }
 
@@ -164,6 +168,13 @@ final class VaultModel {
     @discardableResult
     func save(_ record: SnippetRecord) throws -> String {
         let id = try requireCore().saveSnippet(record: record)
+        try changed()
+        return id
+    }
+
+    @discardableResult
+    func save(_ record: SerialHostRecord) throws -> String {
+        let id = try requireCore().saveSerialHost(record: record)
         try changed()
         return id
     }
@@ -260,6 +271,7 @@ final class VaultModel {
     func identity(_ id: String?) -> IdentityRecord? { identities.first { $0.id == id } }
 
     func snippet(_ id: String?) -> SnippetRecord? { snippets.first { $0.id == id } }
+    func serialHost(_ id: String?) -> SerialHostRecord? { serialHosts.first { $0.id == id } }
 
     /// What a new shell on this host types first: its startup snippet, run. A snippet that
     /// has gone, or holds only spaces, types nothing.

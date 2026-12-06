@@ -250,7 +250,7 @@ final class TerminalSessionModel: Identifiable {
     /// own log, and its own Logs entry.
     private func openStream(_ target: StreamTarget, generation current: Int) async {
         phase = .connecting
-        charset = pool.vault?.host(hostId)?.charset
+        charset = pool.vault?.host(hostId)?.charset ?? pool.vault?.serialHost(hostId)?.charset
         streamLog.begin(target: target.logTarget)
         streamLog.opening(target.kind == .telnet ? "a Telnet session" : "the serial port")
         endOwnHistory(dropped: false)

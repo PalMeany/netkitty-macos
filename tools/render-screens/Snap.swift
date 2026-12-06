@@ -92,6 +92,25 @@ struct Snap {
                         .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
                     "\(name)-\(suffix)", CGSize(width: NK.size.inspectorWidth, height: 1100), dark)
             }
+            // The Serial sheet, with made-up ports: nothing is listed or opened for real.
+            let fakePorts = [
+                SerialPortRecord(
+                    path: "/dev/cu.usbserial-1410", kind: .usb, vendorId: 0x0403, productId: 0x6001,
+                    serialNumber: nil, manufacturer: "FTDI", product: "FT232R USB UART"),
+                SerialPortRecord(
+                    path: "/dev/cu.usbmodem101", kind: .usb, vendorId: nil, productId: nil, serialNumber: nil,
+                    manufacturer: nil, product: nil),
+            ]
+            render(
+                SerialSheet(request: SerialSheetRequest(), lister: { fakePorts })
+                    .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                "02g-serial-sheet-\(suffix)", CGSize(width: 480, height: 640), dark)
+            if let saved = app.vault.serialHosts.first {
+                render(
+                    SerialSheet(request: SerialSheetRequest(existing: saved), lister: { [] })
+                        .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                    "02h-serial-edit-\(suffix)", CGSize(width: 480, height: 640), dark)
+            }
             // A group opened, with its path, and the hosts as a list.
             let production = app.vault.groups.first { $0.name == "Production" }?.id
             render(window(app, sessions, dark: dark) {
@@ -846,6 +865,11 @@ struct Snap {
         try host("api-eu-2", group: eu, tags: ["ubuntu"])
         try host("web-staging", group: staging, tags: ["ubuntu"])
         try host("web-prod", group: prod, tags: ["ubuntu"])
+
+        // A saved serial console. Saving opens nothing.
+        var console = SerialHostRecord(id: nil, label: "Switch console", path: "/dev/cu.usbserial-1410", baudRate: 115_200)
+        console.localEcho = true
+        try app.vault.save(console)
 
         // A Telnet switch on its own port, and a Mosh host with its own mosh-server.
         do {

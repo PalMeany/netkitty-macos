@@ -20,6 +20,8 @@ enum HostSort: String, CaseIterable, Sendable {
 struct HostListing: Equatable {
     var groups: [GroupRecord]
     var hosts: [HostRecord]
+    /// Saved serial connections, as cards of their own after the hosts.
+    var serials: [SerialHostRecord] = []
 }
 
 @MainActor
@@ -42,8 +44,38 @@ extension VaultModel {
         }
         return HostListing(
             groups: VaultListing.sorted(groups, by: sort, name: \.name, tiebreak: \.itemId),
-            hosts: VaultListing.sorted(hosts, by: sort, name: \.label, tiebreak: \.itemId)
+            hosts: VaultListing.sorted(hosts, by: sort, name: \.label, tiebreak: \.itemId),
+            serials: VaultListing.sorted(
+                serials(in: groupId, search: search, tags: tags, subtree: filtering), by: sort, name: \.label,
+                tiebreak: \.itemId)
         )
+    }
+
+    /// Serial connections in the open group, or in its subtree while searching.
+    private func serials(in groupId: String?, search: String, tags: Set<String>, subtree: Bool) -> [SerialHostRecord] {
+        var found = serialHosts
+        if subtree {
+            if let groupId {
+                found = found.filter { serial in
+                    var current = group(serial.groupId)
+                    var seen = Set<String>()
+                    while let next = current, let id = next.id, seen.insert(id).inserted {
+                        if id == groupId { return true }
+                        current = group(next.parentId)
+                    }
+                    return false
+                }
+            }
+        } else {
+            let parent = group(groupId)?.id
+            found = found.filter { group($0.groupId)?.id == parent }
+        }
+        if !tags.isEmpty { found = found.filter { !tags.isDisjoint(with: $0.tags) } }
+        let terms = search.split(separator: " ").map(String.init)
+        return found.filter { serial in
+            let text = ([serial.label, serial.path, "serial"] + serial.tags).joined(separator: " ")
+            return terms.allSatisfy { text.localizedCaseInsensitiveContains($0) }
+        }
     }
 
     /// Hosts in a group and all its subgroups.

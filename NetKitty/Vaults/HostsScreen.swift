@@ -19,6 +19,8 @@ struct HostsScreen: View {
     @State private var deletingGroup: GroupRecord?
     @State private var error: String?
     @State private var importingConfig: SshConfigImportRequest?
+    @State private var serialSheet: SerialSheetRequest?
+    @State private var deletingSerial: SerialHostRecord?
     @FocusState private var searchFocused: Bool
 
     private var listing: HostListing {
@@ -59,7 +61,14 @@ struct HostsScreen: View {
                             .padding(.top, listing.groups.isEmpty ? 0 : NK.space.lg)
                         cards(hosts: listing.hosts)
                     }
-                    if listing.groups.isEmpty && listing.hosts.isEmpty && inspected?.isNewHost != true {
+                    if !listing.serials.isEmpty {
+                        GridSectionTitle(title: "Serial")
+                            .padding(.top, listing.groups.isEmpty && listing.hosts.isEmpty ? 0 : NK.space.lg)
+                        cards(serials: listing.serials)
+                    }
+                    if listing.groups.isEmpty && listing.hosts.isEmpty && listing.serials.isEmpty
+                        && inspected?.isNewHost != true
+                    {
                         emptyState.frame(minHeight: 360)
                     }
                     FormError(message: error)
@@ -95,6 +104,16 @@ struct HostsScreen: View {
             }
         }
         .sheet(item: $importingConfig) { SshConfigImportSheet(request: $0) }
+        .sheet(item: $serialSheet) { SerialSheet(request: $0) }
+        .alert(
+            "Delete this serial connection?",
+            isPresented: Binding(get: { deletingSerial != nil }, set: { if !$0 { deletingSerial = nil } }),
+            presenting: deletingSerial
+        ) { serial in
+            Button("Delete", role: .destructive) { run { try app.vault.delete(serial.itemId) } }
+        } message: { _ in
+            Text("This removes it from every device that syncs with this vault.")
+        }
         .onChange(of: requests.quickConnect) { _, target in
             if let target {
                 requests.quickConnect = nil
@@ -252,6 +271,14 @@ struct HostsScreen: View {
             .buttonStyle(NKToolbarButtonStyle())
             .help("Local Terminal (⌘L)")
             .accessibilityIdentifier("localTerminal")
+            Button {
+                serialSheet = SerialSheetRequest(groupId: groupId)
+            } label: {
+                Label("Serial", systemImage: "cable.connector")
+            }
+            .buttonStyle(NKToolbarButtonStyle())
+            .help("Connect to a serial port")
+            .accessibilityIdentifier("serial")
             Spacer()
             VaultViewControls(
                 layout: $layout, sort: $sort, tags: app.vault.allTags, tagFilter: $tagFilter,
@@ -398,6 +425,46 @@ struct HostsScreen: View {
         }
     }
 
+    private func cards(serials: [SerialHostRecord]) -> some View {
+        LazyVGrid(columns: columns, spacing: layout == .grid ? NK.space.md : 2) {
+            ForEach(serials, id: \.itemId) { serial in
+                Group {
+                    if layout == .grid {
+                        VaultCard(
+                            title: serial.label, subtitle: serial.subtitle,
+                            isSelected: isMarked(serial.id), locked: serial.readOnly,
+                            onEdit: { serialSheet = SerialSheetRequest(existing: serial) }
+                        ) {
+                            SymbolBadge(symbol: "cable.connector")
+                        }
+                    } else {
+                        VaultRow(
+                            title: serial.label, subtitle: serial.subtitle, detail: serial.path,
+                            isSelected: isMarked(serial.id), locked: serial.readOnly,
+                            onEdit: { serialSheet = SerialSheetRequest(existing: serial) }
+                        ) {
+                            SymbolBadge(symbol: "cable.connector", size: NK.size.cardIcon)
+                        }
+                    }
+                }
+                .onTapGesture(count: 2) { sessions.openTerminal(hostId: serial.itemId) }
+                .simultaneousGesture(TapGesture().onEnded { selection = serial.id })
+                .contextMenu {
+                    Button("Connect", systemImage: "bolt.horizontal") { sessions.openTerminal(hostId: serial.itemId) }
+                    Button("Edit", systemImage: "pencil") { serialSheet = SerialSheetRequest(existing: serial) }
+                        .disabled(serial.readOnly)
+                    Divider()
+                    Button("Remove", systemImage: "trash", role: .destructive) { deletingSerial = serial }
+                }
+                .help(serial.path)
+                .accessibilityElement(children: .combine)
+                .accessibilityAction(named: "Connect") { sessions.openTerminal(hostId: serial.itemId) }
+                .accessibilityAction(named: "Edit") { serialSheet = SerialSheetRequest(existing: serial) }
+                .accessibilityIdentifier("serialCard")
+            }
+        }
+    }
+
     @ViewBuilder
     private func menu(for host: HostRecord) -> some View {
         Button("Connect", systemImage: "bolt.horizontal") { sessions.openTerminal(hostId: host.itemId) }
@@ -454,6 +521,14 @@ struct HostsScreen: View {
             case .connect: sessions.openTerminal(hostId: id)
             case .edit: inspected = .host(host)
             case .remove: deleting = [host]
+            }
+            return .handled
+        }
+        if let serial = app.vault.serialHost(id) {
+            switch action {
+            case .connect: sessions.openTerminal(hostId: id)
+            case .edit: serialSheet = SerialSheetRequest(existing: serial)
+            case .remove: deletingSerial = serial
             }
             return .handled
         }

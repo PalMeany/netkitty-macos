@@ -362,7 +362,7 @@ final class SessionManager {
     @discardableResult
     func openSaved(_ saved: SavedTab, title: String?) -> SessionTab? {
         let (root, dropped) = Workspace.resolve(saved.root) { [app] hostId in
-            app.vault.host(hostId) != nil || app.pool.directLabel(hostId) != nil
+            app.vault.host(hostId) != nil || app.vault.serialHost(hostId) != nil || app.pool.directLabel(hostId) != nil
         }
         guard let root else { return nil }
         var terminals: [TerminalTab] = []
@@ -511,7 +511,9 @@ final class SessionManager {
         if hostId == TerminalSessionModel.localHostId {
             return TerminalTab(localWith: app.pool, settings: app.terminalSettings)
         }
-        guard let label = app.vault.host(hostId)?.label ?? app.pool.directLabel(hostId) else { return nil }
+        guard let label = app.vault.host(hostId)?.label ?? app.vault.serialHost(hostId)?.label
+            ?? app.pool.directLabel(hostId)
+        else { return nil }
         let terminal = TerminalTab(
             hostId: hostId, hostLabel: label, pool: app.pool, settings: app.terminalSettings
         )

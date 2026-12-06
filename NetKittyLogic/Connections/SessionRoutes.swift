@@ -36,10 +36,12 @@ enum SessionRoute {
 /// A quick connect that does not go over SSH.
 enum QuickStream {
     case telnet(TelnetConnection, label: String, command: String)
+    case serial(SerialSettings, label: String)
 
     var label: String {
         switch self {
         case .telnet(_, let label, _): label
+        case .serial(_, let label): label
         }
     }
 }
@@ -49,6 +51,13 @@ extension ConnectionPool {
     func registerTelnet(_ details: TelnetConnection, label: String, command: String) -> String {
         let id = Self.directPrefix + UUID().uuidString
         quickStreams[id] = .telnet(details, label: label, command: command)
+        return id
+    }
+
+    /// Makes an id for a serial port opened from the Serial sheet without saving it.
+    func registerSerial(_ settings: SerialSettings, label: String) -> String {
+        let id = Self.directPrefix + UUID().uuidString
+        quickStreams[id] = .serial(settings, label: label)
         return id
     }
 
@@ -64,6 +73,7 @@ extension ConnectionPool {
         if let quick = quickStreams[hostId] { return quickRoute(quick) }
         if quickMosh.contains(hostId) { return .mosh }
         if hostId.hasPrefix(Self.directPrefix) { return .ssh }
+        if let serial = vault?.serialHost(hostId) { return serialRoute(serial) }
         guard let host = vault?.host(hostId) else { return .ssh }
         switch host.hostProtocol {
         case .ssh: return .ssh
@@ -89,6 +99,21 @@ extension ConnectionPool {
                 }))
     }
 
+    private func serialRoute(_ serial: SerialHostRecord) -> SessionRoute {
+        guard let core else { return .unavailable("The vault is not available.") }
+        let serialId = serial.itemId
+        let target = "\(serial.path) at \(serial.lineSummary)"
+        return .stream(
+            StreamTarget(
+                kind: .serial, logTarget: target,
+                history: ConnectionHistory.Target(
+                    hostId: serialId, hostLabel: serial.label, address: target, username: nil,
+                    protocolName: "serial"),
+                open: { _, _, _, delegate, _ in
+                    try await core.openSerialHost(serialId: serialId, delegate: delegate)
+                }))
+    }
+
     private func quickRoute(_ quick: QuickStream) -> SessionRoute {
         guard let core else { return .unavailable("The vault is not available.") }
         switch quick {
@@ -103,6 +128,16 @@ extension ConnectionPool {
                     open: { cols, rows, term, delegate, cancel in
                         try await core.openTelnetDirect(
                             details: details, cols: cols, rows: rows, term: term, delegate: delegate, cancel: cancel)
+                    }))
+        case .serial(let settings, let label):
+            let target = "\(settings.path) at \(settings.baudRate)"
+            return .stream(
+                StreamTarget(
+                    kind: .serial, logTarget: target,
+                    history: ConnectionHistory.Target(
+                        hostId: "", hostLabel: label, address: target, username: nil, protocolName: "serial"),
+                    open: { _, _, _, delegate, _ in
+                        try await openSerialPort(settings: settings, delegate: delegate)
                     }))
         }
     }

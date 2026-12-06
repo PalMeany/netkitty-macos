@@ -130,7 +130,11 @@ struct LogsScreen: View {
     }
 
     private func canConnect(_ record: ConnectionRecord) -> Bool {
-        canEdit(record) || quickTarget(record) != nil
+        canEdit(record) || isSavedSerial(record) || quickTarget(record) != nil
+    }
+
+    private func isSavedSerial(_ record: ConnectionRecord) -> Bool {
+        !record.hostId.isEmpty && app.vault.serialHost(record.hostId) != nil
     }
 
     private func quickTarget(_ record: ConnectionRecord) -> QuickConnectTarget? {
@@ -145,6 +149,8 @@ struct LogsScreen: View {
             } else {
                 sessions.openTerminal(hostId: record.hostId)
             }
+        } else if isSavedSerial(record) {
+            sessions.openTerminal(hostId: record.hostId)
         } else if let target = quickTarget(record) {
             sessions.openQuickConnect(target)
         }
