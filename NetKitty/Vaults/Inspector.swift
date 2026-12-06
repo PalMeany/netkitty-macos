@@ -476,6 +476,7 @@ struct HostInspector: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 2)
+                .accessibilityIdentifier("hostShowMore")
             }
             }
             .disabled(record.readOnly)
