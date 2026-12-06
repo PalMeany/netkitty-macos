@@ -12,6 +12,16 @@ struct SftpBrowserView: View {
     /// Files the local pane asks to upload. Taken and cleared here, so that a name that
     /// would replace something still asks first.
     @Binding var uploadRequest: [URL]
+    /// The other pane, when it shows a host too. Copy to sends the selection there.
+    var copyTarget: SftpBrowserModel?
+    var onCopy: (([RemoteEntry]) -> Void)?
+    /// Entries the other remote pane asks to copy here. Taken and cleared here, as
+    /// `uploadRequest` is.
+    @Binding var copyRequest: RemoteCopyRequest?
+    /// The pane a dragged row came from, found by its id.
+    var paneWithId: (UUID) -> SftpBrowserModel? = { _ in nil }
+    /// Puts this Mac or another host in this pane, from the title.
+    var switcher: PaneSwitch?
     @State private var isDropTarget = false
     @State private var newFolderName: String?
     @State private var renaming: RemoteEntry?
@@ -20,6 +30,7 @@ struct SftpBrowserView: View {
     @State private var chmodEntry: RemoteEntry?
     @State private var pendingUpload: [URL] = []
     @State private var pendingDownload: PendingDownload?
+    @State private var pendingCopy: PendingCopy?
     @State private var keyError: String?
     @Environment(AppModel.self) private var app
     @State private var filter = ""
@@ -126,6 +137,11 @@ struct SftpBrowserView: View {
             uploadRequest = []
             receive(urls)
         }
+        .onChange(of: copyRequest) { _, request in
+            guard let request else { return }
+            copyRequest = nil
+            receive(request.entries, from: request.source)
+        }
         .alert(
             "Something went wrong",
             isPresented: Binding(
@@ -206,6 +222,23 @@ struct SftpBrowserView: View {
                     .joined(separator: ", ")
             )
         }
+        .alert(
+            "Replace existing items?",
+            isPresented: Binding(
+                get: { pendingCopy != nil }, set: { if !$0 { pendingCopy = nil } }
+            ),
+            presenting: pendingCopy
+        ) { pending in
+            Button("Replace", role: .destructive) { copy(pending.entries, from: pending.source, .replace) }
+            Button("Keep Both") { copy(pending.entries, from: pending.source, .keepBoth) }
+            Button("Skip") { copy(pending.entries, from: pending.source, .skip) }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text(
+                verbatim: pending.collisions.map { UntrustedText.visible($0) }
+                    .joined(separator: ", ")
+            )
+        }
     }
 
     private func replaceKey() {
@@ -266,9 +299,11 @@ struct SftpBrowserView: View {
             }
         }
         .accessibilityIdentifier("sftpTable")
-        .dropDestination(for: URL.self) { urls, _ in
+        .dropDestination(for: SftpDrop.self) { items, _ in
             guard isReady else { return false }
-            receive(urls)
+            let rows = items.compactMap { if case .row(let row) = $0 { row } else { nil } }
+            if !rows.isEmpty { return receive(rows) }
+            receive(items.compactMap { if case .file(let url) = $0 { url } else { nil } })
             return true
         } isTargeted: {
             isDropTarget = $0
@@ -284,7 +319,7 @@ struct SftpBrowserView: View {
 
     /// The pane's own header, as in Termius: the host, then Filter and Actions.
     private var paneHeader: some View {
-        FilePaneHeader(title: model.title, filter: $filter, canFilter: isReady) {
+        FilePaneHeader(title: model.title, filter: $filter, canFilter: isReady, switcher: switcher) {
             OSBadge(hostLabel: model.title, tags: app.vault.host(model.hostId)?.tags ?? [], size: 22)
         } actions: {
             Group {
@@ -301,6 +336,10 @@ struct SftpBrowserView: View {
                 }
                 Button("Download…", systemImage: "square.and.arrow.down") { chooseDownload(selected) }
                     .disabled(selected.isEmpty)
+                if let copyTarget, let onCopy {
+                    Button(copyTitle(copyTarget), systemImage: "doc.on.doc") { onCopy(selected) }
+                        .disabled(selected.isEmpty || copyTarget.phase != .ready)
+                }
             }
             .disabled(!isReady)
             Divider()
@@ -365,6 +404,10 @@ struct SftpBrowserView: View {
                 Button("Download to Local") { download(entries, to: localFolder) }
             }
             Button("Download…") { chooseDownload(entries) }
+            if let copyTarget, let onCopy {
+                Button(copyTitle(copyTarget)) { onCopy(entries) }
+                    .disabled(copyTarget.phase != .ready)
+            }
         }
         if let entry = entries.first, entries.count == 1 {
             Button("Rename…") { renaming = entry }
@@ -385,6 +428,44 @@ struct SftpBrowserView: View {
             Task { await model.upload(files) }
         } else {
             pendingUpload = files
+        }
+    }
+
+    private func copyTitle(_ target: SftpBrowserModel) -> String {
+        target.hostId == model.hostId ? "Copy to Other Pane" : "Copy to “\(target.title)”"
+    }
+
+    /// Rows dragged in from a pane, this one's or the other's. Only the pane id and the row
+    /// travel, so the entries come from that pane's own listing.
+    private func receive(_ rows: [RemoteCopy.DragPayload]) -> Bool {
+        guard let pane = rows.first?.pane, let source = paneWithId(pane), source !== model else {
+            return false
+        }
+        let wanted = Set(rows.filter { $0.pane == pane }.map(\.row))
+        let entries = source.entries.filter { wanted.contains($0.rowId) }
+        guard !entries.isEmpty else { return false }
+        receive(entries, from: source)
+        return true
+    }
+
+    /// Entries from another pane on a host. A name that is already here asks first.
+    private func receive(_ entries: [RemoteEntry], from source: SftpBrowserModel) {
+        let entries = entries.filter { !$0.unsafeName && $0.name != ".." }
+        guard !entries.isEmpty else { return }
+        let collisions = model.collisions(copying: entries)
+        if collisions.isEmpty {
+            copy(entries, from: source, .replace)
+        } else {
+            pendingCopy = PendingCopy(source: source, entries: entries, collisions: collisions)
+        }
+    }
+
+    private func copy(_ entries: [RemoteEntry], from source: SftpBrowserModel, _ choice: ConflictChoice) {
+        let model = self.model
+        Task {
+            await model.copyIn(entries, from: source, choice: choice)
+            // Two panes on one host may be looking at the same folder.
+            if source.hostId == model.hostId { await source.refresh() }
         }
     }
 
@@ -427,12 +508,23 @@ struct SftpBrowserView: View {
     /// over. A hostile name refuses here, and again in `download`, which goes through
     /// `RemotePath.localDestination` like every other save.
     private func dragProvider(for entry: RemoteEntry) -> NSItemProvider {
+        let provider = NSItemProvider()
+        // First, for a drop on another pane on a host: which pane, which row. Only this
+        // app sees it.
+        if !entry.unsafeName, entry.name != "..", entry.path != parentRow?.path {
+            let payload = RemoteCopy.DragPayload(pane: model.id, row: entry.rowId).encoded
+            provider.registerDataRepresentation(
+                forTypeIdentifier: RemoteCopy.dragType, visibility: .ownProcess
+            ) { completion in
+                completion(payload, nil)
+                return nil
+            }
+        }
         guard entry.kind == .file, !entry.unsafeName,
             let name = RemotePath.safeLocalName(entry.name)
         else {
-            return NSItemProvider()
+            return provider
         }
-        let provider = NSItemProvider()
         provider.suggestedName = name
         let model = self.model
         provider.registerFileRepresentation(
@@ -462,6 +554,37 @@ struct SftpBrowserView: View {
 
 extension RemoteEntry: Identifiable {
     public var id: String { rowId }
+}
+
+/// A copy from another pane waiting for the user's word: replace, keep both, or skip.
+private struct PendingCopy {
+    let source: SftpBrowserModel
+    let entries: [RemoteEntry]
+    let collisions: [String]
+}
+
+/// What a pane on a host takes in a drop: a row from a pane, or files from this Mac.
+enum SftpDrop: Transferable {
+    case row(RemoteCopy.DragPayload)
+    case file(URL)
+
+    static let rowType = UTType(exportedAs: RemoteCopy.dragType)
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: rowType) { data in
+            guard let payload = RemoteCopy.DragPayload.decode(data) else {
+                throw CocoaError(.coderReadCorrupt)
+            }
+            return SftpDrop.row(payload)
+        }
+        // Files go in as they always have, by URL.
+        ProxyRepresentation(
+            exporting: { (drop: SftpDrop) -> URL in
+                guard case .file(let url) = drop else { throw CocoaError(.fileNoSuchFile) }
+                return url
+            },
+            importing: { (url: URL) in SftpDrop.file(url) })
+    }
 }
 
 /// A download waiting for the user's word, because it would replace something.
@@ -501,7 +624,7 @@ private struct TransferRow: View {
 
     var body: some View {
         HStack(spacing: NK.space.sm) {
-            Image(systemName: item.direction == .upload ? "arrow.up" : "arrow.down")
+            Image(systemName: item.direction == .upload ? "arrow.up" : item.direction == .download ? "arrow.down" : "doc.on.doc")
                 .foregroundStyle(NK.Palette.secondaryText)
             Text(verbatim: UntrustedText.visible(item.name))
                 .foregroundStyle(NK.Palette.text)

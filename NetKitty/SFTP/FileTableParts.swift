@@ -90,6 +90,8 @@ struct FilePaneHeader<Badge: View, Actions: View>: View {
     @Binding var filter: String
     /// False while the pane has no listing to filter, as when it connects.
     var canFilter = true
+    /// Makes the title a menu that puts this Mac or another host in the pane.
+    var switcher: PaneSwitch? = nil
     @ViewBuilder var badge: Badge
     @ViewBuilder var actions: Actions
     @State private var filtering = false
@@ -99,10 +101,14 @@ struct FilePaneHeader<Badge: View, Actions: View>: View {
     var body: some View {
         HStack(spacing: NK.space.sm) {
             badge
-            Text(verbatim: title)
-                .font(NK.Fonts.bodyMedium)
-                .foregroundStyle(NK.Palette.text)
-                .lineLimit(1)
+            if let switcher {
+                PaneSourceMenu(title: title, switcher: switcher)
+            } else {
+                Text(verbatim: title)
+                    .font(NK.Fonts.bodyMedium)
+                    .foregroundStyle(NK.Palette.text)
+                    .lineLimit(1)
+            }
             Spacer()
             if !canFilter {
                 EmptyView()
