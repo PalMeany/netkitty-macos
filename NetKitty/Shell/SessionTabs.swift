@@ -159,8 +159,8 @@ final class SessionTab: Identifiable {
 final class SessionManager {
     let strip = TabStrip()
     private(set) var tabs: [UUID: SessionTab] = [:]
-    /// What the pinned SFTP tab browses. One remote pane until the two-pane browser lands.
-    private(set) var files: SftpBrowserModel?
+    /// The right pane of the SFTP tab, when it shows a host.
+    var files: SftpBrowserModel? { panes.right.remote }
     /// The side panel of terminal tabs (⌘.), and the page it shows. `nil` hides it.
     var sidePanel: TerminalPanelPage?
     /// What the side panel sent to terminals, newest first. Kept for this run only.
@@ -169,9 +169,9 @@ final class SessionManager {
     var search = TerminalSearchState()
     /// The local pane of the SFTP tab. It keeps its folder while other tabs are shown.
     // Read when the SFTP tab first shows it, off the main thread: never at launch.
-    let local = LocalBrowserModel(loadsNow: false)
-    /// Files the local pane sends to the remote pane.
-    var uploadRequest: [URL] = []
+    let local: LocalBrowserModel
+    /// The two panes of the SFTP tab, each this Mac or a host.
+    let panes: SftpPanes
     /// For the palette's Recent connections.
     let recent = RecentHosts()
     /// Tabs closed this run, for Reopen Closed Tab.
@@ -186,6 +186,14 @@ final class SessionManager {
 
     init(app: AppModel) {
         self.app = app
+        let local = LocalBrowserModel(loadsNow: false)
+        self.local = local
+        panes = SftpPanes(
+            local: local, makeLocal: { LocalBrowserModel(loadsNow: false) },
+            makeRemote: { [weak app] hostId in
+                guard let app, let host = app.vault.host(hostId) else { return nil }
+                return SftpBrowserModel(hostId: hostId, title: host.label, pool: app.pool)
+            })
         workspaces = WorkspaceStore(directory: app.environment.dataDirectory, defaults: app.environment.defaults)
         app.onVaultRemoved = { [weak self] in self?.closeAll() }
     }
@@ -213,7 +221,7 @@ final class SessionManager {
     var activeHostId: String? {
         switch strip.selection {
         case .vaults: nil
-        case .sftp: files?.hostId
+        case .sftp: files?.hostId ?? panes.left.remote?.hostId
         case .session: activeTab.flatMap { $0.terminal.model.isLocal ? nil : $0.hostId }
         }
     }
@@ -508,21 +516,22 @@ final class SessionManager {
         return terminal
     }
 
-    /// Shows the SFTP tab on this host.
+    /// Shows the SFTP tab on this host, in the right pane.
     func openFiles(hostId: String) {
-        guard let host = app.vault.host(hostId) else { return }
-        if files?.hostId != hostId {
-            files?.close()
-            let model = SftpBrowserModel(hostId: hostId, title: host.label, pool: app.pool)
-            files = model
-            Task { await model.start() }
-        }
+        guard app.vault.host(hostId) != nil else { return }
+        showFiles(.host(hostId), on: .right)
         strip.select(.sftp)
     }
 
+    /// Puts this Mac or a host in one pane of the SFTP tab, or the host list for nil.
+    func showFiles(_ source: SftpPaneSource?, on side: SftpPaneSide) {
+        if let model = panes.show(source, on: side) {
+            Task { await model.start() }
+        }
+    }
+
     func closeFiles() {
-        files?.close()
-        files = nil
+        panes.show(nil, on: .right)
     }
 
     func duplicate(_ id: UUID) {

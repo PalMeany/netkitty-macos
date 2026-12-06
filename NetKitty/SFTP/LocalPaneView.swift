@@ -8,6 +8,8 @@ struct LocalPaneView: View {
     @Bindable var model: LocalBrowserModel
     /// Uploads the selection to the remote pane, when one is open.
     var onUpload: (([URL]) -> Void)?
+    /// Puts a host in this pane instead, from the title.
+    var switcher: PaneSwitch?
     @State private var isDropTarget = false
     @State private var newFolder = false
     @State private var trashing: [LocalEntry] = []
@@ -17,9 +19,13 @@ struct LocalPaneView: View {
     @State private var renaming: LocalEntry?
 
     /// `filter` starts the pane filtered, for the offscreen renders.
-    init(model: LocalBrowserModel, onUpload: (([URL]) -> Void)? = nil, filter: String = "") {
+    init(
+        model: LocalBrowserModel, onUpload: (([URL]) -> Void)? = nil, switcher: PaneSwitch? = nil,
+        filter: String = ""
+    ) {
         self.model = model
         self.onUpload = onUpload
+        self.switcher = switcher
         _filter = State(initialValue: filter)
     }
 
@@ -85,7 +91,7 @@ struct LocalPaneView: View {
     }
 
     private var header: some View {
-        FilePaneHeader(title: "Local", filter: $filter) {
+        FilePaneHeader(title: "Local", filter: $filter, switcher: switcher) {
             SymbolBadge(symbol: "laptopcomputer", color: NK.Palette.accentFill, size: 22)
         } actions: {
             Button("Refresh", systemImage: "arrow.clockwise") { model.reload() }

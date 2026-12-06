@@ -577,6 +577,24 @@ struct Snap {
         render(window(app, sessions, dark: true) {
             LocalPaneView(model: sessions.local, filter: "invoice")
         }, "10c-sftp-local-no-match", CGSize(width: 700, height: 500), true)
+
+        // Host to host: db on the left, edge on the right, both listing fake folders. The
+        // tables are ImageRenderer placeholders; the headers, switchers and paths are real.
+        if let db = app.vault.hosts.first(where: { $0.label == "db" }),
+            let edge = app.vault.hosts.first(where: { $0.label == "edge" }),
+            let left = sessions.panes.show(.host(db.itemId), on: .left),
+            let right = sessions.panes.show(.host(edge.itemId), on: .right)
+        {
+            await left.attach(sftp: RenderSftp(home: "/var/backups/postgres"))
+            await right.attach(sftp: RenderSftp(home: "/srv/restore"))
+            for dark in [true, false] {
+                render(window(app, sessions, dark: dark) { SftpTabView() }, "10d-sftp-host-to-host-\(dark ? "dark" : "light")", size, dark)
+            }
+            // A pane waiting for a pick, with Local and the hosts in its title menu.
+            sessions.panes.show(nil, on: .left)
+            render(window(app, sessions, dark: true) { SftpTabView() }, "10e-sftp-pane-picker", size, true)
+            sessions.panes.show(.local, on: .left)
+        }
         sessions.strip.select(.session(sessions.orderedTabs.last!.id))
 
         // A split tab, broadcasting. The panes are still connecting to TEST-NET hosts.
@@ -794,6 +812,42 @@ struct Snap {
             try app.vault.save(snippet)
         }
     }
+}
+
+/// A server for renders: lists a few files in its home, and does nothing else.
+final class RenderSftp: SftpSessionProtocol, @unchecked Sendable {
+    let home: String
+
+    init(home: String) { self.home = home }
+
+    func canonicalize(path: String) async throws -> String { home }
+
+    func list(path: String) async throws -> [RemoteEntry] {
+        let items: [(String, RemoteEntryKind, UInt64?)] = [
+            ("daily", .directory, nil), ("weekly", .directory, nil),
+            ("billing-2026-12-01.dump", .file, 734_003_200), ("billing-2026-12-02.dump", .file, 741_351_424),
+            ("restore.sh", .file, 2_048), (".pgpass", .file, 64),
+        ]
+        return items.map { name, kind, size in
+            RemoteEntry(
+                name: name, path: RemotePath.join(path, name), kind: kind, size: size,
+                permissions: kind == .directory ? 0o755 : 0o640, modifiedSecs: 1_796_000_000,
+                unsafeName: false)
+        }
+    }
+
+    func stat(path: String) async throws -> RemoteEntry {
+        RemoteEntry(
+            name: "x", path: path, kind: .directory, size: nil, permissions: nil, modifiedSecs: nil,
+            unsafeName: false)
+    }
+    func mkdir(path: String) async throws {}
+    func rename(from: String, to: String) async throws {}
+    func delete(path: String) async throws {}
+    func chmod(path: String, mode: UInt32) async throws {}
+    func close() async throws {}
+    func upload(localPath: String, remotePath: String, delegate: TransferDelegate?, cancel: CancelHandle?) async throws -> UInt64 { 0 }
+    func download(remotePath: String, localPath: String, delegate: TransferDelegate?, cancel: CancelHandle?) async throws -> UInt64 { 0 }
 }
 
 /// A throwaway test key and its expired certificate, copied from NetKittyTests/Fixtures.swift.

@@ -140,43 +140,6 @@ struct MainShell: View {
     }
 }
 
-/// The pinned SFTP tab: a host picker, then that host's files.
-struct SftpTabView: View {
-    @Environment(AppModel.self) private var app
-    @Environment(SessionManager.self) private var sessions
-    @State private var search = ""
-
-    var body: some View {
-        @Bindable var sessions = sessions
-        HStack(spacing: 0) {
-            LocalPaneView(
-                model: sessions.local,
-                onUpload: sessions.files == nil ? nil : { sessions.uploadRequest = $0 }
-            )
-            .frame(minWidth: 320)
-            Divider().overlay(NK.Palette.subtleBorder)
-            Group {
-                if let files = sessions.files {
-                    SftpBrowserView(
-                        model: files, onClose: { sessions.closeFiles() },
-                        localFolder: sessions.local.folder,
-                        onDownloaded: { sessions.local.reload() },
-                        uploadRequest: $sessions.uploadRequest
-                    )
-                    .id(ObjectIdentifier(files))
-                } else {
-                    HostPicker(search: $search, title: "Connect to host",
-                               message: "Pick a host to browse its files.") { host in
-                        sessions.openFiles(hostId: host.itemId)
-                    }
-                    .background(NK.Palette.app)
-                }
-            }
-            .frame(minWidth: 320)
-        }
-    }
-}
-
 /// A searchable list of hosts, for the SFTP tab and other pickers.
 struct HostPicker: View {
     @Binding var search: String
