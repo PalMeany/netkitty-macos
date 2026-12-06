@@ -260,6 +260,20 @@ struct Snap {
                     .background(NK.Palette.app)
                     .environment(\.colorScheme, dark ? .dark : .light),
                 "15d-shortcuts-table-\(suffix)", CGSize(width: 608, height: 2700), dark)
+            // Import Hosts: the client and file step, then the review of a PuTTY export.
+            let pickFlow = HostImportFlow()
+            pickFlow.source = .mobaXterm
+            render(
+                ImportHostsSheet(parentGroupId: nil, flow: pickFlow).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "17-import-source-\(suffix)", CGSize(width: 760, height: 580), dark)
+            let reviewFlow = HostImportFlow()
+            reviewFlow.load(Data(snapPuttyExport.utf8), fileName: "putty.reg",
+                            existing: HostImportKey.existing(in: app.vault))
+            render(
+                ImportHostsSheet(parentGroupId: nil, flow: reviewFlow).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "17b-import-review-\(suffix)", CGSize(width: 760, height: 580), dark)
         }
 
         // Terminal tabs: the chrome takes the theme's colors.
@@ -621,3 +635,34 @@ struct Snap {
         }
     }
 }
+
+/// A PuTTY export for the Import Hosts render: one host already in the seed vault, a
+/// telnet switch and a serial console.
+let snapPuttyExport = #"""
+    Windows Registry Editor Version 5.00
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\web-1]
+    "HostName"="192.0.2.11"
+    "PortNumber"=dword:00000016
+    "UserName"="root"
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Build%20box]
+    "HostName"="build.example.com"
+    "PortNumber"=dword:00000016
+    "UserName"="ci"
+    "PublicKeyFile"="C:\\Users\\me\\.ssh\\ci.ppk"
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Staging%20API]
+    "HostName"="deploy@203.0.113.40"
+    "PortNumber"=dword:000008ae
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Core%20switch]
+    "HostName"="192.0.2.1"
+    "Protocol"="telnet"
+    "PortNumber"=dword:00000017
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\UPS%20console]
+    "Protocol"="serial"
+    "SerialLine"="COM3"
+    "SerialSpeed"=dword:00002580
+    """#

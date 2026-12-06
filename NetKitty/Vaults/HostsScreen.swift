@@ -100,6 +100,7 @@ struct HostsScreen: View {
             }
         }
         .seedsOmnibox($search)
+        .hostImportSheets(groupId: groupId)
         .onAppear {
             if requests.focusSearch {
                 requests.focusSearch = false
@@ -215,6 +216,8 @@ struct HostsScreen: View {
             } menu: {
                 Button("New Host") { inspected = .host(.draft(groupId: groupId)) }
                 Button("New Group") { inspected = .group(.draft(parentId: groupId)) }
+                Divider()
+                Button("Import Hosts…") { MainWindowRequests.shared.importHosts = true }
             }
             Button {
                 sessions.openLocalTerminal()

@@ -173,6 +173,21 @@ final class VaultModel {
         try changed()
     }
 
+    /// Many saves at once, as an import makes them: one reload and one sync nudge at the
+    /// end, even when a save in the middle fails.
+    func batch<T>(_ body: (NetKittyCore) throws -> T) throws -> T {
+        let core = try requireCore()
+        let result: T
+        do {
+            result = try body(core)
+        } catch {
+            try? changed()
+            throw error
+        }
+        try changed()
+        return result
+    }
+
     @discardableResult
     func generateKey(label: String) throws -> String {
         let id = try requireCore().generateSshKey(label: label)
