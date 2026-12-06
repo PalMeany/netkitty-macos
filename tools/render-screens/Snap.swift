@@ -76,6 +76,13 @@ struct Snap {
                     HostInspector(record: host, username: nil, connectWhenSaved: false, showMore: true) {}
                 }
             }, "02c-show-more-\(suffix)", size, dark)
+            // Show more on a host behind jump hosts and a proxy, with its environment and
+            // charset: the inspector alone, tall enough for all of it.
+            let routed = app.vault.hosts.first { $0.label == "app-internal" }!
+            render(
+                HostInspector(record: routed, username: nil, connectWhenSaved: false, showMore: true) {}
+                    .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                "02d-host-route-\(suffix)", CGSize(width: NK.size.inspectorWidth, height: 1500), dark)
             // A group opened, with its path, and the hosts as a list.
             let production = app.vault.groups.first { $0.name == "Production" }?.id
             render(window(app, sessions, dark: dark) {
@@ -389,6 +396,44 @@ struct Snap {
                     failure: "Permission denied (publickey, password).")
             }, "07-connection-failed-\(suffix)", size, dark)
 
+            // Through jump hosts: the route above the steps, the hop that asks named on
+            // its prompt, and the hop that failed marked.
+            let routed = app.vault.hosts.first { $0.label == "app-internal" }!
+            let route = app.vault.route(jumpIds: routed.jumpHostIds, destinationId: routed.itemId, proxy: routed.proxy)
+            var hopLog = ConnectionLog()
+            hopLog.begin(target: ConnectionPool.target(routed), now: start)
+            hopLog.authPrompt(asking: "a password", hop: route.name(forJumpIndex: 0, destination: routed.label), now: start + 1)
+            render(window(app, sessions, dark: dark, chrome: chrome) {
+                ZStack {
+                    ConnectionProgressView(
+                        hostId: routed.itemId, title: routed.label, log: hopLog, failure: nil, route: route)
+                    PromptScrim()
+                    AuthPromptSheet(
+                        request: AuthPromptRequest(
+                            kind: .password, host: route.hops[0].address, port: 22, username: "deploy", name: "",
+                            instructions: "", fields: [AuthPromptField(text: "Password:", echo: false)], jumpIndex: 0),
+                        hop: route.name(forJumpIndex: 0, destination: routed.label)) { _ in }
+                }
+            }, "07b-jump-prompt-\(suffix)", size, dark)
+            hopLog.fail("Jump host 2 (192.0.2.12) failed: connection refused.", now: start + 5)
+            render(window(app, sessions, dark: dark, chrome: chrome) {
+                ConnectionProgressView(
+                    hostId: routed.itemId, title: routed.label, log: hopLog,
+                    failure: "Jump host 2 (192.0.2.12) failed: connection refused.", route: route, failedAt: .jump(1))
+            }, "07c-jump-failed-\(suffix)", size, dark)
+            var warned = ConnectionLog()
+            warned.begin(target: ConnectionPool.target(routed), now: start)
+            warned.connected(now: start + 2)
+            warned.core(ConnectionLogEntry(level: .info, message: "Through jump host 1, 192.0.2.16:22"), now: start + 2)
+            warned.opening("a shell", now: start + 2)
+            warned.opened("The shell", now: start + 3)
+            warned.core(ConnectionLogEntry(level: .warning, message: "The server refused the environment variable LC_PROJECT"), now: start + 3)
+            warned.core(ConnectionLogEntry(level: .warning, message: "The server refused agent forwarding. Connecting without it"), now: start + 3)
+            render(window(app, sessions, dark: dark, chrome: chrome) {
+                ConnectionProgressView(
+                    hostId: routed.itemId, title: routed.label, log: warned, failure: "Shown with its log.", route: route)
+            }, "07d-warnings-\(suffix)", size, dark)
+
             // The bar under a dropped session: counting down to the next try, and given up.
             render(
                 VStack(spacing: 0) {
@@ -589,6 +634,23 @@ struct Snap {
         try host("api-eu-2", group: eu, tags: ["ubuntu"])
         try host("web-staging", group: staging, tags: ["ubuntu"])
         try host("web-prod", group: prod, tags: ["ubuntu"])
+
+        // A host behind two jump hosts and a proxy, with its own environment and charset.
+        if let bastion = app.vault.hosts.first(where: { $0.label == "bastion" }),
+            let db = app.vault.hosts.first(where: { $0.label == "db" })
+        {
+            var record = HostRecord.draft(groupId: eu)
+            record.label = "app-internal"
+            record.address = "10.20.0.7"
+            record.identityId = deploy
+            record.jumpHostIds = [bastion.itemId, db.itemId]
+            record.agentForwarding = true
+            record.proxy = HostProxyRecord(kind: "socks5", host: "proxy.example", port: 1080, username: "ops", password: nil)
+            record.env = [HostEnvVar(name: "LANG", value: "ru_RU.KOI8-R"), HostEnvVar(name: "LC_PROJECT", value: "billing")]
+            record.charset = "KOI8-R"
+            record.backspace = "ctrl_h"
+            try app.vault.save(record)
+        }
 
         if let db = app.vault.hosts.first(where: { $0.label == "db" }) {
             var rule = PortForwardRecord.draft(hostId: db.itemId)

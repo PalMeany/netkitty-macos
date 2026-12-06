@@ -8,8 +8,9 @@ enum ConnectionPrompt: Identifiable {
 
     var id: String {
         switch self {
-        case .newHostKey(let key): "key-\(key.fingerprintSha256)"
-        case .auth(let request): "auth-\(request.name)-\(request.instructions)-\(request.fields.count)"
+        case .newHostKey(let key): "key-\(key.jumpIndex.map(String.init) ?? "dest")-\(key.fingerprintSha256)"
+        case .auth(let request):
+            "auth-\(request.jumpIndex.map(String.init) ?? "dest")-\(request.name)-\(request.instructions)-\(request.fields.count)"
         }
     }
 }
@@ -42,6 +43,16 @@ final class ManagedConnection: Identifiable {
     private(set) var ssh: SshConnection?
     /// The steps of the current or last attempt, for the connection screen.
     private(set) var log = ConnectionLog()
+    /// The jump hosts and proxy of the current or last attempt, worked out when it starts.
+    private(set) var route = HostRoute.direct
+    /// Where on the route the last attempt failed, when the error says.
+    private(set) var failedAt: HostRoute.Point?
+    /// Works the route out from the vault as it is now. Set by the pool.
+    @ObservationIgnored var resolveRoute: (() -> HostRoute)?
+    /// What prompts call the destination when the route has jump hosts. Set by the pool.
+    @ObservationIgnored var destinationName = "Destination"
+    /// How much of the core's own log is already in `log`.
+    @ObservationIgnored private var coreLogSeen = 0
     /// `user@address:port`, for the log. Set by the pool from the vault.
     @ObservationIgnored var target: String?
     /// The Logs section's store, and who this connection is to, for its entries. Set by
@@ -99,6 +110,9 @@ final class ManagedConnection: Identifiable {
         let cancel = CancelHandle()
         cancelHandle = cancel
         state = .connecting
+        route = resolveRoute?() ?? .direct
+        failedAt = nil
+        coreLogSeen = 0
         log.begin(target: target)
         historyEntry = historyTarget.flatMap { history?.begin($0) }
         let bridge = ConnectionBridge(owner: self)
@@ -142,6 +156,7 @@ final class ManagedConnection: Identifiable {
         state = .connected
         log.connected()
         if let historyEntry { history?.connected(historyEntry) }
+        noteCoreLog()
         resolveWaiters(ssh)
         watch(ssh)
     }
@@ -149,6 +164,7 @@ final class ManagedConnection: Identifiable {
     private func finish(failed error: Error) {
         cancelHandle = nil
         answerOpenPrompts()
+        failedAt = HostRoute.point(of: error)
         switch error {
         case CoreError.HostKeyChanged(let host, let port, let trusted, let presented):
             state = .failed(
@@ -228,6 +244,32 @@ final class ManagedConnection: Identifiable {
     func noteOpened(_ what: String) {
         log.opened(what)
         if let historyEntry { history?.opened(historyEntry, what == "SFTP" ? .sftp : .shell) }
+        // Opening a shell sends the environment and asks for the agent, so the core may
+        // have more to say now.
+        noteCoreLog()
+    }
+
+    /// Copies what the core logged since the last look: each hop, the proxy, and what the
+    /// host refused, which the Logs section keeps too.
+    func noteCoreLog() {
+        guard let ssh else { return }
+        noteCoreLog(ssh.connectionLog())
+    }
+
+    func noteCoreLog(_ entries: [ConnectionLogEntry]) {
+        guard entries.count > coreLogSeen else { return }
+        for entry in entries[coreLogSeen...] {
+            log.core(entry)
+            if entry.level == .warning, let historyEntry { history?.warned(historyEntry, entry.message) }
+        }
+        coreLogSeen = entries.count
+    }
+
+    /// Who asks a question: nil for the destination of a direct route, which needs no
+    /// name, and otherwise the hop or the destination by name.
+    func askerName(jumpIndex: UInt32?) -> String? {
+        guard jumpIndex != nil || !route.hops.isEmpty else { return nil }
+        return jumpIndex == nil ? "Destination · \(destinationName)" : route.name(forJumpIndex: jumpIndex, destination: destinationName)
     }
     func noteFailed(_ message: String) { log.fail(message) }
 
@@ -238,7 +280,7 @@ final class ManagedConnection: Identifiable {
 
     fileprivate func askHostKey(_ key: PresentedHostKey) async -> Bool {
         guard state == .connecting, !Task.isCancelled else { return false }
-        log.newHostKey(fingerprint: key.fingerprintSha256)
+        log.newHostKey(fingerprint: key.fingerprintSha256, hop: askerName(jumpIndex: key.jumpIndex))
         return await withCheckedContinuation { continuation in
             hostKeyReply = continuation
             prompt = .newHostKey(key)
@@ -247,7 +289,9 @@ final class ManagedConnection: Identifiable {
 
     fileprivate func askAuth(_ request: AuthPromptRequest) async -> AuthPromptResponse {
         guard state == .connecting, !Task.isCancelled else { return .cancelled }
-        log.authPrompt(asking: request.kind == .password ? "a password" : "answers to its questions")
+        log.authPrompt(
+            asking: request.kind == .password ? "a password" : "answers to its questions",
+            hop: askerName(jumpIndex: request.jumpIndex))
         return await withCheckedContinuation { continuation in
             authReply = continuation
             prompt = .auth(request)
@@ -322,14 +366,16 @@ final class ConnectionPool {
     private(set) var connections: [String: ManagedConnection] = [:]
     /// Quick connects: an id that stands in for a host, with what to connect to. They are
     /// never saved; they last as long as the app runs.
-    @ObservationIgnored private var directs: [String: (details: DirectConnection, label: String)] = [:]
+    @ObservationIgnored private var directs: [String: (details: DirectConnection, label: String, command: String?)] = [:]
 
     static let directPrefix = "quick:"
 
     /// Makes an id for a connection to a host that is not in the vault.
-    func registerDirect(_ details: DirectConnection, label: String) -> String {
+    /// `command` is what the Logs keep to connect again with, when it says more than
+    /// `user@host:port`, such as jump hosts.
+    func registerDirect(_ details: DirectConnection, label: String, command: String? = nil) -> String {
         let id = Self.directPrefix + UUID().uuidString
-        directs[id] = (details, label)
+        directs[id] = (details, label, command)
         return id
     }
 
@@ -346,9 +392,15 @@ final class ConnectionPool {
             connection.historyTarget = ConnectionHistory.Target(
                 hostId: "", hostLabel: direct.label, address: connection.target ?? direct.details.host,
                 username: direct.details.username,
-                quickConnect: QuickConnectTarget(
+                quickConnect: direct.command ?? QuickConnectTarget(
                     username: direct.details.username, host: direct.details.host, port: direct.details.port
                 ).label)
+            connection.destinationName = direct.label
+            let details = direct.details
+            connection.resolveRoute = { [weak self] in
+                guard let vault = self?.vault else { return .direct }
+                return vault.route(jumpIds: details.jumpHostIds, destinationId: nil, proxy: details.proxy)
+            }
         } else {
             let host = vault?.host(hostId)
             connection.target = host.map(Self.target)
@@ -356,6 +408,11 @@ final class ConnectionPool {
                 ConnectionHistory.Target(
                     hostId: host.itemId, hostLabel: host.label, address: Self.target(host),
                     username: vault?.resolvedIdentity(for: host)?.username)
+            }
+            if let host { connection.destinationName = host.label }
+            connection.resolveRoute = { [weak self] in
+                guard let vault = self?.vault, let host = vault.host(hostId) else { return .direct }
+                return vault.route(jumpIds: host.jumpHostIds, destinationId: hostId, proxy: host.proxy)
             }
         }
         connection.history = history

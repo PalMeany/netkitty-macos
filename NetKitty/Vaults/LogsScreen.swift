@@ -264,6 +264,18 @@ private struct ResultLabel: View {
                         .foregroundStyle(NK.Palette.secondaryText)
                         .lineLimit(1)
                         .help(reason)
+                } else if let warnings = record.warnings, let first = warnings.first {
+                    // What the host refused while the connection went on: a warning, not
+                    // a failure.
+                    Label(
+                        warnings.count > 1 ? "\(first) (+\(warnings.count - 1))" : first,
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(NK.Fonts.caption)
+                    .foregroundStyle(NK.Palette.warning)
+                    .lineLimit(1)
+                    .help(warnings.joined(separator: "\n"))
+                    .accessibilityIdentifier("logWarnings")
                 }
             }
         }

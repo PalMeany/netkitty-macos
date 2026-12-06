@@ -18,6 +18,8 @@ struct ConnectionLog: Equatable {
         case info
         case waiting
         case success
+        /// Something asked for did not happen, and the connection went on without it.
+        case warning
         case failure
     }
 
@@ -46,19 +48,32 @@ struct ConnectionLog: Equatable {
         add(.info, "Starting a new connection\(suffix)", now: now)
     }
 
-    mutating func newHostKey(fingerprint: String, now: Date = Date()) {
+    /// `hop` names who asks when the route has jump hosts, such as "Jump host 1 · bastion".
+    mutating func newHostKey(fingerprint: String, hop: String? = nil, now: Date = Date()) {
         advance(to: .verifying)
-        add(.waiting, "The host is not known yet. Its key is \(fingerprint)", now: now)
+        let who = hop.map { "\($0) is not known yet" } ?? "The host is not known yet"
+        add(.waiting, "\(who). Its key is \(fingerprint)", now: now)
     }
 
     mutating func hostKeyAnswered(trusted: Bool, now: Date = Date()) {
         add(trusted ? .success : .failure, trusted ? "The key is trusted" : "The key was not trusted", now: now)
     }
 
-    mutating func authPrompt(asking what: String, now: Date = Date()) {
+    mutating func authPrompt(asking what: String, hop: String? = nil, now: Date = Date()) {
         advance(to: .authenticating)
-        add(.waiting, "The server asks for \(what)", now: now)
+        add(.waiting, "\(hop ?? "The server") asks for \(what)", now: now)
     }
+
+    /// What the core noted about the connection: each hop, the proxy, and anything the
+    /// server refused, such as an environment variable or agent forwarding. Its text can
+    /// name what the server sent, so it is kept to one plain line.
+    mutating func core(_ entry: ConnectionLogEntry, now: Date = Date()) {
+        let text = UntrustedText.singleLine(entry.message, limit: 300)
+        guard !text.isEmpty else { return }
+        add(entry.level == .warning ? .warning : .info, text, now: now)
+    }
+
+    var warnings: [String] { entries.filter { $0.kind == .warning }.map(\.text) }
 
     mutating func connected(now: Date = Date()) {
         advance(to: .opening)
@@ -96,6 +111,7 @@ struct ConnectionLog: Equatable {
             case .info: " "
             case .waiting: "…"
             case .success: "✓"
+            case .warning: "!"
             case .failure: "✗"
             }
             return "\(formatter.string(from: entry.date)) \(mark) \(entry.text)"

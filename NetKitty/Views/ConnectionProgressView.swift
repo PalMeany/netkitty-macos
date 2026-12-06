@@ -12,6 +12,10 @@ struct ConnectionProgressView: View {
     var onCancel: () -> Void = {}
     var onClose: () -> Void = {}
     var onRetry: () -> Void = {}
+    /// The jump hosts and proxy, and where an attempt failed. By default the connection's
+    /// own, from the pool.
+    var route: HostRoute? = nil
+    var failedAt: HostRoute.Point? = nil
     @Environment(AppModel.self) private var app
     @Environment(SessionManager.self) private var sessions
     @Environment(\.chrome) private var chrome
@@ -20,11 +24,22 @@ struct ConnectionProgressView: View {
     @State private var copied = false
 
     private var host: HostRecord? { app.vault.host(hostId) }
+    private var connection: ManagedConnection? { app.pool.connections[hostId] }
+    private var shownRoute: HostRoute { route ?? connection?.route ?? .direct }
+    private var shownFailure: HostRoute.Point? {
+        guard failure != nil else { return nil }
+        return failedAt ?? connection?.failedAt
+    }
     private var showsLog: Bool { !log.entries.isEmpty && (logToggled ?? (failure != nil)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: NK.space.xl) {
             header
+            if !shownRoute.isDirect {
+                RouteChips(
+                    route: shownRoute, destination: host?.label.isEmpty == false ? host!.label : title,
+                    failedAt: shownFailure)
+            }
             StepLine(stage: log.stage, failed: failure != nil)
             if let failure {
                 VStack(alignment: .center, spacing: NK.space.xs) {
@@ -246,6 +261,7 @@ private struct LogList: View {
         case .info: "circle.fill"
         case .waiting: "hourglass"
         case .success: "checkmark"
+        case .warning: "exclamationmark.triangle.fill"
         case .failure: "xmark"
         }
     }
@@ -255,6 +271,7 @@ private struct LogList: View {
         case .info: NK.Palette.tertiaryText
         case .waiting: NK.Palette.warning
         case .success: NK.Palette.success
+        case .warning: NK.Palette.warning
         case .failure: NK.Palette.danger
         }
     }

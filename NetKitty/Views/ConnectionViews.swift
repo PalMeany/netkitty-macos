@@ -45,12 +45,15 @@ struct ServerTextBox: View {
 /// not as a window sheet, as Termius does.
 struct AuthPromptSheet: View {
     let request: AuthPromptRequest
+    /// Which hop asks, when the route has jump hosts: "Jump host 1 · bastion".
+    var hop: String? = nil
     let onAnswer: (AuthPromptResponse) -> Void
     @State private var answers: [String]
     @FocusState private var focused: Int?
 
-    init(request: AuthPromptRequest, onAnswer: @escaping (AuthPromptResponse) -> Void) {
+    init(request: AuthPromptRequest, hop: String? = nil, onAnswer: @escaping (AuthPromptResponse) -> Void) {
         self.request = request
+        self.hop = hop
         self.onAnswer = onAnswer
         _answers = State(initialValue: Array(repeating: "", count: request.fields.count))
     }
@@ -61,7 +64,7 @@ struct AuthPromptSheet: View {
     }
 
     var body: some View {
-        PromptCard(symbol: "lock.fill", title: "Sign in", subtitle: target) {
+        PromptCard(symbol: "lock.fill", title: "Sign in", subtitle: target, hop: hop) {
             ServerTextBox(name: request.name, instructions: request.instructions)
             if request.kind == .keyboardInteractive, !request.fields.isEmpty {
                 Label("The questions below come from the server", systemImage: "server.rack")
@@ -123,12 +126,14 @@ struct AuthPromptSheet: View {
 /// A host seen for the first time: its fingerprint, to trust or not.
 struct NewHostKeySheet: View {
     let key: PresentedHostKey
+    /// Which hop asks, when the route has jump hosts.
+    var hop: String? = nil
     let onAnswer: (Bool) -> Void
 
     var body: some View {
         PromptCard(
             symbol: "key.fill", title: "First connection to this host",
-            subtitle: "\(key.host), port \(key.port)"
+            subtitle: "\(key.host), port \(key.port)", hop: hop
         ) {
             Text(
                 "NetKitty has not seen this host before, so it can’t tell whether this is the "
@@ -157,6 +162,8 @@ struct PromptCard<Content: View, Buttons: View>: View {
     let symbol: String
     let title: String
     let subtitle: String
+    /// Which hop of a route with jump hosts asks, above the title.
+    var hop: String? = nil
     @ViewBuilder var content: Content
     @ViewBuilder var buttons: Buttons
     @Environment(\.colorScheme) private var scheme
@@ -166,6 +173,13 @@ struct PromptCard<Content: View, Buttons: View>: View {
             HStack(spacing: NK.space.md) {
                 SymbolBadge(symbol: symbol, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
+                    if let hop {
+                        Label(hop, systemImage: "point.3.connected.trianglepath.dotted")
+                            .font(NK.Fonts.caption.weight(.semibold))
+                            .foregroundStyle(NK.Palette.accent)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("promptHop")
+                    }
                     Text(verbatim: title).font(NK.Fonts.title).foregroundStyle(NK.Palette.text)
                     Text(verbatim: subtitle).font(NK.Fonts.caption).foregroundStyle(NK.Palette.secondaryText)
                 }
@@ -306,9 +320,13 @@ private struct ConnectionPromptsModifier: ViewModifier {
                     Group {
                         switch prompt {
                         case .newHostKey(let key):
-                            NewHostKeySheet(key: key) { connection?.answerHostKey(trust: $0) }
+                            NewHostKeySheet(key: key, hop: connection?.askerName(jumpIndex: key.jumpIndex)) {
+                                connection?.answerHostKey(trust: $0)
+                            }
                         case .auth(let request):
-                            AuthPromptSheet(request: request) { connection?.answerAuth($0) }
+                            AuthPromptSheet(request: request, hop: connection?.askerName(jumpIndex: request.jumpIndex)) {
+                                connection?.answerAuth($0)
+                            }
                         }
                     }
                     .id(prompt.id)

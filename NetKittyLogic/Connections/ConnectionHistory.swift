@@ -40,6 +40,9 @@ struct ConnectionRecord: Codable, Equatable, Identifiable, Sendable {
     /// Why it failed, short and on one line.
     var reason: String?
     var channels: [Channel] = []
+    /// What the host refused while the connection went on, such as an environment
+    /// variable or agent forwarding. Nil in entries older than this field.
+    var warnings: [String]?
 }
 
 /// The Logs section's store: a JSON file in Application Support, newest first, capped.
@@ -98,6 +101,15 @@ final class ConnectionHistory {
     func opened(_ id: UUID, _ channel: ConnectionRecord.Channel) {
         guard let record = records.first(where: { $0.id == id }), !record.channels.contains(channel) else { return }
         update(id) { $0.channels.append(channel) }
+    }
+
+    /// Something the connection went on without. Each one once.
+    func warned(_ id: UUID, _ message: String) {
+        let text = Self.shortReason(message)
+        guard let record = records.first(where: { $0.id == id }), !(record.warnings ?? []).contains(text),
+            (record.warnings ?? []).count < 10
+        else { return }
+        update(id) { $0.warnings = ($0.warnings ?? []) + [text] }
     }
 
     func failed(_ id: UUID, reason: String) {
