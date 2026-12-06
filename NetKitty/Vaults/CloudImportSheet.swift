@@ -36,7 +36,8 @@ struct CloudImportSheet: View {
                 Spacer()
             }
         }
-        .frame(width: 900, height: 620)
+        // Shorter than the main window at its default size, so the sheet never hangs below it.
+        .frame(width: 860, height: 540)
         .background(NK.Palette.app)
         .onAppear {
             if model == nil {

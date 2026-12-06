@@ -30,7 +30,8 @@ struct ImportHostsSheet: View {
             Divider().overlay(NK.Palette.subtleBorder)
             footer
         }
-        .frame(width: 760, height: 580)
+        // Shorter than the main window at its default size, so the sheet never hangs below it.
+        .frame(width: 760, height: 540)
         .background(NK.Palette.app)
     }
 
