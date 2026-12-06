@@ -42,6 +42,8 @@ final class AppModel {
     let terminalSettings: TerminalSettings
     /// Settings → Terminal → Session logs. This Mac only.
     let sessionLogs: SessionLogSettings
+    /// Settings → Terminal → Autocomplete.
+    let autocomplete: AutocompleteSettings
     let appearance: AppearanceSetting
     let autoLock: AutoLock
     private(set) var unlockInProgress = false
@@ -68,6 +70,7 @@ final class AppModel {
         history = ConnectionHistory(fileURL: environment.connectionHistoryURL)
         terminalSettings = TerminalSettings(defaults: environment.defaults)
         sessionLogs = SessionLogSettings(defaults: environment.defaults, dataDirectory: environment.dataDirectory)
+        autocomplete = AutocompleteSettings(defaults: environment.defaults)
         appearance = AppearanceSetting(defaults: environment.defaults)
         autoLock = AutoLock(defaults: environment.defaults)
         forwards.pool = pool

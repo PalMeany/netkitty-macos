@@ -24,6 +24,8 @@ struct TerminalSessionView: View {
                 .onChange(of: app.terminalSettings.signature) { tab.apply(app.terminalSettings) }
                 .onAppear { model.bellSeen() }
                 .onChange(of: hostThemeId, initial: true) { _, id in tab.view.hostThemeId = id }
+                .overlay { AutocompleteOverlay(controller: tab.autocomplete) }
+                .onAppear { tab.autocomplete.app = app }
 
             if case .failed(.hostKeyChanged(let host, let port, let trusted, let presented))? =
                 connection?.state

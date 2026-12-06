@@ -253,6 +253,7 @@ private struct TerminalSettingsView: View {
                     options: [(1_000, "1,000 lines"), (10_000, "10,000 lines"), (50_000, "50,000 lines")])
             }
         }
+        AutocompleteSettingsCard()
         SessionLogSettingsCard()
         SettingsCard(title: "Cursor") {
             SettingsRow(title: "Style") {

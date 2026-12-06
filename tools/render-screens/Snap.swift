@@ -252,6 +252,18 @@ struct Snap {
                         .environment(\.colorScheme, dark ? .dark : .light),
                     "\(name)-\(suffix)", CGSize(width: 980, height: 640), dark)
             }
+            // The terminal page's cards for autocomplete, session logs and AI, whole.
+            render(
+                VStack(spacing: NK.space.lg) {
+                    AutocompleteSettingsCard()
+                    SessionLogSettingsCard()
+                }
+                .frame(width: 560)
+                .padding(NK.space.xxl)
+                .background(NK.Palette.app)
+                .environment(app).environment(sessions)
+                .environment(\.colorScheme, dark ? .dark : .light),
+                "15e-settings-terminal-extras-\(suffix)", CGSize(width: 608, height: 640), dark)
             // The whole shortcuts table, which is taller than the Settings window.
             render(
                 VStack(spacing: NK.space.lg) { ShortcutsSettings() }
@@ -315,6 +327,45 @@ struct Snap {
                     }
                     .background(chrome.terminal)
                 }, "08-panel-\(page.rawValue)", CGSize(width: 1200, height: 760), theme.isDark)
+        }
+        // Autocomplete under the cursor, with the record button lit in the panel.
+        if let webTab {
+            let model = webTab.terminal.model
+            let recorder = SessionRecorder(
+                folder: FileManager.default.temporaryDirectory.appendingPathComponent("nk-snap-logs-\(UUID())"),
+                hostLabel: "web-1", plainText: true)
+            model.startRecording(recorder)
+            webTab.terminal.autocomplete.setForRendering(
+                Autocomplete.commandSuggestions(
+                    input: "git s", session: ["git status"], history: ["git stash pop", "git show HEAD"])
+                    + Autocomplete.pathSuggestions(
+                        [("scripts", true), ("src", true), ("setup.py", false)],
+                        request: Autocomplete.PathRequest(directory: "", typedName: "s", foldersOnly: false))
+                    .prefix(2),
+                anchor: CGPoint(x: 148, y: 66), aiPending: true)
+            for themeId in ["netkitty-dark", "netkitty-light"] {
+                app.terminalSettings.themeId = themeId
+                sessions.sidePanel = .snippets
+                let theme = TerminalTheme.named(themeId)!
+                let chrome = Chrome(ChromePalette.derive(from: theme))
+                render(
+                    window(app, sessions, dark: theme.isDark, chrome: chrome) {
+                        HStack(spacing: 0) {
+                            ZStack(alignment: .topLeading) {
+                                chrome.terminal
+                                Text(verbatim: "ubuntu@web-1:~$ ls\nbin  etc  home  srv  var\nubuntu@web-1:~$ git s▍")
+                                    .font(.system(size: 14, design: .monospaced))
+                                    .foregroundStyle(Color(rgb: theme.foreground))
+                                    .padding(14)
+                                AutocompleteOverlay(controller: webTab.terminal.autocomplete)
+                            }
+                            TerminalSidePanel(tab: webTab).padding([.top, .bottom, .trailing], 8)
+                        }
+                        .background(chrome.terminal)
+                    }, "08d-autocomplete-\(themeId)", CGSize(width: 1200, height: 520), theme.isDark)
+            }
+            webTab.terminal.autocomplete.setForRendering([], anchor: .zero)
+            model.stopRecording()
         }
         // The History page with the host's own history read from the server.
         if let webTab {
