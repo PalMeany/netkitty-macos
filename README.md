@@ -1,5 +1,42 @@
 # netkitty-macos
 
+## NetKitty repositories
+
+NetKitty is a free SSH client and terminal with an end-to-end encrypted vault and sync: SSH, SFTP,
+port forwarding, Telnet, serial and Mosh, with every feature free.
+
+| Repository | What it is |
+| --- | --- |
+| [netkitty-core](https://github.com/PalMeany/netkitty-core) | Shared Rust core: crypto, vault, sync, SSH/SFTP; UniFFI and WASM bindings |
+| [netkitty-macos](https://github.com/PalMeany/netkitty-macos) | Native macOS app (SwiftUI + AppKit) |
+| [netkitty-windows](https://github.com/PalMeany/netkitty-windows) | Native Windows app (WinUI 3, .NET 10) |
+
+The clients build the core from source. Clone the repositories side by side:
+
+```sh
+git clone https://github.com/PalMeany/netkitty-core
+git clone https://github.com/PalMeany/netkitty-macos     # or netkitty-windows
+```
+
+Each client pins the core commit it was built and tested against in `CORE_COMMIT`;
+check that commit out in `netkitty-core` (`git -C netkitty-core checkout $(cat netkitty-macos/CORE_COMMIT)`).
+
+## Quick build
+
+Needs macOS with Xcode (Swift toolchain included) and rustup.
+
+```sh
+git -C ../netkitty-core checkout "$(cat CORE_COMMIT)"
+scripts/build-core.sh          # builds the Rust core into Vendor/
+xcodebuild build -project NetKitty.xcodeproj -scheme NetKitty -configuration Debug \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath ~/Library/Developer/NetKittyBuild \
+  -skipPackagePluginValidation -skipMacroValidation
+```
+
+or open `NetKitty.xcodeproj` in Xcode and press Run after `scripts/build-core.sh`.
+Details, signing and tests follow below.
+
+
 The native NetKitty app for macOS. SwiftUI and AppKit on top of netkitty-core.
 
 See the [NetKitty architecture](https://github.com/PalMeany/netkitty-core/blob/main/docs/ARCHITECTURE.md) for how this repository fits in.

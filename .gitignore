@@ -16,3 +16,12 @@ xcuserdata/
 # macOS
 .DS_Store
 /build-screens/
+
+# Secrets: never commit signing or private keys.
+.update-key
+.update-key.*
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
