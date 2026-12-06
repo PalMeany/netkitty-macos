@@ -867,11 +867,11 @@ struct Snap {
         await app.teams.refresh()
         render(
             TeamsSheet().environment(app).environment(sessions).environment(\.colorScheme, .dark),
-            "31c-teams-unsupported", CGSize(width: 640, height: 300), true)
+            "31c-teams-unsupported", CGSize(width: 640, height: 620), true)
         app.teams.isSignedIn = { false }
         render(
             TeamsSheet().environment(app).environment(sessions).environment(\.colorScheme, .light),
-            "31d-teams-signed-out", CGSize(width: 640, height: 300), false)
+            "31d-teams-signed-out", CGSize(width: 640, height: 620), false)
 
         // Multiplayer: the choices before sharing, a live share with two viewers, and Join.
         app.teams.isSignedIn = { true }
