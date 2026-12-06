@@ -14,7 +14,8 @@ let package = Package(
             swiftSettings: [.define("NETKITTY_DEV_KEYCHAIN")],
             linkerSettings: [
                 .linkedFramework("Security"), .linkedFramework("SystemConfiguration"),
-                .linkedFramework("LocalAuthentication"),
+                .linkedFramework("LocalAuthentication"), .linkedFramework("IOKit"),
+                .linkedFramework("AppKit"),
             ]
         ),
     ]

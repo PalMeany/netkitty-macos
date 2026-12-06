@@ -32,6 +32,9 @@ let package = Package(
                 .linkedFramework("Security"),
                 .linkedFramework("SystemConfiguration"),
                 .linkedFramework("LocalAuthentication"),
+                // The core's serial ports and security keys.
+                .linkedFramework("IOKit"),
+                .linkedFramework("AppKit"),
             ]
         ),
         .testTarget(

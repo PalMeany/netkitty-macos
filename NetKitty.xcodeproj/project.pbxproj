@@ -11,6 +11,8 @@
 		A1B2C3000000000000000003 /* NetKittyCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3000000000000000004 /* NetKittyCore.xcframework */; };
 		A1B2C3000000000000000005 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3000000000000000006 /* Security.framework */; };
 		A1B2C3000000000000000007 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3000000000000000008 /* SystemConfiguration.framework */; };
+		A1B2C30000000000000000F0 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C30000000000000000F1 /* IOKit.framework */; };
+		A1B2C30000000000000000F2 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C30000000000000000F3 /* AppKit.framework */; };
 		A1B2C3000000000000000009 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C300000000000000000A /* SwiftTerm */; };
 /* End PBXBuildFile section */
 
@@ -31,6 +33,8 @@
 		A1B2C3000000000000000004 /* NetKittyCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = NetKittyCore.xcframework; path = Vendor/NetKittyCore.xcframework; sourceTree = SOURCE_ROOT; };
 		A1B2C3000000000000000006 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		A1B2C3000000000000000008 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
+		A1B2C30000000000000000F1 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
+		A1B2C30000000000000000F3 /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
 		A1B2C3000000000000000014 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		A1B2C3000000000000000015 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -61,6 +65,8 @@
 				A1B2C3000000000000000003 /* NetKittyCore.xcframework in Frameworks */,
 				A1B2C3000000000000000005 /* Security.framework in Frameworks */,
 				A1B2C3000000000000000007 /* SystemConfiguration.framework in Frameworks */,
+				A1B2C30000000000000000F0 /* IOKit.framework in Frameworks */,
+				A1B2C30000000000000000F2 /* AppKit.framework in Frameworks */,
 				A1B2C3000000000000000009 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -120,6 +126,8 @@
 			children = (
 				A1B2C3000000000000000006 /* Security.framework */,
 				A1B2C3000000000000000008 /* SystemConfiguration.framework */,
+				A1B2C30000000000000000F1 /* IOKit.framework */,
+				A1B2C30000000000000000F3 /* AppKit.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
