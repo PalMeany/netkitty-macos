@@ -319,6 +319,10 @@ struct HostInspector: View {
     @State private var username: String
     @State private var password = ""
     @State private var keyId: String?
+    /// The proxy and the environment as typed: a half-typed proxy or a bad variable name
+    /// waits here rather than reaching the host.
+    @State private var proxy: ProxyForm
+    @State private var envRows: [EnvVarRow]
     @State private var showMore = false
     @State private var error: String?
     @State private var pendingSave: Task<Void, Never>?
@@ -341,6 +345,8 @@ struct HostInspector: View {
         _record = State(initialValue: record)
         _port = State(initialValue: String(record.port))
         _keepalive = State(initialValue: record.keepaliveSecs.map(String.init) ?? "")
+        _proxy = State(initialValue: ProxyForm(record.proxy))
+        _envRows = State(initialValue: record.env.map(EnvVarRow.init))
         _username = State(initialValue: username ?? "")
     }
 
@@ -407,6 +413,7 @@ struct HostInspector: View {
                     symbol: "square.grid.2x2", prompt: "Parent Group", selection: $record.groupId,
                     options: app.vault.groups.map { ($0.itemId, $0.name) })
                 NKTagField(tags: $record.tags)
+                BackspacePicker(stored: $record.backspace)
             }
             // SSH, its credentials and the extra settings share one card, as in Termius.
             InspectorSection {
@@ -429,6 +436,11 @@ struct HostInspector: View {
                 credentials
                 if showMore {
                     Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
+                    HostToggleRow(
+                        symbol: "person.badge.key", title: "Agent forwarding",
+                        detail: record.agentForwarding
+                            ? "This host can use the keys in your Mac’s SSH agent. Only for hosts you trust." : nil,
+                        isOn: $record.agentForwarding, identifier: "hostAgentForwarding")
                     FilledLabel(title: "Keepalive, seconds", filled: !keepalive.isEmpty) {
                         NKField(symbol: "heart", prompt: "Keepalive, seconds", text: $keepalive)
                     }
@@ -437,6 +449,12 @@ struct HostInspector: View {
                         selection: $record.startupSnippetId,
                         options: app.vault.snippets.map { ($0.itemId, $0.label.isEmpty ? SnippetText.preview($0.script, limit: 40) : $0.label) })
                         .help("Typed into every new shell on this host")
+                    HostChainEditor(
+                        hostId: record.id, hostLabel: record.label.isEmpty ? record.address : record.label,
+                        jumpIds: $record.jumpHostIds, proxy: proxy.resolved(saved: record.proxy))
+                    ProxyEditor(form: $proxy)
+                    EnvVarsEditor(rows: $envRows)
+                    CharsetPicker(charset: $record.charset)
                     HostThemePicker(themeId: $record.terminalThemeId)
                     FilledLabel(title: "Notes", filled: record.notes != nil) {
                         NKField(
@@ -472,6 +490,8 @@ struct HostInspector: View {
         .onChange(of: record) { _, _ in scheduleSave() }
         .onChange(of: port) { _, _ in scheduleSave() }
         .onChange(of: keepalive) { _, _ in scheduleSave() }
+        .onChange(of: proxy) { _, _ in scheduleSave() }
+        .onChange(of: envRows) { _, _ in scheduleSave() }
         // Credentials become an identity only once they are finished (Return, a key picked,
         // Connect or leaving the host): saving them on a pause would make an identity from
         // half a username and hide the password and key fields while they are still wanted.
@@ -590,6 +610,8 @@ struct HostInspector: View {
         host.label = host.label.trimmingCharacters(in: .whitespaces)
         if host.label.isEmpty { host.label = host.address }
         host.keepaliveSecs = keepalive.isEmpty ? nil : UInt32(keepalive)
+        host.env = EnvVarRow.records(envRows)
+        host.proxy = proxy.resolved(saved: app.vault.host(host.itemId)?.proxy ?? record.proxy)
         do {
             let user = username.trimmingCharacters(in: .whitespaces)
             if credentials, host.identityId == nil || replacingCredentials, !user.isEmpty {
