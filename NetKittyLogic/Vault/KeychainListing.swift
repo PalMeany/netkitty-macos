@@ -26,9 +26,18 @@ enum KeychainListing {
         return type.isEmpty ? "Type unknown" : "Type \(type)"
     }
 
-    /// The card's line: the type, and whether a certificate is attached.
+    /// The card's line: the type, and whether it lives on a security key or has a
+    /// certificate attached.
     static func keySubtitle(_ key: SshKeyRecord) -> String {
-        key.certificateOpenssh == nil ? keyType(key) : keyType(key) + " · Certificate"
+        var parts = [keyType(key)]
+        if isSecurityKey(key) { parts.append("Security key") }
+        if key.certificateOpenssh != nil { parts.append("Certificate") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// A FIDO2 key: the vault holds only a handle, and the token signs.
+    static func isSecurityKey(_ key: SshKeyRecord) -> Bool {
+        key.algorithm.hasPrefix("sk-") || key.publicOpenssh.hasPrefix("sk-")
     }
 
     /// The username, then what signs in: a key, a saved password, or a prompt.

@@ -18,10 +18,21 @@ struct NewKeyInspector: View {
     @State private var checking: Task<Void, Never>?
     @State private var working = false
     @State private var error: String?
+    /// Make the key on a FIDO2 security key rather than in the vault.
+    @State private var onToken: Bool
+    @State private var tokenType: SecurityKeyType = .ed25519
+    @State private var requirePin = false
+    private let tokensSupported: Bool
 
-    init(importing: Bool, type: SshKeyType = .default, onDone: @escaping (SshKeyRecord?) -> Void) {
+    init(
+        importing: Bool, type: SshKeyType = .default, securityKey: Bool = false,
+        securityKeysSupported: Bool = SecurityKeyPrompts.supported,
+        onDone: @escaping (SshKeyRecord?) -> Void
+    ) {
         _importing = State(initialValue: importing)
         _type = State(initialValue: type)
+        _onToken = State(initialValue: securityKey && securityKeysSupported)
+        tokensSupported = securityKeysSupported
         self.onDone = onDone
     }
 
@@ -39,10 +50,18 @@ struct NewKeyInspector: View {
                 NKSegments(selection: $importing, options: [(false, "Generate"), (true, "Import")])
                 NKField(prompt: "Label", text: $label, identifier: "keyLabel")
                 if !importing {
-                    KeyTypePicker(selection: $type)
-                    Text("It is encrypted in your vault and syncs to your devices.")
-                        .font(NK.Fonts.caption)
-                        .foregroundStyle(NK.Palette.tertiaryText)
+                    if tokensSupported {
+                        NKSegments(selection: $onToken, options: [(false, "In the vault"), (true, "Security key (FIDO2)")])
+                            .accessibilityIdentifier("keyWhere")
+                    }
+                    if onToken {
+                        securityKeyFields
+                    } else {
+                        KeyTypePicker(selection: $type)
+                        Text("It is encrypted in your vault and syncs to your devices.")
+                            .font(NK.Fonts.caption)
+                            .foregroundStyle(NK.Palette.tertiaryText)
+                    }
                 }
             }
             .disabled(working)
@@ -71,7 +90,7 @@ struct NewKeyInspector: View {
             Button(action: save) {
                 HStack(spacing: NK.space.sm) {
                     if working { ProgressView().controlSize(.small) }
-                    Text(importing ? "Import Key" : working ? "Generating…" : "Generate Key")
+                    Text(importing ? "Import Key" : working ? (onToken ? "Touch your key…" : "Generating…") : "Generate Key")
                 }
             }
             .buttonStyle(NKPrimaryButtonStyle(fullWidth: true))
@@ -82,6 +101,28 @@ struct NewKeyInspector: View {
         .onChange(of: privateKey) { _, _ in check() }
         .onChange(of: passphrase) { _, _ in check() }
         .onAppear { if !privateKey.isEmpty { check() } }
+    }
+
+    @ViewBuilder
+    private var securityKeyFields: some View {
+        VStack(alignment: .leading, spacing: NK.space.sm) {
+            Text("Type")
+                .font(NK.Fonts.micro)
+                .foregroundStyle(NK.Palette.secondaryText)
+            NKSegments(selection: $tokenType, options: [SecurityKeyType.ed25519, .ecdsaP256].map { ($0, $0.title) })
+                .accessibilityIdentifier("securityKeyType")
+            Text(verbatim: tokenType.note)
+                .font(NK.Fonts.caption)
+                .foregroundStyle(NK.Palette.secondaryText)
+            HostToggleRow(
+                symbol: "lock", title: "Require PIN",
+                detail: requirePin ? "Asks for the key’s PIN every time it signs in." : nil,
+                isOn: $requirePin, identifier: "securityKeyRequirePin")
+            Text("The private key stays on the security key; the vault keeps a handle that only works with it. Plug in one key, then Generate, and touch it when asked.")
+                .font(NK.Fonts.caption)
+                .foregroundStyle(NK.Palette.tertiaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder
@@ -158,9 +199,14 @@ struct NewKeyInspector: View {
         Task { @MainActor in
             defer { working = false }
             do {
-                finish(try await app.vault.generateKey(label: name, type: type))
+                if onToken {
+                    finish(try await app.vault.generateSecurityKey(label: name, type: tokenType, requirePin: requirePin))
+                } else {
+                    finish(try await app.vault.generateKey(label: name, type: type))
+                }
             } catch {
-                self.error = error.displayMessage
+                // A cancelled PIN prompt needs no message.
+                self.error = error.isUserChoice ? nil : error.displayMessage
             }
         }
     }

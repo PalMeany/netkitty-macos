@@ -29,6 +29,8 @@ struct RootView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 460)
+        // A security key waiting for a touch or its PIN, over everything.
+        .overlay { SecurityKeyOverlay() }
         .sheet(
             item: Binding(
                 // Hidden while locked, and back after unlocking, with its pending object.

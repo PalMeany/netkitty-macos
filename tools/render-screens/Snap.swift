@@ -177,6 +177,31 @@ struct Snap {
                     NewKeyInspector(importing: false, type: .ecdsaP384) { _ in }
                 }
             }, "12d-generate-type-\(suffix)", size, dark)
+            // A key made on a FIDO2 security key, and what the token asks for.
+            render(window(app, sessions, dark: dark) {
+                HStack(spacing: 0) {
+                    VaultSidebar(section: .constant(.keychain))
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    KeychainScreen()
+                    Divider().overlay(NK.Palette.subtleBorder)
+                    NewKeyInspector(importing: false, securityKey: true, securityKeysSupported: true) { _ in }
+                }
+            }, "12f-generate-security-key-\(suffix)", size, dark)
+            let tokenRequest = SecurityKeyRequest(
+                purpose: .signIn, host: "bastion.example", port: 22, username: "deploy", jumpIndex: nil,
+                keyFingerprint: "SHA256:q3Xc2pVu9k1LmRk0b7Zt1yJ8nWfQx4hS6dE2aGvP0oc")
+            for (prompt, name) in [
+                (SecurityKeyPrompt.touch(tokenRequest), "12g-security-key-touch"),
+                (SecurityKeyPrompt.pin(tokenRequest, retry: true), "12h-security-key-pin"),
+            ] {
+                render(
+                    ZStack {
+                        NK.Palette.app
+                        SecurityKeyCard(prompt: prompt, prompts: SecurityKeyPrompts())
+                    }
+                    .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                    "\(name)-\(suffix)", CGSize(width: 480, height: 420), dark)
+            }
             render(window(app, sessions, dark: dark) {
                 HStack(spacing: 0) {
                     VaultSidebar(section: .constant(.keychain))

@@ -48,6 +48,8 @@ final class AppModel {
     let ai: AIAssistant
     let appearance: AppearanceSetting
     let autoLock: AutoLock
+    /// "Touch your security key" and its PIN, for every FIDO2 sign-in and key made.
+    let securityKeys = SecurityKeyPrompts()
     private(set) var unlockInProgress = false
     private var syncBridge: SyncBridge?
 
@@ -128,6 +130,8 @@ final class AppModel {
         self.core = core
         vault.core = core
         pool.core = core
+        core.setSecurityKeyPrompter(prompter: securityKeys.bridge)
+        securityKeys.onCancelTouch = { [weak self] in self?.pool.cancelConnecting() }
         syncBridge = SyncBridge(center: sync) { [weak self] in self?.reloadAfterSync() }
         if let store = environment.secretStore as? KeychainSecretStore {
             keychainMode = try? store.mode()
