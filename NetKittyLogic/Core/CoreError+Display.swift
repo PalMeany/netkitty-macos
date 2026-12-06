@@ -136,6 +136,9 @@ extension Error {
             return "Jump host \(hop + 1) (\(place)) failed: \(reason)."
         case .JumpChainInvalid(let reason): return "The jump host route is not valid: \(reason)."
         case .ProxyFailed(let reason): return "The proxy failed: \(reason)."
+        case .SerialFailed(let reason): return "The serial port failed: \(reason)."
+        case .MoshFailed(let reason): return "Mosh could not start: \(reason)."
+        case .SecurityKeyFailed(let reason): return "The security key failed: \(reason)."
         case .NoIdentity:
             return "This host has no identity, so there is no username to sign in with. "
                 + "Choose one in the host's settings, or set a default on its group."
