@@ -7,11 +7,11 @@ extension RemoteEntry {
     var rowId: String { unsafeName ? "unsafe:\(name)" : path }
 }
 
-/// One upload or download.
+/// One upload, download, or copy from another host.
 @MainActor
 @Observable
 final class TransferItem: Identifiable {
-    enum Direction { case upload, download }
+    enum Direction { case upload, download, copy }
     enum State: Equatable {
         case running
         case finished
@@ -26,6 +26,8 @@ final class TransferItem: Identifiable {
     private(set) var total: UInt64?
     private(set) var state: State = .running
     @ObservationIgnored let cancelHandle = CancelHandle()
+    /// Set by `cancel`. A copy is two calls, and the second must not start after it.
+    @ObservationIgnored private(set) var cancelRequested = false
 
     init(name: String, direction: Direction) {
         self.name = name
@@ -49,24 +51,35 @@ final class TransferItem: Identifiable {
     }
 
     func cancel() {
+        cancelRequested = true
         cancelHandle.cancel()
     }
 }
 
 /// Progress arrives on a core thread, far more often than the UI needs it.
 private final class ProgressBridge: TransferDelegate, @unchecked Sendable {
+    /// Which half of a copy this reports, or nil for a plain upload or download.
+    enum CopyHalf { case download, upload }
+
     private let item: TransferItem
+    private let half: CopyHalf?
     private let lock = NSLock()
     private var scheduled = false
     private var latest: (UInt64, UInt64?) = (0, nil)
 
-    init(item: TransferItem) {
+    init(item: TransferItem, half: CopyHalf? = nil) {
         self.item = item
+        self.half = half
     }
 
     func onProgress(doneBytes: UInt64, totalBytes: UInt64?) {
         lock.lock()
-        latest = (doneBytes, totalBytes)
+        if let half {
+            let mapped = RemoteCopy.progress(upload: half == .upload, done: doneBytes, total: totalBytes)
+            latest = (mapped.done, mapped.total)
+        } else {
+            latest = (doneBytes, totalBytes)
+        }
         let shouldSchedule = !scheduled
         scheduled = true
         lock.unlock()
@@ -107,6 +120,9 @@ final class SftpBrowserModel: Identifiable {
 
     @ObservationIgnored private let pool: ConnectionPool
     @ObservationIgnored private var sftp: SftpSessionProtocol?
+    /// Where files copied from another host wait between the two hosts. Tests point it at
+    /// their own folder.
+    @ObservationIgnored var stagingRoot = FileManager.default.temporaryDirectory
     /// Counts attempts to open, so that one the user walked away from can't take over.
     @ObservationIgnored private var attempt = 0
     /// Stops the subsystem being opened. The core closes whatever arrives after that.
@@ -442,6 +458,105 @@ final class SftpBrowserModel: Identifiable {
         do {
             let bytes = try await body(ProgressBridge(item: item))
             item.update(done: bytes, total: bytes)
+            item.finish(.finished)
+        } catch {
+            item.finish(error.isUserChoice ? .cancelled : .failed(error.displayMessage))
+        }
+    }
+
+    // MARK: Copies between hosts
+
+    /// Names in the current folder that copying these entries in would replace.
+    func collisions(copying entries: [RemoteEntry]) -> [String] {
+        let names = Set(self.entries.map(\.name))
+        return entries.filter { !$0.unsafeName }.map(\.name).filter(names.contains)
+    }
+
+    /// Copies entries from `source`, another host's pane or another pane on this host, into
+    /// the current folder, folders and all. Each file comes down to a private folder on this
+    /// Mac and goes up from there, and is deleted as soon as it has gone. Returns what was
+    /// refused, as text safe to show.
+    @discardableResult
+    func copyIn(
+        _ entries: [RemoteEntry], from source: SftpBrowserModel, choice: ConflictChoice = .replace
+    ) async -> [String] {
+        guard let target = sftp, let origin = source.sftp else { return [] }
+        let directory = path
+        let sameHost = source === self || source.hostId == hostId
+        let wanted = entries.filter { $0.name != "." && $0.name != ".." }
+        let names = RemoteCopy.plan(
+            wanted.map(\.name), existing: Set(self.entries.map(\.name)), choice: choice)
+        var refused: [String] = []
+        for (entry, name) in zip(wanted, names) {
+            guard let name else { continue }
+            // Copying a file onto itself would only rewrite it.
+            if sameHost, RemotePath.join(directory, name) == entry.path { continue }
+            await copy(
+                entry, as: name, into: directory, depth: 0, from: origin, to: target,
+                sameHost: sameHost, refused: &refused)
+        }
+        if !refused.isEmpty {
+            errorMessage = "Skipped what can’t be copied: " + refused.joined(separator: ", ")
+        }
+        await refresh()
+        return refused
+    }
+
+    private func copy(
+        _ entry: RemoteEntry, as name: String, into directory: String, depth: Int,
+        from origin: SftpSessionProtocol, to target: SftpSessionProtocol, sameHost: Bool,
+        refused: inout [String]
+    ) async {
+        // A name from one server becomes a path on another, so it gets the checks a local
+        // name gets: one component, no `..`, nothing hidden. `.other` is a device or a pipe.
+        guard depth < Self.maxTreeDepth, entry.kind != .other, !entry.unsafeName,
+            !entry.path.isEmpty, RemotePath.safeLocalName(name) != nil
+        else {
+            refused.append(UntrustedText.visible(entry.name))
+            return
+        }
+        let destination = RemotePath.join(directory, name)
+        if entry.kind == .directory {
+            if sameHost, RemotePath.isSameOrInside(destination, entry.path) {
+                refused.append(UntrustedText.visible(entry.name) + " (into itself)")
+                return
+            }
+            do {
+                if let existing = try? await target.stat(path: destination) {
+                    // Merging into a folder that is already there is fine. A file is not.
+                    guard existing.kind == .directory else {
+                        refused.append(UntrustedText.visible(entry.name))
+                        return
+                    }
+                } else {
+                    try await target.mkdir(path: destination)
+                }
+                let children = try await origin.list(path: entry.path)
+                for child in Self.sorted(children) {
+                    await copy(
+                        child, as: child.name, into: destination, depth: depth + 1, from: origin,
+                        to: target, sameHost: sameHost, refused: &refused)
+                }
+            } catch {
+                errorMessage = error.displayMessage
+            }
+            return
+        }
+        let item = TransferItem(name: name, direction: .copy)
+        transfers.insert(item, at: 0)
+        let root = stagingRoot
+        do {
+            let staging = try RemoteCopy.makeStaging(in: root)
+            defer { try? FileManager.default.removeItem(at: staging) }
+            let local = staging.appendingPathComponent("file").path
+            _ = try await origin.download(
+                remotePath: entry.path, localPath: local,
+                delegate: ProgressBridge(item: item, half: .download), cancel: item.cancelHandle)
+            guard !item.cancelRequested else { throw CoreError.Cancelled }
+            let sent = try await target.upload(
+                localPath: local, remotePath: destination,
+                delegate: ProgressBridge(item: item, half: .upload), cancel: item.cancelHandle)
+            item.update(done: sent, total: sent)
             item.finish(.finished)
         } catch {
             item.finish(error.isUserChoice ? .cancelled : .failed(error.displayMessage))
