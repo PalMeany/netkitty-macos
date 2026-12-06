@@ -43,7 +43,7 @@ struct TerminalSessionView: View {
             } else if model.phase == .connecting || failure != nil {
                 ConnectionProgressView(
                     hostId: model.hostId, title: model.hostLabel,
-                    log: connection?.log ?? ConnectionLog(), failure: failure,
+                    log: connection?.log ?? model.streamLog, failure: failure,
                     onCancel: { model.cancelConnecting() }, onClose: onClose,
                     onRetry: { Task { await model.start() } }
                 )

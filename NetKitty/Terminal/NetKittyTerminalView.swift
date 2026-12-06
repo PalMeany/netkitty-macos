@@ -187,6 +187,8 @@ final class TerminalTab {
         model = TerminalSessionModel(
             hostId: hostId, hostLabel: hostLabel, pool: pool, screen: view
         )
+        // Mosh hosts run mosh-client here once SSH has started the server.
+        model.programRunner = LocalProgramProcess()
         bridge = TerminalViewBridge(model: model, view: view)
         view.terminalDelegate = bridge
         apply(settings)

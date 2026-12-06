@@ -22,7 +22,23 @@ protocol LocalShell: AnyObject {
     func terminate()
 }
 
-/// One terminal tab: a shell on a shared connection, or a local shell.
+/// A program on this Mac behind a pseudo-terminal, other than the login shell: Mosh's
+/// `mosh-client`. The app runs it with SwiftTerm; tests use a fake.
+@MainActor
+protocol LocalProgram: AnyObject {
+    /// Starts `program`. Returns why it could not, or nil. `environment` is the whole
+    /// environment, and may hold a secret: never log it.
+    func start(
+        program: String, arguments: [String], environment: [String: String], cols: Int, rows: Int,
+        output: @escaping ([UInt8]) -> Void, exited: @escaping (Int32?) -> Void
+    ) -> String?
+    func write(_ bytes: [UInt8])
+    func resize(cols: Int, rows: Int)
+    func terminate()
+}
+
+/// One terminal tab: a shell on a shared connection, a Telnet, Mosh or serial session, or a
+/// local shell.
 @MainActor
 @Observable
 final class TerminalSessionModel: Identifiable {
@@ -38,6 +54,11 @@ final class TerminalSessionModel: Identifiable {
     private enum Input {
         case bytes([UInt8])
         case resize(cols: UInt32, rows: UInt32)
+    }
+
+    /// What carries the session, as of its last start.
+    enum Transport: Equatable {
+        case ssh, mosh, telnet, serial, local
     }
 
     let id = UUID()
@@ -68,6 +89,26 @@ final class TerminalSessionModel: Identifiable {
     /// The clock the reconnect countdown reads. Tests replace it.
     @ObservationIgnored var now: () -> Date = Date.init
     @ObservationIgnored private var reconnectTicker: Task<Void, Never>?
+
+    /// What carries the session, as of its last start.
+    private(set) var transport: Transport = .ssh
+    /// The steps of a Telnet or serial attempt, which has no shared connection to keep them.
+    private(set) var streamLog = ConnectionLog()
+    /// Runs `mosh-client` for a Mosh host. The app sets it; without it Mosh can't start.
+    @ObservationIgnored var programRunner: LocalProgram?
+    /// The route to use instead of the pool's. Tests set it.
+    @ObservationIgnored var routeOverride: ((String) -> SessionRoute)?
+    /// Where `mosh-client` is. Tests replace it.
+    @ObservationIgnored var findMosh: () -> String? = { findMoshClient() }
+    /// How to run `mosh-client` for what `mosh-server` said. Tests replace it.
+    @ObservationIgnored var moshLaunch: (MoshBootstrap) throws -> MoshLaunch = { bootstrap in
+        MoshLaunch(try moshClientLaunch(bootstrap: bootstrap, clientPath: nil, lang: nil))
+    }
+    /// The running `mosh-client`, once its SSH connection is closed.
+    @ObservationIgnored private var runningProgram: LocalProgram?
+    /// The Logs entry of a session that is not a shell on the shared connection: Telnet,
+    /// serial, and Mosh once it no longer needs SSH.
+    @ObservationIgnored private var historyEntry: UUID?
 
     #if DEBUG
         /// For the offscreen screen renderer only: a tab drawn in a given state.
@@ -136,6 +177,7 @@ final class TerminalSessionModel: Identifiable {
         self.pool = pool
         self.screen = screen
         localShell = shell
+        transport = .local
     }
 
     var isLocal: Bool { localShell != nil }
@@ -156,17 +198,37 @@ final class TerminalSessionModel: Identifiable {
         if let localShell {
             return startLocal(localShell, generation: current)
         }
+        switch routeOverride?(hostId) ?? pool.route(for: hostId) {
+        case .local, .ssh:
+            transport = .ssh
+        case .mosh:
+            transport = .mosh
+            return await startMosh(generation: current)
+        case .stream(let target):
+            transport = target.kind == .telnet ? .telnet : .serial
+            return await openStream(target, generation: current)
+        case .unavailable(let message):
+            phase = .failed(message)
+            return
+        }
+        guard let ssh = await connectSsh(generation: current) else { return }
+        await openShell(on: ssh, generation: current)
+    }
+
+    /// The shared SSH connection, once it is up. Nil when it did not come up, with the
+    /// phase saying why, or when a newer start took over.
+    private func connectSsh(generation current: Int) async -> SshConnection? {
         phase = .connecting
         if connection == nil {
             connection = pool.acquire(hostId: hostId, holder: id)
         }
         guard let connection else {
             phase = .failed("The vault is not available.")
-            return
+            return nil
         }
         connection.connect()
         guard let ssh = await connection.waitForConnection() else {
-            guard current == generation else { return }
+            guard current == generation else { return nil }
             switch connection.state {
             case .failed(.message(let message)):
                 phase = .failed(message)
@@ -176,10 +238,146 @@ final class TerminalSessionModel: Identifiable {
             default:
                 phase = .ended(exitStatus: nil)
             }
+            return nil
+        }
+        guard current == generation else { return nil }
+        return ssh
+    }
+
+    // MARK: Telnet and serial
+
+    /// Opens a Telnet or serial terminal. It has no shared connection: the tab keeps its
+    /// own log, and its own Logs entry.
+    private func openStream(_ target: StreamTarget, generation current: Int) async {
+        phase = .connecting
+        charset = pool.vault?.host(hostId)?.charset
+        streamLog.begin(target: target.logTarget)
+        streamLog.opening(target.kind == .telnet ? "a Telnet session" : "the serial port")
+        endOwnHistory(dropped: false)
+        historyEntry = pool.history?.begin(target.history)
+        let opened = size
+        let pump = makePump(generation: current)
+        let cancel = CancelHandle()
+        openCancel = cancel
+        defer { if openCancel === cancel { openCancel = nil } }
+        do {
+            let session = try await target.open(UInt32(opened.cols), UInt32(opened.rows), term, pump, cancel)
+            guard current == generation else {
+                pump.stop()
+                Task { try? await session.close() }
+                return
+            }
+            self.pump = pump
+            self.session = session
+            startInputLoop(session)
+            phase = .running
+            streamLog.opened(target.kind == .telnet ? "The Telnet session" : "The serial port")
+            if let historyEntry {
+                pool.history?.connected(historyEntry)
+                pool.history?.opened(historyEntry, .shell)
+            }
+            if size != opened {
+                input?.yield(.resize(cols: UInt32(size.cols), rows: UInt32(size.rows)))
+            }
+        } catch {
+            pump.stop()
+            guard current == generation else { return }
+            if error.isUserChoice {
+                phase = .ended(exitStatus: nil)
+                streamLog.cancelled()
+                if let historyEntry { pool.history?.cancelled(historyEntry) }
+            } else {
+                phase = .failed(error.displayMessage)
+                streamLog.fail(error.displayMessage)
+                if let historyEntry { pool.history?.failed(historyEntry, reason: error.displayMessage) }
+            }
+            historyEntry = nil
+        }
+    }
+
+    /// Ends this session's own Logs entry, if it has one that is still open.
+    private func endOwnHistory(dropped: Bool) {
+        guard let entry = historyEntry else { return }
+        historyEntry = nil
+        pool.history?.ended(entry, dropped: dropped)
+    }
+
+    // MARK: Mosh
+
+    /// Signs in over SSH, starts `mosh-server` there, then runs `mosh-client` here and
+    /// closes the SSH connection, which Mosh no longer needs. The session key goes from the
+    /// core straight into the client's environment: nothing shows or logs it.
+    private func startMosh(generation current: Int) async {
+        guard let runner = programRunner else {
+            phase = .failed("Mosh can’t run here.")
             return
         }
-        guard current == generation else { return }
-        await openShell(on: ssh, generation: current)
+        guard findMosh() != nil else {
+            phase = .failed(MoshClientStatus.missingError)
+            return
+        }
+        guard let ssh = await connectSsh(generation: current) else { return }
+        let cancel = CancelHandle()
+        openCancel = cancel
+        defer { if openCancel === cancel { openCancel = nil } }
+        connection?.noteOpening("Mosh")
+        do {
+            let bootstrap = try await ssh.startMosh(options: MoshStartOptions(), cancel: cancel)
+            guard current == generation else { return }
+            let launch = try moshLaunch(bootstrap)
+            connection?.noteCoreLog()
+            let failure = runner.start(
+                program: launch.program, arguments: launch.arguments,
+                environment: launch.processEnvironment(base: ProcessInfo.processInfo.environment, term: term),
+                cols: size.cols, rows: size.rows,
+                output: { [weak self] bytes in
+                    guard let self, current == self.generation else { return }
+                    self.deliver(bytes)
+                },
+                exited: { [weak self] status in
+                    guard let self, current == self.generation else { return }
+                    self.moshExited(status)
+                })
+            if let failure {
+                phase = .failed(failure)
+                connection?.noteFailed(failure)
+                return
+            }
+            runningProgram = runner
+            phase = .running
+            connection?.noteOpened("Mosh")
+            endOwnHistory(dropped: false)
+            historyEntry = connection?.takeHistoryEntry()
+            // mosh-client talks to the server on its own now.
+            pool.release(hostId: hostId, holder: id)
+            connection = nil
+            if let pending = startupInput {
+                startupInput = nil
+                runner.write(pending)
+            }
+        } catch {
+            guard current == generation else { return }
+            phase = error.isUserChoice ? .ended(exitStatus: nil) : .failed(error.displayMessage)
+            if !error.isUserChoice { connection?.noteFailed(error.displayMessage) }
+        }
+    }
+
+    /// `mosh-client` ended. It rides out network changes by itself, so it ends on its own
+    /// only when the session is over (status 0) or the server is gone.
+    private func moshExited(_ status: Int32?) {
+        runningProgram = nil
+        phase = status == 0 ? .ended(exitStatus: 0) : .lost
+        endOwnHistory(dropped: phase == .lost)
+        if phase == .lost { connectionDropped() }
+    }
+
+    /// What a local program printed: to the screen, the recording, and a test's tap.
+    private func deliver(_ bytes: [UInt8]) {
+        screen.show(bytes: bytes)
+        recorder?.append(bytes)
+        #if DEBUG
+            outputTap?(bytes)
+        #endif
     }
 
     private func startLocal(_ shell: LocalShell, generation current: Int) {
@@ -187,11 +385,7 @@ final class TerminalSessionModel: Identifiable {
             cols: size.cols, rows: size.rows,
             output: { [weak self] bytes in
                 guard let self, current == self.generation else { return }
-                self.screen.show(bytes: bytes)
-                self.recorder?.append(bytes)
-                #if DEBUG
-                    self.outputTap?(bytes)
-                #endif
+                self.deliver(bytes)
             },
             exited: { [weak self] status in
                 guard let self, current == self.generation else { return }
@@ -209,18 +403,7 @@ final class TerminalSessionModel: Identifiable {
         // The host's charset as saved now, so that the first output already decodes.
         charset = pool.vault?.host(hostId)?.charset
         let opened = size
-        let feedTarget = screen
-        let pump = TerminalOutputPump(
-            feed: { [weak self] raw in
-                let bytes = self?.codec?.decode(raw) ?? raw
-                feedTarget.show(bytes: bytes)
-                self?.recorder?.append(bytes)
-                #if DEBUG
-                    self?.outputTap?(bytes)
-                #endif
-            },
-            closed: { [weak self] status in self?.shellClosed(status, generation: current) }
-        )
+        let pump = makePump(generation: current)
         let cancel = CancelHandle()
         openCancel = cancel
         defer { if openCancel === cancel { openCancel = nil } }
@@ -249,6 +432,23 @@ final class TerminalSessionModel: Identifiable {
             phase = error.isUserChoice ? .ended(exitStatus: nil) : .failed(error.displayMessage)
             if !error.isUserChoice { connection?.noteFailed(error.displayMessage) }
         }
+    }
+
+    /// Where a core terminal's output goes: decoded from the host's charset, to the screen
+    /// and any recording.
+    private func makePump(generation current: Int) -> TerminalOutputPump {
+        let feedTarget = screen
+        return TerminalOutputPump(
+            feed: { [weak self] raw in
+                let bytes = self?.codec?.decode(raw) ?? raw
+                feedTarget.show(bytes: bytes)
+                self?.recorder?.append(bytes)
+                #if DEBUG
+                    self?.outputTap?(bytes)
+                #endif
+            },
+            closed: { [weak self] status in self?.shellClosed(status, generation: current) }
+        )
     }
 
     /// Keystrokes and resizes go through one queue, so that they stay in order however
@@ -291,6 +491,7 @@ final class TerminalSessionModel: Identifiable {
         } else {
             phase = status == nil ? .lost : .ended(exitStatus: status)
         }
+        endOwnHistory(dropped: phase == .lost)
         if phase == .lost { connectionDropped() }
     }
 
@@ -327,6 +528,9 @@ final class TerminalSessionModel: Identifiable {
         }
         generation += 1
         openCancel?.cancel()
+        runningProgram?.terminate()
+        runningProgram = nil
+        endOwnHistory(dropped: false)
         let session = self.session
         self.session = nil
         pump?.stop()
@@ -498,6 +702,11 @@ final class TerminalSessionModel: Identifiable {
             if phase == .running { localShell.write(bytes) }
             return
         }
+        if let runningProgram {
+            // Mosh is UTF-8 only.
+            if phase == .running { runningProgram.write(bytes) }
+            return
+        }
         input?.yield(.bytes(encoded(bytes)))
     }
 
@@ -512,6 +721,10 @@ final class TerminalSessionModel: Identifiable {
         size = (cols, rows)
         if let localShell {
             if phase == .running { localShell.resize(cols: cols, rows: rows) }
+            return
+        }
+        if let runningProgram {
+            if phase == .running { runningProgram.resize(cols: cols, rows: rows) }
             return
         }
         resizeTask?.cancel()

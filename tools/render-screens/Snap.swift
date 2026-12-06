@@ -83,6 +83,15 @@ struct Snap {
                 HostInspector(record: routed, username: nil, connectWhenSaved: false, showMore: true) {}
                     .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
                 "02d-host-route-\(suffix)", CGSize(width: NK.size.inspectorWidth, height: 1500), dark)
+            // Telnet and Mosh hosts: the protocol picker, Telnet's port and note, and Mosh's
+            // server command with whether mosh-client is on this Mac.
+            for (label, name) in [("core-switch", "02e-telnet-host"), ("dev-box", "02f-mosh-host")] {
+                let record = app.vault.hosts.first { $0.label == label }!
+                render(
+                    HostInspector(record: record, username: nil, connectWhenSaved: false, showMore: true) {}
+                        .environment(app).environment(sessions).environment(\.colorScheme, dark ? .dark : .light),
+                    "\(name)-\(suffix)", CGSize(width: NK.size.inspectorWidth, height: 1100), dark)
+            }
             // A group opened, with its path, and the hosts as a list.
             let production = app.vault.groups.first { $0.name == "Production" }?.id
             render(window(app, sessions, dark: dark) {
@@ -837,6 +846,25 @@ struct Snap {
         try host("api-eu-2", group: eu, tags: ["ubuntu"])
         try host("web-staging", group: staging, tags: ["ubuntu"])
         try host("web-prod", group: prod, tags: ["ubuntu"])
+
+        // A Telnet switch on its own port, and a Mosh host with its own mosh-server.
+        do {
+            var telnet = HostRecord.draft()
+            telnet.label = "core-switch"
+            telnet.address = "192.0.2.40"
+            telnet.tags = ["cisco"]
+            telnet.hostProtocol = .telnet
+            telnet.telnetPort = 2323
+            try app.vault.save(telnet)
+            var mosh = HostRecord.draft()
+            mosh.label = "dev-box"
+            mosh.address = "192.0.2.41"
+            mosh.tags = ["ubuntu"]
+            mosh.identityId = deploy
+            mosh.hostProtocol = .mosh
+            mosh.moshServer = "/opt/homebrew/bin/mosh-server"
+            try app.vault.save(mosh)
+        }
 
         // A host behind two jump hosts and a proxy, with its own environment and charset.
         if let bastion = app.vault.hosts.first(where: { $0.label == "bastion" }),

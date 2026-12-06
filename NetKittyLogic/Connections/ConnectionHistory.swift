@@ -43,6 +43,8 @@ struct ConnectionRecord: Codable, Equatable, Identifiable, Sendable {
     /// What the host refused while the connection went on, such as an environment
     /// variable or agent forwarding. Nil in entries older than this field.
     var warnings: [String]?
+    /// `telnet`, `mosh` or `serial`. Nil for SSH, and in entries older than this field.
+    var protocolName: String?
 }
 
 /// The Logs section's store: a JSON file in Application Support, newest first, capped.
@@ -57,6 +59,8 @@ final class ConnectionHistory {
         var address: String
         var username: String?
         var quickConnect: String?
+        /// `telnet`, `mosh` or `serial`; nil for SSH.
+        var protocolName: String? = nil
     }
 
     static let limit = 1000
@@ -84,7 +88,8 @@ final class ConnectionHistory {
             hostLabel: UntrustedText.singleLine(target.hostLabel, limit: 120),
             address: UntrustedText.singleLine(target.address, limit: 300),
             username: target.username.map { UntrustedText.singleLine($0, limit: 120) },
-            quickConnect: target.quickConnect, startedAt: now(), outcome: .connecting)
+            quickConnect: target.quickConnect, startedAt: now(), outcome: .connecting,
+            protocolName: target.protocolName)
         records.insert(record, at: 0)
         if records.count > limit { records.removeLast(records.count - limit) }
         save()
@@ -229,9 +234,13 @@ extension ConnectionRecord {
         }
     }
 
-    /// "ssh", "sftp", or "ssh, sftp": what was opened on the connection.
+    /// "ssh", "sftp", or "ssh, sftp": what was opened on the connection. Telnet, Mosh and
+    /// serial sessions say so.
     var protocolText: String {
-        channels.contains(.sftp) && !channels.contains(.shell) ? "sftp"
+        if let protocolName, !protocolName.isEmpty {
+            return protocolName == "mosh" && channels.contains(.sftp) ? "mosh, sftp" : protocolName
+        }
+        return channels.contains(.sftp) && !channels.contains(.shell) ? "sftp"
             : channels.contains(.sftp) ? "ssh, sftp" : "ssh"
     }
 

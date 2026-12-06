@@ -67,10 +67,11 @@ extension VaultModel {
         VaultListing.allTags(hosts, tags: \.tags)
     }
 
-    /// The card's second line: protocol and user, as Termius shows it.
+    /// The card's second line: protocol and user, as Termius shows it. Telnet signs in at
+    /// the server's prompt, so it has no user here.
     func subtitle(for host: HostRecord) -> String {
-        let user = resolvedIdentity(for: host)?.username
-        return ["ssh", user].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        let user = host.hostProtocol.usesCredentials ? resolvedIdentity(for: host)?.username : nil
+        return [host.hostProtocol.short, user].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
@@ -87,6 +88,12 @@ struct QuickConnectTarget: Equatable, Sendable {
     var jumps: [Jump] = []
     /// `-A`: forward the local agent to the host.
     var agentForwarding = false
+    /// `telnet host [port]` and `mosh [user@]host` connect with those instead of SSH.
+    var kind: Kind = .ssh
+
+    enum Kind: Equatable, Sendable {
+        case ssh, telnet, mosh
+    }
 
     /// One `-J` entry: `[user@]host[:port]`.
     struct Jump: Equatable, Sendable {
@@ -102,6 +109,8 @@ struct QuickConnectTarget: Equatable, Sendable {
     /// so nothing typed here can run a command on this Mac.
     static func parse(_ text: String, allowsBareName: Bool = false) -> QuickConnectTarget? {
         var words = text.split(separator: " ").map(String.init)
+        if words.first == "telnet" { return parseTelnet(Array(words.dropFirst())) }
+        if words.first == "mosh" { return parseMosh(Array(words.dropFirst())) }
         var bareNames = allowsBareName
         if words.first == "ssh" {
             words.removeFirst()
@@ -163,6 +172,35 @@ struct QuickConnectTarget: Equatable, Sendable {
         return target
     }
 
+    /// `telnet host [port]`, as the command takes it. `host:port` works too. Telnet signs in
+    /// at the server's prompt, so a user name is not taken.
+    private static func parseTelnet(_ words: [String]) -> QuickConnectTarget? {
+        guard (1...2).contains(words.count), !words[0].contains("@"),
+            var target = address(words[0], bareNames: true)
+        else { return nil }
+        let word = words[0]
+        let hasPort = word.hasPrefix("[") ? word.contains("]:") : word.filter { $0 == ":" }.count == 1
+        let typedPort = hasPort ? target.port : nil
+        if words.count == 2 {
+            guard typedPort == nil, let port = UInt16(words[1]), port > 0 else { return nil }
+            target.port = port
+        } else {
+            target.port = typedPort ?? HostRecord.defaultTelnetPort
+        }
+        target.kind = .telnet
+        return target
+    }
+
+    /// `mosh [user@]host`. Mosh starts its server over SSH on port 22; options are not taken,
+    /// so nothing typed here can run a command on this Mac.
+    private static func parseMosh(_ words: [String]) -> QuickConnectTarget? {
+        guard words.count == 1, !words[0].hasPrefix("-"), !words[0].contains(":") || words[0].hasPrefix("["),
+            var target = address(words[0], bareNames: true), target.port == 22
+        else { return nil }
+        target.kind = .mosh
+        return target
+    }
+
     /// `a,b:2222,user@c`: each as a destination is written. Bare names count, as `ssh -J`
     /// names hosts its config knows.
     private static func parseJumps(_ text: String) -> [Jump]? {
@@ -213,11 +251,15 @@ extension QuickConnectTarget {
     var label: String {
         let user = username.map { "\($0)@" } ?? ""
         let host = self.host.contains(":") ? "[\(self.host)]" : self.host
-        return "\(user)\(host)\(port == 22 ? "" : ":\(port)")"
+        let defaultPort = kind == .telnet ? HostRecord.defaultTelnetPort : 22
+        return "\(user)\(host)\(port == defaultPort ? "" : ":\(port)")"
     }
 
     /// The core's details for connecting without a saved host. With no user typed, the
     /// Mac's user name is used, as `ssh` does.
+    /// The core's details for Telnet without a saved host.
+    var telnet: TelnetConnection { TelnetConnection(host: host, port: port) }
+
     func direct(defaultUser: String, privateKey: String?, jumpHostIds: [String] = []) -> DirectConnection {
         DirectConnection(
             host: host, port: port, username: username ?? defaultUser, password: nil,
@@ -228,6 +270,15 @@ extension QuickConnectTarget {
     /// The line to connect with again from the Logs: the label, with `-A` and `-J` when
     /// they were given. It never holds the key path: that stays on this Mac's command line.
     var command: String {
+        switch kind {
+        case .telnet:
+            let host = self.host.contains(":") ? "[\(self.host)]" : self.host
+            return port == HostRecord.defaultTelnetPort ? "telnet \(host)" : "telnet \(host) \(port)"
+        case .mosh:
+            return "mosh \(label)"
+        case .ssh:
+            break
+        }
         var words: [String] = []
         if agentForwarding { words.append("-A") }
         if !jumps.isEmpty { words += ["-J", jumps.map(\.label).joined(separator: ",")] }

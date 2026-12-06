@@ -256,6 +256,10 @@ final class SessionManager {
     /// terminal tab at once, without saving a host. Returns why it could not, if it could not.
     @discardableResult
     func openQuickConnect(_ target: QuickConnectTarget) -> String? {
+        if target.kind == .telnet {
+            openTerminal(hostId: app.pool.registerTelnet(target.telnet, label: target.label, command: target.command))
+            return nil
+        }
         var key: String?
         if let path = target.keyPath {
             switch Self.readPrivateKey(path) {
@@ -270,8 +274,10 @@ final class SessionManager {
         case .failure(let problem): return problem.message
         }
         let details = target.direct(defaultUser: NSUserName(), privateKey: key, jumpHostIds: jumpIds)
-        let id = app.pool.registerDirect(
-            details, label: "\(details.username)@\(target.host)", command: target.command)
+        let label = "\(details.username)@\(target.host)"
+        let id = target.kind == .mosh
+            ? app.pool.registerMosh(details, label: label, command: target.command)
+            : app.pool.registerDirect(details, label: label, command: target.command)
         openTerminal(hostId: id)
         return nil
     }

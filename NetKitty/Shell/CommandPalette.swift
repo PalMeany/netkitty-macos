@@ -274,7 +274,7 @@ struct CommandPalette: View {
         if MainWindowRequests.shared.splitAxis == nil, let target = QuickConnectTarget.parse(query) {
             result.append(PaletteSectionData(title: "Quick connect", entries: [
                 PaletteEntry(
-                    id: "quick", title: target.label,
+                    id: "quick", title: target.kind == .ssh ? target.label : target.command,
                     subtitle: target.jumps.isEmpty
                         ? "Connect without saving"
                         : "Through \(target.jumps.map(\.label).joined(separator: " → ")), without saving",

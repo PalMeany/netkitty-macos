@@ -239,6 +239,14 @@ final class ManagedConnection: Identifiable {
 
     // MARK: Log
 
+    /// Hands this attempt's Logs entry to a Mosh session, which outlives the SSH connection
+    /// that started it: closing the connection then leaves the entry open, and the session
+    /// ends it.
+    func takeHistoryEntry() -> UUID? {
+        defer { historyEntry = nil }
+        return historyEntry
+    }
+
     /// A tab opening its channel on the connection: a shell or SFTP.
     func noteOpening(_ what: String) { log.opening(what) }
     func noteOpened(_ what: String) {
@@ -367,6 +375,10 @@ final class ConnectionPool {
     /// Quick connects: an id that stands in for a host, with what to connect to. They are
     /// never saved; they last as long as the app runs.
     @ObservationIgnored private var directs: [String: (details: DirectConnection, label: String, command: String?)] = [:]
+    /// Quick connects that are not SSH: Telnet and serial ones, and which SSH ones run Mosh.
+    /// See `SessionRoutes.swift`.
+    @ObservationIgnored var quickStreams: [String: QuickStream] = [:]
+    @ObservationIgnored var quickMosh: Set<String> = []
 
     static let directPrefix = "quick:"
 
@@ -380,7 +392,7 @@ final class ConnectionPool {
     }
 
     /// The label of a quick connect, or nil for any other id.
-    func directLabel(_ hostId: String) -> String? { directs[hostId]?.label }
+    func directLabel(_ hostId: String) -> String? { directs[hostId]?.label ?? quickStreams[hostId]?.label }
 
     func acquire(hostId: String, holder: UUID) -> ManagedConnection? {
         guard let core else { return nil }
@@ -394,7 +406,8 @@ final class ConnectionPool {
                 username: direct.details.username,
                 quickConnect: direct.command ?? QuickConnectTarget(
                     username: direct.details.username, host: direct.details.host, port: direct.details.port
-                ).label)
+                ).label,
+                protocolName: quickMosh.contains(hostId) ? "mosh" : nil)
             connection.destinationName = direct.label
             let details = direct.details
             connection.resolveRoute = { [weak self] in
@@ -407,7 +420,8 @@ final class ConnectionPool {
             connection.historyTarget = host.map { host in
                 ConnectionHistory.Target(
                     hostId: host.itemId, hostLabel: host.label, address: Self.target(host),
-                    username: vault?.resolvedIdentity(for: host)?.username)
+                    username: vault?.resolvedIdentity(for: host)?.username,
+                    protocolName: host.hostProtocol == .mosh ? "mosh" : nil)
             }
             if let host { connection.destinationName = host.label }
             connection.resolveRoute = { [weak self] in

@@ -316,6 +316,10 @@ struct HostInspector: View {
     @State private var record: HostRecord
     @State private var port: String
     @State private var keepalive: String
+    /// The Telnet port as typed; the SSH one is `port`.
+    @State private var telnetPort: String
+    /// Looked up once per inspector: whether Mosh can run on this Mac.
+    @State private var moshClient = MoshClientStatus.detect()
     @State private var username: String
     @State private var password = ""
     @State private var keyId: String?
@@ -345,6 +349,7 @@ struct HostInspector: View {
         _record = State(initialValue: record)
         _port = State(initialValue: String(record.port))
         _keepalive = State(initialValue: record.keepaliveSecs.map(String.init) ?? "")
+        _telnetPort = State(initialValue: String(record.effectiveTelnetPort))
         _proxy = State(initialValue: ProxyForm(record.proxy))
         _envRows = State(initialValue: record.env.map(EnvVarRow.init))
         _username = State(initialValue: username ?? "")
@@ -356,23 +361,27 @@ struct HostInspector: View {
     }
 
     private var parsedPort: UInt16? { UInt16(port).flatMap { $0 > 0 ? $0 : nil } }
+    private var parsedTelnetPort: UInt16? { UInt16(telnetPort).flatMap { $0 > 0 ? $0 : nil } }
+    private var proto: HostProtocol { record.hostProtocol }
 
     private var isValid: Bool {
         !record.address.trimmingCharacters(in: .whitespaces).isEmpty && parsedPort != nil
             && (keepalive.isEmpty || UInt32(keepalive) != nil)
+            && (proto != .telnet || parsedTelnetPort != nil)
     }
 
     /// Connect works as soon as the draft is valid and someone can sign in; connecting
-    /// saves it first.
+    /// saves it first. Telnet signs in at the server's own prompt.
     private var canConnect: Bool {
-        isValid && (ownIdentity != nil || inherited != nil || !username.trimmingCharacters(in: .whitespaces).isEmpty)
+        isValid && (!proto.usesCredentials || ownIdentity != nil || inherited != nil
+            || !username.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
     var body: some View {
         InspectorPanel(title: record.id == nil ? "New Host" : "Host Details", onClose: close, showsMenu: record.id != nil) {
             Button("Connect") { connect() }.disabled(!canConnect)
             Button("Open in SFTP") { record.id.map { sessions.openFiles(hostId: $0) } }
-                .disabled(record.id == nil)
+                .disabled(record.id == nil || !proto.hasSsh)
             Divider()
             Button("Duplicate", action: duplicate)
                 .disabled(record.id == nil || !isValid)
@@ -415,27 +424,52 @@ struct HostInspector: View {
                 NKTagField(tags: $record.tags)
                 BackspacePicker(stored: $record.backspace)
             }
-            // SSH, its credentials and the extra settings share one card, as in Termius.
+            // The protocol, its port, its credentials and the extra settings share one card,
+            // as in Termius.
             InspectorSection {
-                HStack(spacing: NK.space.sm) {
-                    Text("SSH on").font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
-                    TextField("22", text: $port)
-                        .textFieldStyle(.plain)
-                        .font(NK.Fonts.body)
-                        .multilineTextAlignment(.center)
-                        .frame(width: 56, height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: NK.radius.md)
-                                .strokeBorder(parsedPort == nil ? NK.Palette.danger : NK.Palette.border))
-                        .help(parsedPort == nil ? "A port from 1 to 65535" : "")
-                        .accessibilityIdentifier("hostPort")
-                    Text("port").font(NK.Fonts.body).foregroundStyle(NK.Palette.text)
-                    Spacer()
+                ProtocolPicker(selection: $record.hostProtocol)
+                if proto == .telnet {
+                    PortRow(title: "Telnet on", placeholder: "23", text: $telnetPort, valid: parsedTelnetPort != nil, identifier: "hostTelnetPort")
+                    Text("Telnet sends everything unencrypted, passwords too. Sign in at the server’s own prompt.")
+                        .font(NK.Fonts.caption)
+                        .foregroundStyle(NK.Palette.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("telnetNote")
+                } else {
+                    PortRow(title: "SSH on", placeholder: "22", text: $port, valid: parsedPort != nil, identifier: "hostPort")
                 }
-                Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
-                credentials
-                if showMore {
+                if proto == .mosh {
+                    MoshClientLine(status: moshClient)
+                }
+                if proto.usesCredentials {
                     Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
+                    credentials
+                }
+                if showMore && proto == .telnet {
+                    Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
+                    NKPickerField(
+                        symbol: "curlybraces", prompt: "Startup snippet",
+                        selection: $record.startupSnippetId,
+                        options: app.vault.snippets.map { ($0.itemId, $0.label.isEmpty ? SnippetText.preview($0.script, limit: 40) : $0.label) })
+                        .help("Typed into every new session on this host")
+                    ProxyEditor(form: $proxy)
+                    CharsetPicker(charset: $record.charset)
+                    HostThemePicker(themeId: $record.terminalThemeId)
+                    HostSessionLogPicker(logging: $record.sessionLogging)
+                    notesField
+                } else if showMore {
+                    Divider().overlay(NK.Palette.subtleBorder).padding(.vertical, 2)
+                    if proto == .mosh {
+                        FilledLabel(title: "Mosh server command", filled: record.moshServer != nil) {
+                            NKField(
+                                symbol: "bolt", prompt: "Mosh server command",
+                                text: Binding(
+                                    get: { record.moshServer ?? "" },
+                                    set: { record.moshServer = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }),
+                                identifier: "hostMoshServer")
+                        }
+                        .help("How the host starts mosh-server. Empty runs mosh-server from its PATH.")
+                    }
                     HostToggleRow(
                         symbol: "person.badge.key", title: "Agent forwarding",
                         detail: record.agentForwarding
@@ -457,12 +491,7 @@ struct HostInspector: View {
                     CharsetPicker(charset: $record.charset)
                     HostThemePicker(themeId: $record.terminalThemeId)
                     HostSessionLogPicker(logging: $record.sessionLogging)
-                    FilledLabel(title: "Notes", filled: record.notes != nil) {
-                        NKField(
-                            symbol: "note.text", prompt: "Notes",
-                            text: Binding(get: { record.notes ?? "" },
-                                          set: { record.notes = $0.isEmpty ? nil : $0 }))
-                    }
+                    notesField
                 }
                 Button {
                     withAnimation(.easeOut(duration: NK.T.Motion.panel)) { showMore.toggle() }
@@ -492,6 +521,7 @@ struct HostInspector: View {
         .onChange(of: record) { _, _ in scheduleSave() }
         .onChange(of: port) { _, _ in scheduleSave() }
         .onChange(of: keepalive) { _, _ in scheduleSave() }
+        .onChange(of: telnetPort) { _, _ in scheduleSave() }
         .onChange(of: proxy) { _, _ in scheduleSave() }
         .onChange(of: envRows) { _, _ in scheduleSave() }
         // Credentials become an identity only once they are finished (Return, a key picked,
@@ -505,6 +535,15 @@ struct HostInspector: View {
             Button("Remove", role: .destructive) { remove() }
         } message: {
             Text("This removes it from every device that syncs with this vault.")
+        }
+    }
+
+    private var notesField: some View {
+        FilledLabel(title: "Notes", filled: record.notes != nil) {
+            NKField(
+                symbol: "note.text", prompt: "Notes",
+                text: Binding(get: { record.notes ?? "" },
+                              set: { record.notes = $0.isEmpty ? nil : $0 }))
         }
     }
 
@@ -612,6 +651,9 @@ struct HostInspector: View {
         host.label = host.label.trimmingCharacters(in: .whitespaces)
         if host.label.isEmpty { host.label = host.address }
         host.keepaliveSecs = keepalive.isEmpty ? nil : UInt32(keepalive)
+        if host.hostProtocol == .telnet, let telnet = parsedTelnetPort {
+            host.telnetPort = telnet == HostRecord.defaultTelnetPort ? nil : telnet
+        }
         host.env = EnvVarRow.records(envRows)
         host.proxy = proxy.resolved(saved: app.vault.host(host.itemId)?.proxy ?? record.proxy)
         do {

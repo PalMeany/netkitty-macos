@@ -402,6 +402,7 @@ struct HostsScreen: View {
     private func menu(for host: HostRecord) -> some View {
         Button("Connect", systemImage: "bolt.horizontal") { sessions.openTerminal(hostId: host.itemId) }
         Button("Open in SFTP", systemImage: "folder") { sessions.openFiles(hostId: host.itemId) }
+            .disabled(!host.hostProtocol.hasSsh)
         Divider()
         Button("Edit Host Details", systemImage: "pencil") { inspected = .host(host) }
             .disabled(host.readOnly)

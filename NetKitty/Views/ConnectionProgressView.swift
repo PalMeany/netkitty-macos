@@ -81,7 +81,7 @@ struct ConnectionProgressView: View {
                     .font(NK.Fonts.title)
                     .foregroundStyle(NK.Palette.text)
                 if let host {
-                    Text(verbatim: "SSH \(host.address):\(host.port)")
+                    Text(verbatim: host.connectionSummary)
                         .font(NK.Fonts.caption)
                         .foregroundStyle(NK.Palette.secondaryText)
                 }
