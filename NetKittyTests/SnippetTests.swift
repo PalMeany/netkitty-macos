@@ -28,6 +28,34 @@ final class SnippetTests: XCTestCase {
         XCTAssertTrue(SnippetText.filter([a, b], query: "zzz").isEmpty)
     }
 
+    func testLiveTargetsDropDeletedHostsAndRepeats() {
+        var web = HostRecord.draft()
+        web.id = "web"
+        var db = HostRecord.draft()
+        db.id = "db"
+        XCTAssertEqual(
+            SnippetText.liveTargets(["db", "gone", "web", "db"], in: [web, db]), ["db", "web"])
+        XCTAssertEqual(SnippetText.liveTargets([], in: [web]), [])
+    }
+
+    func testTargetsAreSavedWithTheSnippet() async throws {
+        let app = try makeTestApp()
+        try await app.createLocalVault()
+        var host = HostRecord.draft()
+        host.label = "web"
+        host.address = "192.0.2.10"
+        let hostId = try app.vault.save(host)
+        var snippet = SnippetRecord.draft()
+        snippet.label = "Uptime"
+        snippet.script = "uptime"
+        snippet.targetHostIds = [hostId]
+        let id = try app.vault.save(snippet)
+        XCTAssertEqual(app.vault.snippet(id)?.targetHostIds, [hostId])
+        try app.vault.delete(hostId)
+        let saved = try XCTUnwrap(app.vault.snippet(id))
+        XCTAssertEqual(SnippetText.liveTargets(saved.targetHostIds, in: app.vault.hosts), [])
+    }
+
     func testPreviewIsTheFirstLine() {
         XCTAssertEqual(SnippetText.preview("  echo hi  \necho bye"), "echo hi")
         XCTAssertEqual(SnippetText.preview(String(repeating: "x", count: 100), limit: 10), "xxxxxxxxx…")
