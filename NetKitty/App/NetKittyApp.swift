@@ -31,6 +31,8 @@ struct NetKittyApp: App {
     @State private var lockMonitor: AutoLockMonitor
 
     init() {
+        // Fonts that ship in the bundle, for this process only. See `BundledFonts`.
+        if let resources = Bundle.main.resourceURL { BundledFonts.register(from: resources) }
         let app = AppModel(environment: .live())
         _app = State(initialValue: app)
         _sessions = State(initialValue: SessionManager(app: app))

@@ -261,13 +261,13 @@ private struct TerminalSettingsView: View {
                 SettingsSwitch(isOn: $settings.cursorBlink, identifier: "cursorBlink")
             }
         }
-        SettingsCard(title: "Font") {
+        SettingsCard(title: "Font", footer: "Source Code Pro comes with NetKitty, under the SIL Open Font License 1.1.") {
             NKPickerField(
                 symbol: "textformat", prompt: "Font",
                 selection: Binding(
                     get: { settings.fontName.isEmpty ? nil : settings.fontName },
                     set: { settings.fontName = $0 ?? "" }),
-                options: TerminalSettings.monospacedFamilies.map { ($0, $0) },
+                options: TerminalSettings.monospacedFamilies.map { ($0, TerminalSettings.fontTitle($0)) },
                 noneTitle: "System Monospaced", label: "", noneIsChoice: true)
                 .accessibilityIdentifier("fontFamily")
             SettingsRow(title: "Text Size") {

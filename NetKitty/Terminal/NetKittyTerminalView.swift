@@ -37,11 +37,18 @@ extension TerminalSettings {
         TerminalOptions(termName: terminalType, cursorStyle: cursorStyle, scrollback: scrollback)
     }
 
+    /// The fonts that ship with NetKitty first, then the Mac's own monospaced families.
     static var monospacedFamilies: [String] {
-        NSFontManager.shared.availableFontFamilies.filter { family in
-            guard let font = NSFont(name: family, size: 12) else { return false }
+        let bundled = BundledFonts.families.filter { NSFont(name: $0, size: 12) != nil }
+        return bundled + NSFontManager.shared.availableFontFamilies.filter { family in
+            guard !bundled.contains(family), let font = NSFont(name: family, size: 12) else { return false }
             return font.isFixedPitch
         }
+    }
+
+    /// A font's name in the menus. The fonts that ship with NetKitty say so.
+    static func fontTitle(_ family: String) -> String {
+        BundledFonts.isBundled(family) ? "\(family) (included)" : family
     }
 }
 

@@ -833,7 +833,7 @@ private struct PanelAppearance: View {
                     Button("System Monospaced") { settings.fontName = "" }
                     Divider()
                     ForEach(TerminalSettings.monospacedFamilies, id: \.self) { family in
-                        Button(family) { settings.fontName = family }
+                        Button(TerminalSettings.fontTitle(family)) { settings.fontName = family }
                     }
                 } label: {
                     HStack {
