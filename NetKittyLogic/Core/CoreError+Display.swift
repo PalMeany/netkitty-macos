@@ -130,6 +130,12 @@ extension Error {
             )
         case .AuthCancelled: return "Sign-in was cancelled."
         case .InvalidKey: return "The private key is invalid, or the passphrase is wrong."
+        case .InvalidCertificate(let reason): return "That certificate can’t be used: \(reason)."
+        case .JumpHostFailed(let hop, let host, let port, let reason):
+            let place = port == 22 ? host : "\(host):\(port)"
+            return "Jump host \(hop + 1) (\(place)) failed: \(reason)."
+        case .JumpChainInvalid(let reason): return "The jump host route is not valid: \(reason)."
+        case .ProxyFailed(let reason): return "The proxy failed: \(reason)."
         case .NoIdentity:
             return "This host has no identity, so there is no username to sign in with. "
                 + "Choose one in the host's settings, or set a default on its group."
