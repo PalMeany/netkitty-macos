@@ -498,6 +498,7 @@ final class SessionManager {
             attachOutputLog(to: terminal.model)
             terminal.model.firstCommand = app.firstCommand
         #endif
+        applySessionLogPolicy(to: terminal)
         return terminal
     }
 

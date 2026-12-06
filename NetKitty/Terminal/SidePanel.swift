@@ -44,6 +44,7 @@ struct TerminalSidePanel: View {
                 // No close button here: the toolbar's sidebar button and ⌘. hide the panel,
                 // as in Termius.
                 Spacer()
+                RecordOutputButton()
             }
             .padding(NK.space.sm)
 

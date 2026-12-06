@@ -40,6 +40,8 @@ final class AppModel {
     /// Hosts' own shell history, read on request for the side panel. Memory only.
     let hostHistory = HostHistoryCache()
     let terminalSettings: TerminalSettings
+    /// Settings → Terminal → Session logs. This Mac only.
+    let sessionLogs: SessionLogSettings
     let appearance: AppearanceSetting
     let autoLock: AutoLock
     private(set) var unlockInProgress = false
@@ -65,6 +67,7 @@ final class AppModel {
         forwards = ForwardsModel()
         history = ConnectionHistory(fileURL: environment.connectionHistoryURL)
         terminalSettings = TerminalSettings(defaults: environment.defaults)
+        sessionLogs = SessionLogSettings(defaults: environment.defaults, dataDirectory: environment.dataDirectory)
         appearance = AppearanceSetting(defaults: environment.defaults)
         autoLock = AutoLock(defaults: environment.defaults)
         forwards.pool = pool

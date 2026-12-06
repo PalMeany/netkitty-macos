@@ -438,6 +438,7 @@ struct HostInspector: View {
                         options: app.vault.snippets.map { ($0.itemId, $0.label.isEmpty ? SnippetText.preview($0.script, limit: 40) : $0.label) })
                         .help("Typed into every new shell on this host")
                     HostThemePicker(themeId: $record.terminalThemeId)
+                    HostSessionLogPicker(logging: $record.sessionLogging)
                     FilledLabel(title: "Notes", filled: record.notes != nil) {
                         NKField(
                             symbol: "note.text", prompt: "Notes",
