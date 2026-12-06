@@ -108,6 +108,7 @@ struct HostsScreen: View {
             }
         }
         .seedsOmnibox($search)
+        .hostImportSheets(groupId: groupId)
         .onAppear {
             if requests.focusSearch {
                 requests.focusSearch = false
@@ -240,6 +241,8 @@ struct HostsScreen: View {
                 Button("New Group") { inspected = .group(.draft(parentId: groupId)) }
                 Divider()
                 Button("Import from SSH Config…", action: importSshConfig)
+                Button("Import Hosts…") { MainWindowRequests.shared.importHosts = true }
+                Button("Cloud Import…") { MainWindowRequests.shared.cloudImport = true }
             }
             Button {
                 sessions.openLocalTerminal()

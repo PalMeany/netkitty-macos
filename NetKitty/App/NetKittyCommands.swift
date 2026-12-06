@@ -10,6 +10,9 @@ final class MainWindowRequests {
     var newGroup = false
     /// Pick an SSH config and review its hosts, on Vaults → Hosts.
     var importSshConfig = false
+    /// Import Hosts… and Cloud Import…, from the File menu.
+    var importHosts = false
+    var cloudImport = false
     /// Put the cursor in the omnibox on Vaults.
     var focusSearch = false
     /// ⌘K, ⌘J, ⌘T and `+` open the palette.
@@ -55,6 +58,22 @@ struct NetKittyCommands: Commands {
                 sessions.strip.select(.vaults)
                 MainWindowRequests.shared.section = .hosts
                 MainWindowRequests.shared.importSshConfig = true
+            }
+            .disabled(app.isLocked || app.awaitingFirstVault)
+
+            Button("Import Hosts…") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .hosts
+                MainWindowRequests.shared.importHosts = true
+            }
+            .disabled(app.isLocked || app.awaitingFirstVault)
+
+            Button("Cloud Import…") {
+                openWindow(id: "main")
+                sessions.strip.select(.vaults)
+                MainWindowRequests.shared.section = .hosts
+                MainWindowRequests.shared.cloudImport = true
             }
             .disabled(app.isLocked || app.awaitingFirstVault)
 

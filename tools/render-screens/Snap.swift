@@ -372,6 +372,29 @@ struct Snap {
                     .background(NK.Palette.app)
                     .environment(\.colorScheme, dark ? .dark : .light),
                 "15d-shortcuts-table-\(suffix)", CGSize(width: 608, height: 2700), dark)
+            // Import Hosts: the client and file step, then the review of a PuTTY export.
+            let pickFlow = HostImportFlow()
+            pickFlow.source = .mobaXterm
+            render(
+                ImportHostsSheet(parentGroupId: nil, flow: pickFlow).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "17-import-source-\(suffix)", CGSize(width: 760, height: 580), dark)
+            let reviewFlow = HostImportFlow()
+            reviewFlow.load(Data(snapPuttyExport.utf8), fileName: "putty.reg",
+                            existing: HostImportKey.existing(in: app.vault))
+            render(
+                ImportHostsSheet(parentGroupId: nil, flow: reviewFlow).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "17b-import-review-\(suffix)", CGSize(width: 760, height: 580), dark)
+            // Cloud Import: an AWS account listed, and the form for a new Azure one. No network.
+            let cloud = snapCloudModel()
+            render(
+                CloudImportSheet(model: cloud).environment(app).environment(\.colorScheme, dark ? .dark : .light),
+                "18-cloud-import-\(suffix)", CGSize(width: 900, height: 620), dark)
+            render(
+                CloudImportSheet(model: snapCloudModel(), adding: true).environment(app)
+                    .environment(\.colorScheme, dark ? .dark : .light),
+                "18b-cloud-add-\(suffix)", CGSize(width: 900, height: 620), dark)
         }
 
         // Terminal tabs: the chrome takes the theme's colors.
@@ -815,4 +838,79 @@ enum RenderFixtures {
     static let hostKeyB = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFwbHshiDqvkcAoC6amrosqXPwNnXoOImQW8OsKozJ6WnXb3yhM0ONc8lAbljrAV2iA3eeVbGOA5WtNi0UxlSNk="
 
     static let foreverCertificate = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIDaLBIdQLDk61Qb0SX81Sy3DMC/eGrLlmxMZmewZhtJCAAAAIPd/fXOpjsFybc7bk38odCYfgW6BmDYAaaLgLLjYZ87OAAAAAAAAAAgAAAABAAAACmZpeHR1cmUtaWQAAAAAAAAAAAAAAAD//////////wAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDo7A4Jn9OnFCyOHKh1XUAliYpNvU5B+36c2r5H6nrpXAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEA7WNGK4YsM798pAQFwx5d/9aHsepf0wTzdFW+B6RYPeTjY6VSZGlwj0xsPcN79n7me4LEKwaerBk//KdPqsLwH fixture"
+}
+
+/// A PuTTY export for the Import Hosts render: one host already in the seed vault, a
+/// telnet switch and a serial console.
+let snapPuttyExport = #"""
+    Windows Registry Editor Version 5.00
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\web-1]
+    "HostName"="192.0.2.11"
+    "PortNumber"=dword:00000016
+    "UserName"="root"
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Build%20box]
+    "HostName"="build.example.com"
+    "PortNumber"=dword:00000016
+    "UserName"="ci"
+    "PublicKeyFile"="C:\\Users\\me\\.ssh\\ci.ppk"
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Staging%20API]
+    "HostName"="deploy@203.0.113.40"
+    "PortNumber"=dword:000008ae
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Core%20switch]
+    "HostName"="192.0.2.1"
+    "Protocol"="telnet"
+    "PortNumber"=dword:00000017
+
+    [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\UPS%20console]
+    "Protocol"="serial"
+    "SerialLine"="COM3"
+    "SerialSpeed"=dword:00002580
+    """#
+
+/// Cloud Import never reaches a network in the render script.
+struct SnapNoNetwork: HTTPClient {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        throw CloudError.network(host: request.url?.host ?? "", reason: "the render script has no network")
+    }
+}
+
+@MainActor
+func snapCloudModel() -> CloudImportModel {
+    let model = CloudImportModel(
+        store: CloudAccountStore(defaults: MemoryPreferences(), secrets: MemorySecretStore()), client: SnapNoNetwork())
+    var digitalOcean = CloudAccountForm()
+    digitalOcean.provider = .digitalOcean
+    digitalOcean.name = "Side projects"
+    digitalOcean.token = "example"
+    model.add(digitalOcean)
+    var aws = CloudAccountForm()
+    aws.name = "Production"
+    aws.accessKeyId = "AKIDEXAMPLE"
+    aws.secretAccessKey = "example"
+    aws.regions = "eu-west-1, us-east-1"
+    model.add(aws)
+    model.showForRendering(
+        [
+            CloudInstance(id: "i-0a1", name: "api-eu-1", region: "eu-west-1", publicAddress: "203.0.113.21",
+                          privateAddress: "10.0.1.21", state: "running", username: "ubuntu", keyName: "deploy",
+                          image: "ubuntu/images/hvm-ssd/ubuntu-noble-24.04-amd64-server"),
+            CloudInstance(id: "i-0a2", name: "api-eu-2", region: "eu-west-1", publicAddress: "203.0.113.22",
+                          privateAddress: "10.0.1.22", state: "running", username: "ubuntu", keyName: "deploy",
+                          image: "ubuntu/images/hvm-ssd/ubuntu-noble-24.04-amd64-server"),
+            CloudInstance(id: "i-0b1", name: "batch", region: "eu-west-1", publicAddress: nil,
+                          privateAddress: "10.0.2.5", state: "stopped", username: "ec2-user", keyName: nil,
+                          image: "al2023-ami-2023.6-kernel-6.1-x86_64"),
+            CloudInstance(id: "i-0c1", name: "", region: "us-east-1", publicAddress: "198.51.100.40",
+                          privateAddress: "172.31.4.9", state: "running", username: nil, keyName: nil,
+                          image: "my-golden-image"),
+            CloudInstance(id: "i-0d1", name: "ad-1", region: "us-east-1", publicAddress: "198.51.100.41",
+                          privateAddress: "172.31.4.10", state: "running", username: nil, keyName: nil,
+                          image: "Windows_Server-2022", isWindows: true),
+        ],
+        imported: ["i-0a1"], status: "Updated 1 address.")
+    return model
 }
